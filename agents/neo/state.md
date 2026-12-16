@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update:** Tasks 1.2 (adapter seam, `via/commands/test_languages.py`, additive payload keys `lang/kpis_by_lang/languages`, golden unchanged) and 1.3 (schema v9, per-language store methods and import_contexts) done and committed locally; awaiting Morpheus Task 1.4 review.
 - **Status:** Sprint 29 Task 1.0 done and committed locally (TSX grammar routing + visible `Parse warnings`).
 - **Assigned to:** Neo
 - **Description:** ADR-29-9: `.tsx` -> `language_tsx()` (lazy class-cached `_tsx_parser`), `_get_parser` ValueError on unknown key, `get_tree_sitter_parser(path)` accessor for Task 5.2, `ParseResult.parse_error_line`, `via/core/parse_warnings.py` (`Parse warnings: N file(s)`, 20 cap, `+M more`, safe_display), `IndexingStats.parse_warnings`, printed by `via index` (coverage run step 1 inherits it). Report-header count (Task 4.3) can read `stats.parse_warnings` later.

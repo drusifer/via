@@ -25,13 +25,13 @@ from coverage.results import Numbers
 from via.commands.source_roots import is_excluded_path
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
+from via.commands.test_languages import PythonAdapter
 from via.db.store import DatabaseStore
 from via.web.api.coverage import (
     _drop_redundant_class_rows,
     _parse_python_file,
     _parse_test_nodeid,
     _resolve_under_root,
-    get_test_efficiency,
 )
 
 DEFAULT_REPORT_PATH = 'coverage/via-test-quality-report.html'
@@ -804,13 +804,14 @@ def build_test_quality_data(
     update_history: bool = True,
 ) -> Dict[str, Any]:
     """Assemble test-quality metrics, branch-arc overlaps, coverage safety net, and file rollups."""
-    eff = get_test_efficiency(store)
+    adapter = PythonAdapter()
+    eff = adapter.test_efficiency(store)
     cov_sets = store.get_test_covered_symbol_ids()
     unique_by_test = _compute_unique_counts(cov_sets)
 
-    overlap_sets: Dict[str, Set[Any]] = _load_branch_arc_sets(branch_data_file)
+    overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(branch_data_file)
     overlap_mode = 'branches'
-    mod_cov = _compute_module_coverage(branch_data_file, store.index_root)
+    mod_cov = adapter.module_coverage(branch_data_file, store.index_root)
     sym_net = _compute_symbol_safety_net(store)
 
     dur_by_id = {t['test_id']: float(t['duration_seconds'] or 0.0) for t in eff}
@@ -822,7 +823,7 @@ def build_test_quality_data(
 
     assert_cache: Dict[str, Dict[Tuple[Optional[str], str], Tuple[int, List[str], str, Set[str]]]] = {}
     ast_by_tid = {
-        row['test_id']: _lookup_test_ast_info(row['test_id'], store.index_root, assert_cache)
+        row['test_id']: adapter.test_ast_info(row['test_id'], store.index_root, assert_cache)
         for row in eff
     }
     shared_attr = _resolve_shared_fixture_attribution(eff, ast_by_tid)
@@ -876,6 +877,7 @@ def build_test_quality_data(
             'subsumed': subsumed,
             'peer': peer,
             'flag': flag,
+            'lang': adapter.language,
         })
         fr = file_rollup.setdefault(
             tfile,
@@ -905,6 +907,7 @@ def build_test_quality_data(
                 **fr,
                 'dur': round(fr['dur'], 2),
                 'avg_cov': round(fr['cov_sum'] / fr['tests'], 1) if fr['tests'] else 0.0,
+                'lang': adapter.language,
             }
             for fr in file_rollup.values()
         ],
@@ -953,6 +956,19 @@ def build_test_quality_data(
         'tests': tests,
         'files': files,
         'symbols': symbol_index,
+        # Additive multi-language keys (ADR-29-4); Python-only values until Phase 4.
+        'lang': adapter.language,
+        'kpis_by_lang': {adapter.language: kpis},
+        'languages': [{
+            'id': adapter.language,
+            'label': adapter.label,
+            'tests': len(tests),
+            'ran': True,
+            'reason': None,
+            'tool_version': None,
+            'slow_threshold': slow_threshold,
+            'last_run': None,
+        }],
     }
 
 
