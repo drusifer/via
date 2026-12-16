@@ -41,7 +41,6 @@ pip-delete-this-directory.txt
 # Unit test / coverage reports
 htmlcov/
 coverage/*
-!coverage/via-test-quality-report.html
 .tox/
 .nox/
 .coverage
@@ -220,3 +219,7 @@ __marimo__/
 
 # Node dependencies (rebuilt via npm ci from package-lock.json)
 node_modules/
+
+# Local agent settings and generated coverage output
+.claude/settings.local.json
+coverage/

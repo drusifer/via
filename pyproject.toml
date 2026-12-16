@@ -39,9 +39,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = [
+coverage = [
     "pytest>=9.0.3",
     "pytest-cov>=4.0.0",
+]
+dev = [
+    "via-index[coverage]",
     "ruff>=0.4.0",
     "reorder-python-imports",
     "pylint>=4.0.9",

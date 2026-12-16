@@ -2,7 +2,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
+.PHONY: dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan-js security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
 
 # Variables
 PYTHON := python3
@@ -63,11 +63,7 @@ coverage: install-dev
 # Subprocess tests (e.g. tests/subprocess/) are also attributed per-test via
 # coverage.py's `patch = ["subprocess"]` and conftest.py context propagation.
 test-coverage: install-dev
-	rm -f .coverage .coverage.*
-	. ${VENV_ACTIVATE} && python -m via index .
-	. ${VENV_ACTIVATE} && pytest --cov=via --cov-branch --cov-context=test -v tests/
-	. ${VENV_ACTIVATE} && python -m via coverage import-contexts .coverage
-	. ${VENV_ACTIVATE} && python -m via coverage report -o coverage/via-test-quality-report.html
+	. ${VENV_ACTIVATE} && python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/
 
 # Run JavaScript unit tests
 test-js:
@@ -182,7 +178,12 @@ security-scan-npm: ## Audit JS dev dependencies (high and above) against package
 	@command -v npm >/dev/null || { echo "npm is not installed: install Node.js/npm (https://nodejs.org/)"; exit 1; }
 	npm audit --audit-level=high
 
-security-scan: security-scan-secrets security-scan-python security-scan-npm ## Run all build-time security scans (secrets, Python deps, npm deps)
+security-scan-js: ## SAST for JS/TS/JSX/TSX (ESLint + eslint-plugin-security; fails on errors or zero files)
+	@command -v npm >/dev/null || { echo "npm is not installed: install Node.js/npm (https://nodejs.org/)"; exit 1; }
+	@test -d node_modules/eslint-plugin-security || { echo "ESLint security plugins are not installed: run 'npm ci' (nothing is installed at scan time)"; exit 1; }
+	node scripts/security-scan-js.mjs
+
+security-scan: security-scan-secrets security-scan-python security-scan-npm security-scan-js ## Run all build-time security scans (secrets, Python deps, npm deps, JS/TS SAST)
 
 # ── Publish to the pi-patch Forgejo registry (forge.pi-patch.lan) ──────────────
 # Credentials: make -C $(PI_PATCH)/cluster forgejo-token

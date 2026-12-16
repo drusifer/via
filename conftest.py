@@ -19,7 +19,6 @@ import base64
 import json
 import os
 import subprocess
-import time
 from pathlib import Path
 
 from tests.via_runner import run_via
@@ -52,7 +51,8 @@ def _patched_subprocess_run(cmd, *args, **kwargs):
 
 subprocess.run = _patched_subprocess_run
 
-_TEST_RUNS: dict = {}
+pytest_plugins = ["via.pytest_plugin"]
+
 _BASE_COV_PROCESS_CONFIG: str | None = None
 
 
@@ -83,44 +83,3 @@ def pytest_runtest_setup(item):
 
 def pytest_runtest_teardown(item, nextitem):
     _set_subprocess_coverage_context(None)
-
-_STATUS_BY_OUTCOME = {
-    'passed': 'pass',
-    'failed': 'fail',
-    'skipped': 'skip',
-}
-
-
-def pytest_runtest_logreport(report):
-    entry = _TEST_RUNS.setdefault(
-        report.nodeid, {'duration': 0.0, 'status': None}
-    )
-    entry['duration'] += report.duration
-
-    if report.when == 'call':
-        entry['status'] = _STATUS_BY_OUTCOME.get(report.outcome, report.outcome)
-    elif report.when in ('setup', 'teardown') and report.outcome == 'failed':
-        # A setup/teardown failure means the test body may never have run —
-        # record 'error' unless a 'call' phase already reported a real result.
-        if entry['status'] is None:
-            entry['status'] = 'error'
-    elif report.when == 'setup' and report.outcome == 'skipped':
-        if entry['status'] is None:
-            entry['status'] = 'skip'
-
-
-def pytest_sessionfinish(session, exitstatus):
-    if not _TEST_RUNS:
-        return
-    out_path = Path(session.config.rootdir) / '.via' / 'test_runs.json'
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    now = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
-    payload = {
-        test_id: {
-            'status': data['status'] or 'error',
-            'duration_seconds': data['duration'],
-            'last_run_at': now,
-        }
-        for test_id, data in _TEST_RUNS.items()
-    }
-    out_path.write_text(json.dumps(payload, indent=2))

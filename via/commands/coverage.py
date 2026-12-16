@@ -4,7 +4,7 @@ TLDR:
     Imports coverage.py's per-test dynamic-context data (produced by
     `pytest --cov-context=test`) into VIA, linking covered symbols to a
     synthetic symbol per test id via `covered-by`. Also imports per-test run
-    metadata (status/duration/last-run) written by the project's conftest.py
+    metadata (status/duration/last-run) written by `via.pytest_plugin`
     into the test_runs table. Replaces the earlier whole-suite `coverage.xml`
     import: `covered-by` now always means "covered by this specific test",
     not "covered by the suite as a whole".
@@ -26,6 +26,7 @@ from .coverage_report import (
     generate_coverage_report,
 )
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
 from via.parsers.dart_parser import DartParser
 from via.parsers.javascript_parser import JavaScriptParser
@@ -36,8 +37,6 @@ from via.parsers.registry import ParserRegistry
 TEST_SYMBOL_FILE_PATH = '<test>'
 COVERAGE_ARTIFACT_FILE_PATH = '<coverage>'
 TEST_RUNS_JSON_NAME = 'test_runs.json'
-
-
 def _iter_symbol_ranges(parse_result) -> Iterable[tuple[str, str, str | None, int, int]]:
     """Yield (name, type, parent, start, end) tuples from a parse result."""
     for cls in parse_result.classes:
@@ -142,7 +141,7 @@ def _link_file_covered_symbols(
     """Parse one file and insert `covered-by` edges for all covered symbols in it."""
     abs_path = Path(file_path).resolve()
     if not abs_path.exists():
-        print(f"Warning: coverage path not found in project: {file_path}")
+        print(f"Warning: coverage path not found in project: {safe_display(file_path)}")
         return 0
     parser = registry.get_parser(str(abs_path))
     if parser is None:
@@ -254,10 +253,10 @@ def import_contexts(project_root: str, data_path: str) -> int:
     db_path = root / ".via" / "index.db"
 
     if not data_file.exists():
-        print(f"Error: Coverage data file not found: {data_file}")
+        print(f"Error: Coverage data file not found: {safe_display(data_file)}")
         return EXIT_ERROR
     if not db_path.exists():
-        print(f"Error: Database not found: {db_path}")
+        print(f"Error: Database not found: {safe_display(db_path)}")
         return EXIT_ERROR
 
     covered_lines_by_test = _covered_lines_by_test(str(data_file))
@@ -310,6 +309,28 @@ class CoverageCommandHandler(CommandHandlerABC):
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser):
         coverage_sub = parser.add_subparsers(dest="coverage_command")
+        coverage_run = coverage_sub.add_parser(
+            "run",
+            help="Run the full analysis: index, pytest with per-test coverage, import, and HTML report",
+        )
+        coverage_run.add_argument(
+            "-o", "--output", default=DEFAULT_REPORT_PATH,
+            help=f"Output HTML file path (default: {DEFAULT_REPORT_PATH})",
+        )
+        from .coverage_run import SOURCE_HELP  # lazy: coverage_run imports this module
+
+        coverage_run.add_argument(
+            "--source", action="append", default=None, metavar="PKG",
+            help=SOURCE_HELP,
+        )
+        coverage_run.add_argument(
+            "--slow-threshold", type=float, default=DEFAULT_SLOW_THRESHOLD,
+            help=f"Duration threshold in seconds for slow tests (default: {DEFAULT_SLOW_THRESHOLD})",
+        )
+        coverage_run.add_argument(
+            "pytest_args", nargs=argparse.REMAINDER,
+            help="Arguments after `--` are passed to pytest (e.g. -- tests/ -x)",
+        )
         coverage_import = coverage_sub.add_parser(
             "import-contexts",
             help="Import per-test coverage from a coverage.py context data file (e.g. .coverage from pytest --cov-context=test)",
@@ -341,6 +362,17 @@ class CoverageCommandHandler(CommandHandlerABC):
 
     def run(self, args: argparse.Namespace) -> int:
         cmd = getattr(args, 'coverage_command', None)
+        if cmd == 'run':
+            from .coverage_run import run_pipeline  # lazy: coverage_run imports this module
+
+            extra = [a for a in args.pytest_args if a != '--']
+            return run_pipeline(
+                str(Path('.').resolve()),
+                output_path=args.output,
+                sources=args.source,
+                slow_threshold=args.slow_threshold,
+                pytest_args=extra,
+            )
         if cmd == 'import-contexts':
             return import_contexts(str(Path('.').resolve()), args.path)
         if cmd == 'report':

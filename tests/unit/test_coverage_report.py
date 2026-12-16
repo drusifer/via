@@ -361,3 +361,25 @@ def test_shared_fixture_attribution_suppresses_false_slow_zero(tmp_path):
     assert payload["kpis"]["slow_zero_count"] == 0
     file_row = next(f for f in payload["files"] if f["file"] == "tests/test_shared.py")
     assert file_row["zero_cov"] == 0
+
+
+def test_module_coverage_reader_excludes_tests_venv_and_hidden_in_every_mode(tmp_path):
+    import coverage
+
+    from via.commands.coverage_report import _compute_module_coverage
+
+    files = ["app.py", "tests/test_app.py", ".venv/lib/dep.py", "node_modules/x/y.py", ".hidden/h.py", "foo.egg-info/e.py"]
+    measured = {}
+    for rel in files:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("a = 1\nb = 2\nc = 3\n")
+        measured[str(path)] = [1]
+    data = coverage.CoverageData(basename=str(tmp_path / ".coverage"))
+    data.add_lines(measured)
+    data.write()
+
+    summary = _compute_module_coverage(str(tmp_path / ".coverage"), str(tmp_path))
+
+    assert [m["file"] for m in summary["low_modules"]] == ["app.py"]
+    assert summary["stmts"] == 3

@@ -22,7 +22,9 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import coverage
 from coverage.results import Numbers
 
+from via.commands.source_roots import is_excluded_path
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
 from via.web.api.coverage import (
     _drop_redundant_class_rows,
@@ -555,16 +557,18 @@ def _compute_module_coverage(data_file: str, index_root: str) -> Dict[str, Any]:
     total = Numbers()
     low_modules: List[Dict[str, Any]] = []
     for path in sorted(data.measured_files()):
+        rel_path = os.path.relpath(os.path.realpath(path), root_real).replace('\\', '/')
+        if is_excluded_path(rel_path):
+            continue
         try:
             nums = cov._analyze(path).numbers
-        except Exception:
+        except Exception:  # nosec B112 - unreadable/unparseable measured file is skipped by design
             continue
         total += nums
         if nums.n_statements == 0 or nums.pc_covered >= _LOW_MODULE_COV_THRESHOLD:
             continue
-        rel = os.path.relpath(os.path.realpath(path), root_real).replace('\\', '/')
         low_modules.append({
-            'file': rel,
+            'file': rel_path,
             'cover_pct': round(nums.pc_covered, 1),
             'stmts': nums.n_statements,
             'miss_stmts': nums.n_missing,
@@ -1506,7 +1510,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     <h3>3. Verify Idempotently &amp; Know When to Stop</h3>
     <ol>
       <li>Run targeted modified files with <code>--durations=15</code> and confirm zero failures and zero pytest deprecation warnings (use <code>@classmethod</code> under <code>@pytest.fixture(scope="class")</code>).</li>
-      <li>Re-run the full self-contained, idempotent coverage pipeline (<code>make test-coverage</code>: clean <code>.coverage*</code> shards &rarr; <code>via index .</code> &rarr; <code>pytest --cov-branch --cov-context=test</code> &rarr; <code>via coverage import-contexts</code> &rarr; <code>via coverage report</code>).</li>
+      <li>Re-run the full self-contained, idempotent coverage pipeline (<code>via coverage run</code>: clean <code>.coverage*</code> shards &rarr; <code>via index .</code> &rarr; <code>pytest --cov-branch --cov-context=test</code> &rarr; <code>via coverage import-contexts</code> &rarr; <code>via coverage report</code>).</li>
       <li>Confirm wall-clock time and flagged test counts dropped with <strong>0% coverage loss</strong> and <strong>0 regressions</strong>. Once <code>Smelly Asserts = 0</code>, <code>Slow + 0 Cov = 0</code>, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.</li>
     </ol>
   </div>
@@ -2078,7 +2082,7 @@ def generate_coverage_report(
     root = Path(project_root).resolve()
     db_path = root / '.via' / 'index.db'
     if not db_path.exists():
-        print(f"Error: Database not found: {db_path}", file=sys.stderr)
+        print(f"Error: Database not found: {safe_display(db_path)}", file=sys.stderr)
         return EXIT_ERROR
 
     candidate = Path(coverage_file)
@@ -2091,7 +2095,7 @@ def generate_coverage_report(
                 store, branch_data_file=resolved_cov, slow_threshold=slow_threshold
             )
     except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {safe_display(exc)}", file=sys.stderr)
         return EXIT_ERROR
 
     out = Path(output_path)
@@ -2102,7 +2106,7 @@ def generate_coverage_report(
     k = payload['kpis']
     flagged = int(k.get('flagged_count', 0))
     print(
-        f"Wrote test quality report: {out} "
+        f"Wrote test quality report: {safe_display(out)} "
         f"({k['total_tests']} tests, {flagged} flagged, overlap={payload['overlap_mode']})"
     )
     return EXIT_SUCCESS
