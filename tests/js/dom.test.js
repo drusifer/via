@@ -713,3 +713,50 @@ describe('coverage view nav', () => {
     expect(document.getElementById('coverage-efficiency-wrap').style.display).toBe('block');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Hostile values (Sprint 29 Task 0.2b): rendered as literal text, never as markup
+// ---------------------------------------------------------------------------
+describe('result renderers with hostile values', () => {
+  beforeEach(() => {
+    createFixture();
+    delete window.__pwn;
+  });
+
+  const IMG = '<img src=x onerror="window.__pwn=1">';
+  const HOSTILE = [
+    { symbol_name: IMG, symbol_type: IMG, file_path: `${IMG}.py`, line_number: IMG },
+    { symbol_name: 'constructor', symbol_type: 'constructor', file_path: 'a.py', line_number: '"><script>window.__pwn=2</script>' },
+    { symbol_name: '__proto__', symbol_type: '__proto__', file_path: 'b.py', line_number: 3 },
+  ];
+
+  it('renderList shows symbol_type and line_number as text and creates no elements from them', async () => {
+    const { renderList } = await getModule();
+    renderList(HOSTILE);
+    const list = document.getElementById('result-list');
+    expect(list.querySelector('img, script')).toBeNull();
+    expect(list.querySelector('.type-badge').textContent).toBe(IMG);
+    expect(list.textContent).toContain(`${IMG}.py:${IMG}`);
+    expect(list.textContent).toContain('"><script>window.__pwn=2</script>');
+    expect(window.__pwn).toBeUndefined();
+  });
+
+  it('prototype-key symbol types get the default badge class', async () => {
+    const { renderList } = await getModule();
+    renderList(HOSTILE);
+    const badges = [...document.querySelectorAll('#result-list .type-badge')];
+    expect(badges.map(b => b.className)).toEqual([
+      'type-badge badge-global', 'type-badge badge-global', 'type-badge badge-global',
+    ]);
+  });
+
+  it('renderTable shows the same hostile fields as literal text', async () => {
+    const { renderTable } = await getModule();
+    renderTable(HOSTILE);
+    const body = document.getElementById('result-tbody');
+    expect(body.querySelector('img, script')).toBeNull();
+    expect(body.textContent).toContain(IMG);
+    expect(body.querySelectorAll('tr').length).toBe(3);
+    expect(window.__pwn).toBeUndefined();
+  });
+});

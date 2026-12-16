@@ -381,3 +381,56 @@ describe('showSymbolDetail', () => {
     vi.unstubAllGlobals();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Hostile values (Sprint 29 Task 0.2b)
+// ---------------------------------------------------------------------------
+describe('coverage renderers with hostile values', () => {
+  beforeEach(() => {
+    createFixture();
+    delete window.__pwn;
+  });
+
+  const IMG = '<img src=x onerror="window.__pwn=1">';
+
+  it('efficiency table renders every field as literal text', async () => {
+    const { renderEfficiencyTable } = await getModule();
+    renderEfficiencyTable([{
+      test_id: IMG, status: IMG, duration_seconds: IMG, covered_symbol_count: IMG,
+      imported_module_covered_count: IMG, symbols_per_second: IMG, mock_call_count: IMG,
+      mocks_only: true,
+    }]);
+    const tbody = document.getElementById('coverage-efficiency-tbody');
+    expect(tbody.querySelector('img, script')).toBeNull();
+    const tds = tbody.querySelectorAll('td');
+    expect(tds[0].textContent).toBe(IMG);
+    expect(tds[1].textContent).toBe(IMG);
+    expect(tds[2].textContent).toBe('—'); // non-numeric duration never reaches markup
+    expect(tds[3].textContent).toBe(IMG);
+    expect(tds[4].textContent).toBe(IMG);
+    expect(tds[5].textContent).toBe('—');
+    expect(tds[6].textContent).toContain(IMG);
+    expect(tds[6].querySelector('.badge-mocks-only')).not.toBeNull();
+    expect(window.__pwn).toBeUndefined();
+  });
+
+  it('efficiency table does not throw on non-numeric numeric fields', async () => {
+    const { renderEfficiencyTable } = await getModule();
+    expect(() => renderEfficiencyTable([
+      { test_id: 't', status: 'pass', duration_seconds: 'abc', symbols_per_second: {} },
+    ])).not.toThrow();
+  });
+
+  it('symbol detail renders line_number, signature and docstring as text', async () => {
+    const { renderSymbolDetail } = await getModule();
+    renderSymbolDetail({
+      qualified_name: IMG, signature: IMG, docstring: IMG,
+      file_path: '/abs/mod.py', line_number: IMG,
+    });
+    const panel = document.getElementById('coverage-symbol-detail');
+    expect(panel.querySelector('img')).toBeNull();
+    expect(panel.textContent).toContain(`/abs/mod.py:${IMG}`);
+    expect(panel.querySelector('#symbol-detail-close')).not.toBeNull();
+    expect(window.__pwn).toBeUndefined();
+  });
+});

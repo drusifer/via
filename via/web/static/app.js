@@ -12,7 +12,7 @@
  * Author: Drew Gutstein
  * License: GPL-3.0
  */
-import { esc, relTime, badgeClass, intensityColor } from './utils.js';
+import { esc, relTime, badgeClass, intensityColor, ownValue } from './utils.js';
 
 // -------------------------------------------------------------------------
 // Module-level state (no DOM access at declaration time)
@@ -167,6 +167,16 @@ export function displayResults(data) {
 }
 
 // -------------------------------------------------------------------------
+// DOM construction helper — untrusted values are only ever set as textContent
+// -------------------------------------------------------------------------
+function h(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = String(text ?? '');
+  return node;
+}
+
+// -------------------------------------------------------------------------
 // Path helper — strip indexed root for display
 // -------------------------------------------------------------------------
 function relPath(p) {
@@ -182,15 +192,17 @@ function relPath(p) {
 // -------------------------------------------------------------------------
 export function renderList(results) {
   const list = $('result-list');
-  list.innerHTML = results.map(r => `
-    <div class="result-card">
-      <span class="type-badge ${badgeClass(r.symbol_type)}">${r.symbol_type}</span>
-      <div>
-        <div class="name">${esc(r.symbol_name)}</div>
-        <div class="path">${esc(relPath(r.file_path))}:${r.line_number}</div>
-      </div>
-    </div>
-  `).join('');
+  list.replaceChildren(...results.map(r => {
+    const card = h('div', 'result-card');
+    card.append(h('span', `type-badge ${badgeClass(r.symbol_type)}`, r.symbol_type));
+    const body = h('div');
+    body.append(
+      h('div', 'name', r.symbol_name),
+      h('div', 'path', `${relPath(r.file_path)}:${r.line_number}`),
+    );
+    card.append(body);
+    return card;
+  }));
 }
 
 // -------------------------------------------------------------------------
@@ -206,18 +218,24 @@ export function renderTable(results) {
 
 export function renderTableBody() {
   const sorted = [...tableData].sort((a, b) => {
-    const av = String(a[sortCol] ?? '');
-    const bv = String(b[sortCol] ?? '');
+    const av = String(ownValue(a, sortCol) ?? '');
+    const bv = String(ownValue(b, sortCol) ?? '');
     return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
   });
-  $('result-tbody').innerHTML = sorted.map(r => `
-    <tr>
-      <td>${esc(r.symbol_name)}</td>
-      <td><span class="type-badge ${badgeClass(r.symbol_type)}" style="font-size:10px">${r.symbol_type}</span></td>
-      <td>${esc(relPath(r.file_path))}</td>
-      <td>${r.line_number}</td>
-    </tr>
-  `).join('');
+  $('result-tbody').replaceChildren(...sorted.map(r => {
+    const tr = h('tr');
+    const badgeCell = h('td');
+    const badge = h('span', `type-badge ${badgeClass(r.symbol_type)}`, r.symbol_type);
+    badge.style.fontSize = '10px';
+    badgeCell.append(badge);
+    tr.append(
+      h('td', '', r.symbol_name),
+      badgeCell,
+      h('td', '', relPath(r.file_path)),
+      h('td', '', r.line_number),
+    );
+    return tr;
+  }));
 }
 
 function initTableSort() {
@@ -250,6 +268,9 @@ async function renderDiagram(src) {
   if (mermaidReady) {
     try {
       const { svg } = await mermaid.render('via-diagram', src);
+      // SAST false positive: svg is Mermaid output; Mermaid is initialised with an explicit
+      // securityLevel 'strict' (DOMPurify-sanitised, no click/script), see initialize() below.
+      // eslint-disable-next-line no-unsanitized/property
       renderEl.innerHTML = svg;
       fallback.style.display = 'none';
       return;
@@ -440,18 +461,18 @@ export async function showSymbolDetail(symbolId) {
 
 export function renderSymbolDetail(data) {
   const panel = $('coverage-symbol-detail');
+  const closeBtn = h('button', 'btn-secondary', 'Close');
+  closeBtn.id = 'symbol-detail-close';
   const parts = [
-    `<div class="symbol-detail-name">${esc(data.signature || data.qualified_name)}</div>`,
-    `<div class="symbol-detail-path">${esc(relPath(data.file_path))}:${data.line_number}</div>`,
+    h('div', 'symbol-detail-name', data.signature || data.qualified_name),
+    h('div', 'symbol-detail-path', `${relPath(data.file_path)}:${data.line_number}`),
+    data.docstring
+      ? h('div', 'symbol-detail-docstring', data.docstring)
+      : h('div', 'symbol-detail-docstring symbol-detail-empty', 'No docstring available.'),
+    closeBtn,
   ];
-  if (data.docstring) {
-    parts.push(`<div class="symbol-detail-docstring">${esc(data.docstring)}</div>`);
-  } else {
-    parts.push('<div class="symbol-detail-docstring symbol-detail-empty">No docstring available.</div>');
-  }
-  parts.push('<button class="btn-secondary" id="symbol-detail-close">Close</button>');
-  panel.innerHTML = parts.join('');
-  $('symbol-detail-close').addEventListener('click', () => {
+  panel.replaceChildren(...parts);
+  closeBtn.addEventListener('click', () => {
     panel.style.display = 'none';
   });
 }
@@ -473,8 +494,8 @@ export function renderEfficiencyTableBody() {
   }
   if (emptyEl) emptyEl.style.display = 'none';
   const sorted = [...efficiencyData].sort((a, b) => {
-    const av = a[efficiencySortCol];
-    const bv = b[efficiencySortCol];
+    const av = ownValue(a, efficiencySortCol);
+    const bv = ownValue(b, efficiencySortCol);
     const an = av === null || av === undefined ? -Infinity : av;
     const bn = bv === null || bv === undefined ? -Infinity : bv;
     if (typeof an === 'string' || typeof bn === 'string') {
@@ -485,22 +506,29 @@ export function renderEfficiencyTableBody() {
     return efficiencySortAsc ? an - bn : bn - an;
   });
   const fmt = v => (v == null ? '—' : v);
-  $('coverage-efficiency-tbody').innerHTML = sorted.map(r => {
-    const badge = r.mocks_only
-      ? ' <span class="badge-mocks-only" title="Uses mocks with 0 covered symbols in imported project modules">mocks only</span>'
-      : '';
-    return `
-    <tr${r.mocks_only ? ' class="row-mocks-only"' : ''}>
-      <td>${esc(r.test_id)}</td>
-      <td>${esc(r.status)}</td>
-      <td>${(r.duration_seconds ?? 0).toFixed(2)}</td>
-      <td>${r.covered_symbol_count ?? 0}</td>
-      <td>${fmt(r.imported_module_covered_count)}</td>
-      <td>${r.symbols_per_second == null ? '—' : r.symbols_per_second.toFixed(2)}</td>
-      <td>${fmt(r.mock_call_count)}${badge}</td>
-    </tr>
-  `;
-  }).join('');
+  const fixed2 = v => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toFixed(2) : '—';
+  };
+  $('coverage-efficiency-tbody').replaceChildren(...sorted.map(r => {
+    const tr = h('tr', r.mocks_only ? 'row-mocks-only' : '');
+    const mocksCell = h('td', '', fmt(r.mock_call_count));
+    if (r.mocks_only) {
+      const badge = h('span', 'badge-mocks-only', 'mocks only');
+      badge.title = 'Uses mocks with 0 covered symbols in imported project modules';
+      mocksCell.append(' ', badge);
+    }
+    tr.append(
+      h('td', '', r.test_id),
+      h('td', '', r.status),
+      h('td', '', fixed2(r.duration_seconds ?? 0)),
+      h('td', '', r.covered_symbol_count ?? 0),
+      h('td', '', fmt(r.imported_module_covered_count)),
+      h('td', '', r.symbols_per_second == null ? '—' : fixed2(r.symbols_per_second)),
+      mocksCell,
+    );
+    return tr;
+  }));
 }
 
 function initEfficiencySort() {
@@ -586,7 +614,7 @@ export function initApp() {
   const mermaidScript = document.createElement('script');
   mermaidScript.src = 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';
   mermaidScript.onload = () => {
-    mermaid.initialize({ startOnLoad: false, theme: 'default' });
+    mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
     mermaidReady = true;
   };
   mermaidScript.onerror = () => {

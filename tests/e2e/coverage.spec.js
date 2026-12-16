@@ -78,3 +78,26 @@ test.describe('Coverage view', () => {
     await expect(page.locator('#coverage-symbol-detail')).toBeHidden();
   });
 });
+
+test.describe('Coverage view hostile data (Sprint 29 Task 0.2b)', () => {
+  test('efficiency table shows hostile values as literal text and runs no script', async ({ page }) => {
+    const payload = '<img src=x onerror="window.__pwn=1">';
+    await page.route('**/api/coverage/test-efficiency', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ results: [{
+        test_id: payload, status: payload, duration_seconds: 1.5,
+        covered_symbol_count: payload, imported_module_covered_count: payload,
+        symbols_per_second: 2, mock_call_count: payload, mocks_only: true,
+      }] }),
+    }));
+    await loadApp(page);
+    await page.click('#view-nav button[data-view="coverage"]');
+    await page.click('#coverage-subnav button[data-covview="efficiency"]');
+
+    const row = page.locator('#coverage-efficiency-tbody tr');
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('td').first()).toHaveText(payload);
+    await expect(page.locator('#coverage-efficiency-tbody img')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__pwn)).toBeUndefined();
+  });
+});

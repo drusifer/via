@@ -121,3 +121,43 @@ describe('intensityColor', () => {
     expect(at200).toBeGreaterThanOrEqual(at300);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Prototype-key safety (Sprint 29 Task 0.2b)
+// ---------------------------------------------------------------------------
+import { ownValue } from '../../via/web/static/utils.js';
+
+describe('badgeClass with prototype keys', () => {
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'])(
+    'returns the default class for %s', key => {
+      expect(badgeClass(key)).toBe('badge-global');
+    });
+});
+
+describe('ownValue', () => {
+  it('reads own properties', () => expect(ownValue({ a: 1, b: null }, 'a')).toBe(1));
+  it('returns undefined for missing keys', () => expect(ownValue({ a: 1 }, 'z')).toBeUndefined());
+  it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
+    'does not resolve inherited %s', key => {
+      expect(ownValue({}, key)).toBeUndefined();
+    });
+  it('reads an own property literally named __proto__', () => {
+    const o = JSON.parse('{"__proto__": 7}');
+    expect(ownValue(o, '__proto__')).toBe(7);
+  });
+  it('tolerates null/undefined objects', () => {
+    expect(ownValue(null, 'a')).toBeUndefined();
+    expect(ownValue(undefined, 'a')).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Mermaid is initialised with an explicit strict security level (Sprint 29 S6)
+// ---------------------------------------------------------------------------
+import appSource from '../../via/web/static/app.js?raw';
+
+describe('mermaid configuration', () => {
+  it('sets securityLevel strict explicitly', () => {
+    expect(appSource).toMatch(/mermaid\.initialize\(\{[^}]*securityLevel:\s*'strict'/);
+  });
+});

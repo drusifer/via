@@ -31,23 +31,40 @@ export function relTime(iso) {
   return Math.round(diff / 3600) + 'h ago';
 }
 
+// A Map (not an object literal) so prototype keys like 'constructor' or
+// '__proto__' can never resolve to inherited members.
+const BADGE_CLASSES = new Map([
+  ['function', 'badge-function'],
+  ['class', 'badge-class'],
+  ['method', 'badge-method'],
+  ['import', 'badge-import'],
+  ['global', 'badge-global'],
+  ['filepath', 'badge-filepath'],
+  ['filename', 'badge-filename'],
+  ['header', 'badge-header'],
+]);
+
 /**
  * Map a via symbol type to its CSS badge class.
  * @param {string} type - Symbol type from the via API.
  * @returns {string} CSS class name.
  */
 export function badgeClass(type) {
-  const map = {
-    function: 'badge-function',
-    class:    'badge-class',
-    method:   'badge-method',
-    import:   'badge-import',
-    global:   'badge-global',
-    filepath: 'badge-filepath',
-    filename: 'badge-filename',
-    header:   'badge-header',
-  };
-  return map[type] || 'badge-global';
+  return BADGE_CLASSES.get(type) || 'badge-global';
+}
+
+/**
+ * Read an own enumerable-or-not property without touching the prototype chain.
+ * Keys such as 'constructor', '__proto__' or 'toString' therefore yield
+ * undefined instead of an inherited member. Avoids `obj[key]` with a
+ * non-literal key (SAST detect-object-injection) without a suppression.
+ * @param {Object} obj - Object to read from.
+ * @param {string} key - Property name (untrusted).
+ * @returns {*} The own property's value, or undefined.
+ */
+export function ownValue(obj, key) {
+  if (obj === null || obj === undefined) return undefined;
+  return Object.getOwnPropertyDescriptor(Object(obj), key)?.value;
 }
 
 // Diverging colorblind-safe scale for the coverage-intensity heatmap.
