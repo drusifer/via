@@ -196,6 +196,25 @@ class DatabaseStore:
             cursor, 8, "Add symbols.line_end for lines-of-code sizing (coverage heatmap)"
         )
 
+    def _migrate_v9(self, cursor: sqlite3.Cursor) -> None:
+        # Per-language test data (ADR-29-5). Existing rows are Python by construction.
+        cols = {row[1] for row in cursor.execute("PRAGMA table_info(test_runs)")}
+        if 'language' not in cols:
+            cursor.execute(
+                "ALTER TABLE test_runs ADD COLUMN language TEXT NOT NULL DEFAULT 'python'"
+            )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_test_runs_language ON test_runs(language)"
+        )
+        # Test symbols imported before v9 carry no language; they are all Python.
+        cursor.execute(
+            "UPDATE symbols SET language = 'python'"
+            " WHERE symbol_type = 'test' AND language IS NULL"
+        )
+        self._record_migration(
+            cursor, 9, "Add test_runs.language and per-language test symbol ownership"
+        )
+
     def _apply_schema_migrations(
         self,
         cursor: sqlite3.Cursor,
@@ -208,6 +227,7 @@ class DatabaseStore:
             (6, self._migrate_v6),
             (7, self._migrate_v7),
             (8, self._migrate_v8),
+            (9, self._migrate_v9),
         )
         for target_version, migrate_fn in migrations:
             if current_version < target_version:
@@ -2018,6 +2038,7 @@ class DatabaseStore:
         status: str,
         duration_seconds: float,
         last_run_at: str,
+        language: str = 'python',
     ) -> None:
         """Record the latest run outcome for a test, replacing any prior row.
 
@@ -2026,23 +2047,53 @@ class DatabaseStore:
             status: 'pass', 'fail', 'error', or 'skip'
             duration_seconds: Wall-clock duration of the test run
             last_run_at: ISO8601 timestamp of the run
+            language: Owning language ('python' or 'javascript')
         """
         self.conn.execute(
-            """INSERT INTO test_runs (test_id, status, duration_seconds, last_run_at)
-               VALUES (?, ?, ?, ?)
+            """INSERT INTO test_runs (test_id, status, duration_seconds, last_run_at, language)
+               VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(test_id) DO UPDATE SET
                    status = excluded.status,
                    duration_seconds = excluded.duration_seconds,
-                   last_run_at = excluded.last_run_at""",
-            (test_id, status, duration_seconds, last_run_at),
+                   last_run_at = excluded.last_run_at,
+                   language = excluded.language""",
+            (test_id, status, duration_seconds, last_run_at, language),
         )
         self._commit_if_needed()
 
     @require_connection
-    def clear_test_runs(self) -> None:
-        """Delete all recorded test run metadata rows."""
-        self.conn.execute("DELETE FROM test_runs")
+    def clear_test_runs(self, language: Optional[str] = None) -> None:
+        """Delete recorded test run rows for *language* (all languages when None)."""
+        if language is None:
+            self.conn.execute("DELETE FROM test_runs")
+        else:
+            self.conn.execute("DELETE FROM test_runs WHERE language = ?", (language,))
         self._commit_if_needed()
+
+    @require_connection
+    def delete_test_symbols(self, language: str) -> None:
+        """Delete synthetic test symbols (and cascading `covered-by` edges) of one language.
+
+        Only `symbol_type='test'` rows of exactly *language* are touched (C7);
+        "all languages" is deliberately not expressible here.
+        """
+        if not language or not isinstance(language, str):
+            raise ValueError("delete_test_symbols requires an explicit language")
+        self.conn.execute(
+            "DELETE FROM symbols WHERE symbol_type = 'test' AND language = ?",
+            (language,),
+        )
+        self._commit_if_needed()
+
+    @require_connection
+    def count_test_symbols(self, language: str) -> int:
+        """Count synthetic test symbols owned by *language*."""
+        if not language or not isinstance(language, str):
+            raise ValueError("count_test_symbols requires an explicit language")
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM symbols WHERE symbol_type = 'test' AND language = ?",
+            (language,),
+        ).fetchone()[0]
 
     @require_connection
     def get_test_run(self, test_id: str) -> Optional[dict]:

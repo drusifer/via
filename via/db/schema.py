@@ -18,7 +18,7 @@ License: GPL-3.0
 """
 
 # Schema version for migrations
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # SQL statements for creating tables
 CREATE_METADATA_TABLE = """
@@ -112,7 +112,8 @@ CREATE TABLE IF NOT EXISTS test_runs (
     test_id           TEXT PRIMARY KEY,
     status            TEXT NOT NULL,
     duration_seconds  REAL NOT NULL,
-    last_run_at       TEXT NOT NULL
+    last_run_at       TEXT NOT NULL,
+    language          TEXT NOT NULL DEFAULT 'python'
 );
 """
 

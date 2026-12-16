@@ -37,6 +37,7 @@ from via.parsers.registry import ParserRegistry
 TEST_SYMBOL_FILE_PATH = '<test>'
 COVERAGE_ARTIFACT_FILE_PATH = '<coverage>'
 TEST_RUNS_JSON_NAME = 'test_runs.json'
+_LANGUAGE_LABELS = {'python': 'Python', 'javascript': 'JavaScript'}
 def _iter_symbol_ranges(parse_result) -> Iterable[tuple[str, str, str | None, int, int]]:
     """Yield (name, type, parent, start, end) tuples from a parse result."""
     for cls in parse_result.classes:
@@ -179,6 +180,7 @@ def _link_covered_symbols(
     store: DatabaseStore,
     registry: ParserRegistry,
     covered_lines_by_test: Dict[str, Dict[str, Set[int]]],
+    language: str = 'python',
 ) -> int:
     """Link symbols to the test(s) that cover them via `covered-by` and return the count.
 
@@ -210,6 +212,7 @@ def _link_covered_symbols(
                 byte_offset=None,
                 byte_length=None,
                 parent_name=None,
+                language=language,
             )
         return test_symbol_ids[test_id]
 
@@ -221,7 +224,7 @@ def _link_covered_symbols(
     return imported
 
 
-def _import_test_runs(store: DatabaseStore, root: Path) -> int:
+def _import_test_runs(store: DatabaseStore, root: Path, language: str = 'python') -> int:
     """Upsert test_runs rows from .via/test_runs.json (written by conftest.py), if present."""
     runs_file = root / ".via" / TEST_RUNS_JSON_NAME
     if not runs_file.exists():
@@ -233,11 +236,12 @@ def _import_test_runs(store: DatabaseStore, root: Path) -> int:
             status=run['status'],
             duration_seconds=run['duration_seconds'],
             last_run_at=run['last_run_at'],
+            language=language,
         )
     return len(payload)
 
 
-def import_contexts(project_root: str, data_path: str) -> int:
+def import_contexts(project_root: str, data_path: str, language: str = 'python') -> int:
     """Import per-test coverage from a coverage.py context data file as `covered-by`.
 
     Breaking change from the earlier `coverage import <coverage.xml>` command:
@@ -247,6 +251,9 @@ def import_contexts(project_root: str, data_path: str) -> int:
     command is cleared first so results never mix old and new semantics.
     Also imports per-test run metadata (status/duration/last-run) from
     .via/test_runs.json if the project's conftest.py wrote one.
+
+    Stale-data clearing and the shrink warning are scoped to *language*
+    (ADR-29-5): a Python import never touches JavaScript rows and vice versa.
     """
     root = Path(project_root).resolve()
     data_file = Path(data_path).resolve()
@@ -275,28 +282,36 @@ def import_contexts(project_root: str, data_path: str) -> int:
         # larger previously-tracked set of tests with a much smaller one, so
         # a partial run doesn't silently wipe per-test data for tests that
         # weren't included in *data_path*.
-        previous_test_count = store.count_symbols_by_file(TEST_SYMBOL_FILE_PATH)
+        previous_test_count = store.count_test_symbols(language)
         new_test_count = len(covered_lines_by_test)
         if previous_test_count > 0 and new_test_count < previous_test_count // 2:
-            print(
-                f"Warning: this import covers {new_test_count} tests, but "
-                f"{previous_test_count} were previously tracked. Continuing "
-                "will remove per-test data for tests not in this import. "
-                "Re-run against the full suite's coverage file if that "
-                "isn't intended."
-            )
+            if language == 'python':
+                print(
+                    f"Warning: this import covers {new_test_count} tests, but "
+                    f"{previous_test_count} were previously tracked. Continuing "
+                    "will remove per-test data for tests not in this import. "
+                    "Re-run against the full suite's coverage file if that "
+                    "isn't intended."
+                )
+            else:
+                label = _LANGUAGE_LABELS.get(language, language)
+                print(
+                    f"Warning: {label}: this import covers {new_test_count} tests, "
+                    f"{previous_test_count} were previously tracked. Continuing "
+                    f"will remove per-test data for {label} tests not in this import."
+                )
 
-        # Clean up stale data before writing new results: the old blanket
-        # aggregate-coverage symbol (pre-Sprint-27 semantics) and any per-test
-        # symbols from a previous run of this command (cascade-deletes their
-        # `covered-by` edges via the existing symbol_references FK).
-        store.delete_symbols_by_file(COVERAGE_ARTIFACT_FILE_PATH)
-        store.delete_symbols_by_file(TEST_SYMBOL_FILE_PATH)
-        store.clear_test_runs()
+        # Clean up stale data of THIS language only before writing new results
+        # (cascade-deletes `covered-by` edges via the symbol_references FK). The
+        # pre-Sprint-27 blanket aggregate symbol is Python-era legacy.
+        if language == 'python':
+            store.delete_symbols_by_file(COVERAGE_ARTIFACT_FILE_PATH)
+        store.delete_test_symbols(language)
+        store.clear_test_runs(language)
 
-        imported = _link_covered_symbols(store, registry, covered_lines_by_test)
+        imported = _link_covered_symbols(store, registry, covered_lines_by_test, language)
 
-        runs_imported = _import_test_runs(store, root)
+        runs_imported = _import_test_runs(store, root, language)
 
     print(f"Imported per-test covered-by relationships: {imported} across {len(covered_lines_by_test)} tests")
     print(f"Imported test run metadata: {runs_imported} tests")
