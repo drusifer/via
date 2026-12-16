@@ -17,25 +17,21 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
-- **Status:** Completed
+- **Status:** Tasks 0.2a/0.2b implemented; Switch S1-S4,S6,S7 and Morpheus R1-R5 + nits fixed, awaiting Switch re-check of gate 0.3 (no commit; Tank commits in 0.4)
 - **Assigned to:** Neo
-- **Started:** 2026-11-24
-- **Description:** Test Quality Report (`via coverage report`), VIA test-suite optimization + smell remediation, and `v0.2.0` PyPI release.
+- **Started:** 2026-12-15
+- **Description:** Sprint 29 Phase 0: ADR-29-10 Python side (`--source` default auto, whole-project fallback rc, C16-C20/C24) and JS SAST fixes (4 innerHTML errors, prototype-key lookups).
 - **Progress:**
-  - [x] Branch-aware `via coverage report` with animated Before/After, Symbol Lookup, Coverage Safety Net, AST smelliness, shared-fixture attribution, and Agent Instructions
-  - [x] VIA test suite optimized (`150.6s → 59.4s`, `-61%`) and all 29 assertion smells resolved (`1,421 passed, 1 skipped`, `84%` stmt+branch)
-  - [x] `via-index 0.2.0` tagged, released on GitHub, and published to PyPI (run `45758333539` succeeded)
+  - [x] `via/core/safe_display.py`, `via/core/safe_write.py` (shared C24/C6 helpers; reuse in 1.0, 2.2, 2.2a)
+  - [x] `via/commands/source_roots.py` (`validate_source_root`, `is_excluded_path`), `via/commands/coverage_rc.py` (allow-listed `.via/coveragerc`), `via/commands/coverage.py` (auto default, read-only bounded discovery, fallback Note, `--help`)
+  - [x] Report module-coverage reader excludes standard paths (`coverage_report.py`)
+  - [x] `app.js` renderers rebuilt with DOM APIs (textContent), `utils.js` `badgeClass` uses a Map, new `ownValue`; `make security-scan-js` 0 findings
+  - [x] Review fixes: scandir stale cleanup (S1), safe_display on all paths + Cs/Co/Cn + exact limit (S2/S3), ensure_via_dir + plugin via write_via_file (S4), Mermaid strict (S6), nosec (S7); `via/commands/coverage_run.py` with computed step numbering (R3), single `NON_SOURCE_DIRS` (R4), dev extra includes coverage extra (R5); slow subprocess tests moved to tests/integration/test_coverage_run_e2e.py; `coverage/` untracked + ignored, Vitest reports to coverage/js
+  - [x] Tests: python 1567 (was 1552) passed/2 skipped, vitest 128, Playwright 28
 - **Blockers:** None
-- **Consultations:** Tank (release/SDLC), Switch (security scans: 0 Python / 0 npm vulns).
+- **Consultations:** Switch (gate 0.3 next).
 
 ## Next Steps
-- **Immediate cold-start resume plan:**
-  1. Run `git status -s` — expect only `agents/CHAT.md`, `agents/neo/state.md`, and `agents/tank/state.md` modified from this checkpoint (commit only if the user asks).
-  2. Pick next work with the user:
-     - **Option A (Sprint 29 planning):** Read `agents/cypher/BACKLOG.md` and run `*plan sprint` for the next sprint.
-     - **Option B (Production perf win spotted by report):** Profile `GET /api/coverage/hierarchy` in `via/web/api/coverage.py` (~5.9s on real `.via/index.db` per `tests/uat/test_sprint27_phase2_cycle1_uat.py`) and benchmark before/after with `bobp make test-coverage`.
-     - **Option C (Smoke-verify PyPI install):** Run `pipx install via-index==0.2.0 --force` or test in an isolated venv (`via --version`).
-- **Waiting on:** User direction for next sprint or task.
-
----
-*Last updated: 2026-11-26*
+- Switch: verify C16-C20, C24 on the 0.2a diff and `make security-scan-js` (gate 0.3).
+- Tank: Task 0.4 commit after the gate. CHANGELOG entry is left to Task C.4 (Cypher).
+- Neo next: Task 1.0 (reuse `safe_display`), 2.2 (reuse `write_via_file`), 2.2a (extend `source_roots.py`).

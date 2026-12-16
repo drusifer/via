@@ -14,6 +14,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Uncommitted files at checkpoint: only `agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`.
 
 ## Current Task
+- **2026-12-15 (latest):** Added JS/TS SAST: `eslint.config.js`, `scripts/security-scan-js.mjs`, Makefile `security-scan-js` (in `security-scan`), devDeps pinned in package.json/lock, docs/SDLC.md + scan-setup.md updated. Baseline: 4 errors (real, unescaped innerHTML interpolations in via/web/static/app.js lines 185/213/456/491) + 5 object-injection warnings; gate red until Neo fixes. Not committed. Handed to Switch/Neo.
 - **Status:** Completed
 - **Assigned to:** Tank
 - **Started:** 2026-11-25
@@ -34,3 +35,9 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 ---
 *Last updated: 2026-11-26*
+
+
+## Sprint 29 Task 0.4 (2026-12-15)
+- Green baseline: pytest 1567 passed/2 skipped, vitest 129 passed, make security + security-scan-js clean (0 findings), ruff clean.
+- Local commits on main (no push/tag/release): feat(coverage-run), fix(web) XSS, chore(security) js sast, chore(agents) docs/state.
+- Untracked leftovers: none expected; .continue/ untouched (leaked key, user to rotate).

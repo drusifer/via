@@ -12,18 +12,18 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Working tree is uncommitted awaiting explicit user authorization to commit and push per `docs/SDLC.md` §6.
 
 ## Current Task
-- **Status:** Complete
+- **Status:** In progress (Sprint 29 story drafting complete)
 - **Assigned to:** Cypher
-- **Started:** 2026-11-24
-- **Description:** Sprint 28 `docs/DOMAIN.md` co-authorship and Stage 3 launch (`*pm launch Sprint 28`).
-- **Progress:** 100% — Sprint 28 CLOSED & LAUNCHED.
+- **Started:** 2026-12-15
+- **Description:** `*pm story` for Sprint 29: Python + JS test-coverage analysis in one report (`agents/cypher/SPRINT29_USER_STORIES.md`, STORY-VIA-286..294; added 293 `.tsx` defect and 294 source auto-detection per coordinator).
+- **Progress:** Stories written; handoff to Smith Gate 1.
 - **Blockers:** None
-- **Consultations:** Full team.
+- **Consultations:** Smith, Morpheus (pending)
 
 ## Next Steps
-- **Immediate next action:** Present Sprint 28 launch summary to the user and await explicit commit/push authorization.
-- **Waiting on:** User direction
-- **Planned work:** Plan Sprint 29 from `agents/cypher/BACKLOG.md` when requested.
+- **Immediate next action:** Stories revised per Smith delta and final verify (AC11 final, OQ-11 closed, literals, trace IDs) review (294 default decided by user, AC11 opt-out proposal, 291 AC5, 293 AC6/AC7); Smith re-check, then Morpheus architecture (OQ-1..8).
+- **Waiting on:** Smith / Morpheus
+- **Planned work:** Switch gate, Mouse task board in `task.md`.
 
 ---
-*Last updated: 2026-11-24*
+*Last updated: 2026-12-15*

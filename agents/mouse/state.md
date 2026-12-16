@@ -1,30 +1,25 @@
-# Agent State
-
-Keep this working-memory file current. Preserve exactly these three top-level sections; see the
-State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
-
 ## Context
 - **Recent decisions:**
-  - Tracked all Sprint 28 Phases 0–3 (`STORY-VIA-281`..`285`) and Stage 3 closeout tasks (`C.1`–`C.5`) to 100% completion in root `task.md`.
-  - Coordinated team retrospective and fed open follow-ups (owner action on `.continue/agents/config.yaml:10` and `docs/DOMAIN.md` §3 drift candidates) into `agents/cypher/BACKLOG.md`.
-- **Key findings:**
-  - Parallel subagent execution across Phases 0–3 delivered all 5 stories cleanly with zero regressions on first full verification pass.
-  - `task.md` updated to `CLOSED & LAUNCHED (2026-11-24)`.
-- **Important notes:** Working tree is uncommitted pending explicit user authorization per `docs/SDLC.md` §6.
+  - Sprint 28 board archived to `agents/mouse/SPRINT_28_TASKS.md`; root `task.md` replaced with the Sprint 29 board (46 task lines, Phases 0-6 + closeout). Switch C1-C15 and T-NOEXEC folded into carrying tasks; added gates 2.5/3.4/4.6 (Switch), 4.4 (Smith), per-phase Trin UAT, 4.8 cut-line check.
+  - Task 2.4 budget max(10%, 0.5 s) / +1.0 s is authoritative (plan section 5 "+30%/+2 s" stale).
+- **Key findings (plan inconsistencies, not edited):** see CHAT post; `docs/DECISIONS.md` missing; midpoint date undefined; `--js-timeout` not in plan CLI.
+- **Important notes:** Working tree uncommitted pending explicit user authorization (SDLC section 6).
+
+  - 2026-12-15 resync to plan section 3c (ADR-29-9/-10, STORY-VIA-293/294): Tasks 1.0/0.2a/2.2a were already in; fixed 2.0, 2.3, 4.2, 5.2, 6.1, C.2, C.4, 0.3, header (ADR 1..10, stories 286..294, delta re-gate pending, cut line cites Task 4.5), added Switch items 9-11 table.
+  - Plan inconsistencies (not edited): plan Task 4.2 lacks source_scope; plan section 5 Mouse item 4 still says +30%/+2 s; Task 0.3 has no ordering vs 0.2a; no Switch gate in Phase 1 for item 11; Task 2.3 trace omits 294 in plan.
 
 ## Current Task
-- **Status:** Complete
+- **Status:** Sprint 29 IN PROGRESS (user: "we do it all"; cut line/midpoint removed; Task 4.8 folded into 4.7; Tasks 0.2b Neo + 0.2c Tank added; `make security-scan-js` standing input to all Switch gates + C.1). Plan/stories still mention cut line: plan lines 157, 202, 289, 310 (Morpheus); stories none
 - **Assigned to:** Mouse
-- **Started:** 2026-11-24
-- **Description:** Sprint 28 coordination, task tracking, and retrospective closeout.
-- **Progress:** 100% — Sprint 28 CLOSED & LAUNCHED.
-- **Blockers:** None
-- **Consultations:** Full team.
+- **Started:** 2026-12-15
+- **Description:** `*sm plan` Sprint 29.
+- **Progress:** Board complete; Task 0.1 checked.
+- **Blockers:** User decisions (midpoint date, Phase 0 commit authorization, tooling-dir policy).
 
 ## Next Steps
-- **Immediate next action:** Await user authorization to commit/push Sprint 28 and select Sprint 29 scope.
+- **Immediate next action:** User confirms; then Trin Task 2.0 / 1.1 and Neo Task 1.2 (after 1.1 green).
 - **Waiting on:** User direction
-- **Planned work:** Sprint 29 planning when requested.
+- **Planned work:** Track phase gates; Phase 4 complete -> Phase 5 GO marker (Task 4.7).
 
 ---
-*Last updated: 2026-11-24*
+*Last updated: 2026-12-15 (we-do-it-all replan)*
