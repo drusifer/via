@@ -26,6 +26,7 @@ class TestWatchServiceReindexListener:
         svc = WatchService.__new__(WatchService)
         svc._reindex_listeners = []
         svc._lock = threading.Lock()
+        svc._work_lock = threading.Lock()
         svc._pending = {}
         svc.indexing_service = MagicMock()
         svc.indexing_service.reindex_file.return_value = {"function": 2}
