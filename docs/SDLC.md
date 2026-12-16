@@ -60,7 +60,8 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `security-scan-secrets` | `gitleaks detect --source . --no-banner` | git-aware secret scan across history |
 | `security-scan-python` | `pip-audit` (in `.venv`) | audits installed Python dependencies; fails fast if `pip-audit` is missing |
 | `security-scan-npm` | `npm audit --audit-level=high` | audits JS dev dependencies against `package-lock.json`; fails fast if `npm` is missing |
-| `security-scan` | `security-scan-secrets` + `security-scan-python` + `security-scan-npm` | runs all build-time security scans (secrets, Python deps, npm deps) |
+| `security-scan-js` | `node scripts/security-scan-js.mjs` (ESLint + `eslint-plugin-security` + `eslint-plugin-no-unsanitized`, config in `eslint.config.js`) | JS/TS/JSX/TSX SAST; fails on error-level findings, parse errors, or ZERO files scanned; fails with a `npm ci` message if deps are missing (never installs) |
+| `security-scan` | `security-scan-secrets` + `security-scan-python` + `security-scan-npm` + `security-scan-js` | runs all build-time security scans (secrets, Python deps, npm deps, JS/TS SAST) |
 | `dead-code` | `vulture via/ --min-confidence 80` | dead code detection |
 | `via` | `.venv/bin/via $(ARGS)` | run project `via` CLI in `.venv` |
 | `via-watch` | `via index -w $(DIR) --port $(PORT)` | watch mode + web UI (default port 7891) |
@@ -96,6 +97,7 @@ Standard targets deliberately absent:
 | Secret scan | `bobp make security-scan-secrets` (and `.githooks/pre-commit`) | every commit (staged) and before release (history) |
 | Python dependency audit | `bobp make security-scan-python` | Python dependency changes; before release; sprint close |
 | JS dependency audit | `bobp make security-scan-npm` | JS dependency changes; before release; sprint close |
+| JS/TS SAST | `bobp make security-scan-js` | JS/TS source changes; before release; sprint close |
 | Aggregate security scan | `bobp make security-scan` | before every PyPI / Forgejo release |
 | Package build & check | `bobp make dist` | every PyPI / Forgejo release |
 
@@ -147,6 +149,7 @@ is reported to Tank so one of them gets fixed.
 ## 9. Known deviations
 
 - **No Python lockfile:** `pyproject.toml` declares minimum version bounds without a committed `uv.lock` or `requirements.lock`; `make install-dev` resolves latest compatible versions with `pip`, and `make security-scan-python` (`pip-audit`) audits the installed `.venv` rather than an exported lockfile.
+- **JS/TS SAST (`security-scan-js`):** security rules only (no style). Tool: ESLint 10 flat config + `eslint-plugin-security` + `eslint-plugin-no-unsanitized` (project sanitiser `esc()` registered as an accepted escape method) + `typescript-eslint` parser, so `.ts`/`.tsx`/`.jsx` are scanned too. Chosen over Semgrep because it is a pinned npm devDependency (lockfile-reproducible, no Python/binary install, no network at scan time). Output line: `SAST: JS/TS: eslint-plugin-security, <N> files, <M> findings`; `N = 0` is a gap and fails. `detect-object-injection` is warn-level (noisy, reported not gating); everything else is error. Inline suppressions are counted in the report and must carry a justification comment. Known limits: no taint tracking, and React `dangerouslySetInnerHTML` is not covered by these plugins (revisit when Sprint 29 adds TSX; consider `eslint-plugin-react` `react/no-danger`). Baseline (Switch/Neo to fix; gate is red until then): 4 unescaped-interpolation `innerHTML` assignments in `via/web/static/app.js` (`symbol_type`, `line_number`, `fmt()` values).
 - **Pre-existing gitleaks history finding:** `make security-scan-secrets` currently reports 1 pre-existing `generic-api-key` finding in `.continue/agents/config.yaml:10` (commit `9817f24`, 2026-02-07; not packaged in `dist/*`). Never allowlisted; awaits user verification/rotation and history remediation decision. Tracked in `agents/switch/state.md`.
 - **`make clean` removes `.venv/`:** there is no separate `distclean` target; `make clean` performs a full environment clean.
 

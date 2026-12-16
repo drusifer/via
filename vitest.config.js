@@ -5,5 +5,10 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     include: ['tests/js/**/*.test.js'],
+    coverage: {
+      // Keep Vitest's report out of coverage/ itself: its clean step must never wipe
+      // the `via coverage run` HTML report that lives there.
+      reportsDirectory: 'coverage/js',
+    },
   },
 });
