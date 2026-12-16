@@ -11,9 +11,10 @@ TLDR:
     What is a symbol (exactly what `JavaScriptParser` indexes, pinned by
     `tests/unit/test_js_body_ranges.py`):
       * top-level `function name() {}`, also under `export` / `export default`;
-      * module-level `const|let|var name = <arrow function>` (block or
-        expression body; an expression body spans the expression, so a one-line
-        arrow is its own line);
+      * module-level `const|let|var name = <arrow function>` (block body:
+        the statements; expression body: from the line the arrow starts on to
+        the end of the expression, however many lines, so a one-line arrow is
+        its own line);
       * classes and their methods, getters, setters, constructors and statics.
     What is not: `const f = function () {}` (the parser records a global),
     generator functions, anonymous default exports, object-literal methods,
@@ -67,7 +68,9 @@ def _function_body_range(node) -> tuple[int, int] | None:
     if body is None:
         return None
     if body.type != 'statement_block':
-        return (_first_row(body), _last_row(body))
+        # The arrow's own first line is credited too: V8 attributes a function that starts mid-line to that
+        # line, so `const f = (a) =>` is how a multi-line expression body is seen as executed.
+        return (_first_row(node), _last_row(body))
     statements = [child for child in body.named_children if child.type != 'comment']
     while (
         statements

@@ -104,6 +104,39 @@ def read_regular_file(path, max_bytes: int) -> bytes:
         os.close(fd)
 
 
+def read_file_under(root: str, rel_path: str, max_bytes: int) -> bytes:
+    """Read a regular file at *rel_path* below *root*, refusing a symlink at ANY path component.
+
+    Walks the components with `openat`-style `dir_fd` opens (`O_NOFOLLOW`), so a
+    directory swapped for a symlink after validation is never followed, then
+    reads from the descriptor that was checked (regular file, size cap).
+    """
+    parts = rel_path.split('/')
+    if not rel_path or any(part in ('', '.', '..') for part in parts):
+        raise UntrustedJsonError("not a plain relative path")
+    nofollow = getattr(os, 'O_NOFOLLOW', 0)
+    fds: list[int] = []
+    try:
+        fds.append(os.open(root, os.O_RDONLY | os.O_DIRECTORY))
+        for part in parts[:-1]:
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | nofollow, dir_fd=fds[-1]))
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | nofollow, dir_fd=fds[-1])
+        fds.append(fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise UntrustedJsonError("not a regular file")
+        if info.st_size > max_bytes:
+            raise UntrustedJsonError(f"larger than {max_bytes} bytes")
+        return _read_capped(fd, max_bytes)
+    except FileNotFoundError:
+        raise UntrustedJsonError("file not found") from None
+    except OSError:
+        raise UntrustedJsonError("file not readable") from None
+    finally:
+        for opened in fds:
+            os.close(opened)
+
+
 def parse_untrusted_json(data: bytes | str, max_depth: int = DEFAULT_MAX_DEPTH) -> Any:
     """Parse *data* strictly (no NaN/Infinity, bounded depth); raise UntrustedJsonError on any problem."""
     try:

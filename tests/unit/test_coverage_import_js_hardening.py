@@ -32,6 +32,7 @@ from via.commands.coverage_run import run_pipeline
 from via.commands.js_body_ranges import SAFETY_NET_NOTE, js_body_ranges
 from via.commands.test_languages import JavaScriptAdapter, PythonAdapter
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.core.untrusted_json import UntrustedJsonError
 from via.parsers.javascript_parser import JavaScriptParser
 
 needs_node = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
@@ -224,6 +225,40 @@ def test_the_linker_refuses_a_source_over_the_size_cap(project, monkeypatch, cap
     assert "not readable" in capsys.readouterr().out
 
 
+def test_a_parent_directory_swapped_for_a_symlink_is_not_followed(project, tmp_path_factory, monkeypatch):
+    outside = tmp_path_factory.mktemp("swap_dir_outside")
+    (outside / "math.js").write_text(SRC)
+    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
+    real_build = cov.build_registry
+
+    def swap_then_build():
+        (project / "src").rename(project / "src_real")
+        (project / "src").symlink_to(outside, target_is_directory=True)
+        return real_build()
+
+    monkeypatch.setattr(cov, "build_registry", swap_then_build)
+
+    import_js_contexts(str(project))
+
+    assert edges(project) == []
+
+
+def test_read_under_root_refuses_symlinked_components(tmp_path):
+    from via.core.untrusted_json import read_file_under
+
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "a.js").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "real", target_is_directory=True)
+    (tmp_path / "real" / "b.js").symlink_to(tmp_path / "real" / "a.js")
+
+    assert read_file_under(str(tmp_path), "real/a.js", 10) == b"x"
+    for rel in ("link/a.js", "real/b.js", "real/missing.js", "../x.js", "real"):
+        with pytest.raises(UntrustedJsonError):
+            read_file_under(str(tmp_path), rel, 10)
+    with pytest.raises(UntrustedJsonError, match="larger"):
+        read_file_under(str(tmp_path), "real/a.js", 0)
+
+
 # --- S-K: ids never cross languages ----------------------------------------------------------------
 
 def test_a_javascript_id_equal_to_a_python_id_cannot_flip_the_python_row(project, capsys):
@@ -317,13 +352,17 @@ def test_a_near_cap_bundle_keeps_line_data_compact(project, monkeypatch, tmp_pat
 
 @pytest.mark.parametrize("outcome", ["rerun", "xfailed", "weird", ""])
 def test_plugin_writes_only_known_statuses(outcome, monkeypatch):
-    pytest_plugin._TEST_RUNS.clear()
+    runs_state: dict = {}
+    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", runs_state)
     report = type("R", (), {"nodeid": "a.py::t", "duration": 0.1, "when": "call", "outcome": outcome})()
+
     pytest_plugin.pytest_runtest_logreport(report)
-    try:
-        assert pytest_plugin._TEST_RUNS["a.py::t"]["status"] == "error"
-    finally:
-        pytest_plugin._TEST_RUNS.clear()
+
+    assert runs_state["a.py::t"]["status"] == "error"
+
+
+def test_the_real_plugin_state_is_untouched_by_that_test():
+    assert "a.py::t" not in pytest_plugin._TEST_RUNS
 
 
 def test_bad_python_run_entries_are_skipped_and_counted_not_the_whole_file(tmp_path, capsys):
@@ -424,9 +463,14 @@ def test_real_run_links_expression_bodied_arrows(tmp_path):
         "  n * 2;\n"
         "export const never = (n) => n;\n"
     )
+    (root / "src" / "lib2.ts").write_text(
+        "export const multiExpr = (a: number) =>\n"
+        "  a *\n"
+        "  3;\n"
+    )
     (root / "tests" / "lib.test.js").write_text(
-        "import { it } from 'vitest';\nimport { $, multi } from '../src/lib.js';\n"
-        "it('a', () => { $(1); });\nit('b', () => { $(2); multi(1); });\nit('c', () => { $(3); });\nit('d', () => {});\n"
+        "import { it } from 'vitest';\nimport { $, multi } from '../src/lib.js';\nimport { multiExpr } from '../src/lib2.ts';\n"
+        "it('a', () => { $(1); });\nit('b', () => { $(2); multi(1); });\nit('c', () => { $(3); });\nit('d', () => {});\nit('e', () => { multiExpr(2); });\n"
     )
     link_vitest_modules(root)
 
@@ -437,6 +481,7 @@ def test_real_run_links_expression_bodied_arrows(tmp_path):
         ("tests/lib.test.js::b", "$"),
         ("tests/lib.test.js::b", "multi"),
         ("tests/lib.test.js::c", "$"),
+        ("tests/lib.test.js::e", "multiExpr"),
     ]
 
 

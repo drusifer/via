@@ -37,6 +37,7 @@ from via.core.untrusted_json import (
     is_clean_string,
     is_finite_nonnegative,
     load_untrusted_json,
+    read_file_under,
     read_regular_file,
 )
 from via.db.store import DatabaseStore
@@ -169,6 +170,20 @@ def _link_symbol_tests(
     return covering
 
 
+def _read_source(file_path: str, abs_path: Path, root: str | None) -> bytes | None:
+    """Bytes of one covered source file, or None (with a warning) when it cannot be read safely."""
+    try:
+        if root:
+            return read_file_under(root, os.path.relpath(abs_path, root).replace(os.sep, '/'), MAX_LINK_SOURCE_BYTES)
+        return read_regular_file(abs_path, MAX_LINK_SOURCE_BYTES)
+    except UntrustedJsonError as exc:
+        if str(exc) == 'file not found':
+            print(f"Warning: coverage path not found in project: {safe_display(file_path)}")
+        else:
+            print(f"Warning: coverage path not readable ({safe_display(str(exc))}): {safe_display(file_path)}")
+        return None
+
+
 def _link_file_covered_symbols(
     store: DatabaseStore,
     registry: ParserRegistry,
@@ -176,6 +191,7 @@ def _link_file_covered_symbols(
     tests_lines: Dict[str, Any],
     get_test_symbol: Callable[[str], int],
     language: str = 'python',
+    root: str | None = None,
 ) -> int:
     """Parse one file and insert `covered-by` edges for all covered symbols in it.
 
@@ -186,13 +202,8 @@ def _link_file_covered_symbols(
     """
     is_js = language == 'javascript' and Path(file_path).is_absolute()
     abs_path = Path(file_path) if is_js else Path(file_path).resolve()
-    try:
-        content = read_regular_file(abs_path, MAX_LINK_SOURCE_BYTES)
-    except UntrustedJsonError as exc:
-        if str(exc) == 'file not found':
-            print(f"Warning: coverage path not found in project: {safe_display(file_path)}")
-        else:
-            print(f"Warning: coverage path not readable ({safe_display(str(exc))}): {safe_display(file_path)}")
+    content = _read_source(file_path, abs_path, root if is_js else None)
+    if content is None:
         return 0
     parser = registry.get_parser(str(abs_path))
     if parser is None:
@@ -231,6 +242,7 @@ def link_covered_symbols(
     registry: ParserRegistry,
     covered_lines_by_test: Dict[str, Dict[str, Set[int]]],
     language: str = 'python',
+    root: str | None = None,
 ) -> int:
     """Link symbols to the test(s) that cover them via `covered-by` and return the count.
 
@@ -269,7 +281,7 @@ def link_covered_symbols(
     imported = 0
     for file_path, tests_lines in lines_by_file_then_test.items():
         imported += _link_file_covered_symbols(
-            store, registry, file_path, tests_lines, _test_symbol, language
+            store, registry, file_path, tests_lines, _test_symbol, language, root
         )
     return imported
 

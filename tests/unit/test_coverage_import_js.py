@@ -106,7 +106,7 @@ def snapshot(project):
 
 def test_edges_use_body_ranges_not_header_or_closing_lines(project, capsys):
     put(project, [
-        rec("tests/a.test.js::header only", {"src/math.js": [1, 3, 5, 8, 9, 11, 12]}),
+        rec("tests/a.test.js::header only", {"src/math.js": [1, 3, 8, 9, 11, 12]}),
         rec("tests/a.test.js::runs add", {"src/math.js": [1, 2, 3]}),
         rec("tests/a.test.js::runs twice", {"src/math.js": [6]}),
         rec("tests/a.test.js::runs open", {"src/math.js": [10]}),

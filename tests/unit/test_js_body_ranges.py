@@ -86,7 +86,7 @@ def test_arrow_with_block_body_skips_directive_header_and_brace(ranges):
 
 
 def test_arrow_expression_body_uses_the_expression_lines(ranges):
-    assert ranges[("arrowExpr", "function", None)] == (23, 23)
+    assert ranges[("arrowExpr", "function", None)] == (22, 23)
 
 
 def test_function_expression_assigned_to_a_const_is_not_a_symbol(ranges):
@@ -111,7 +111,7 @@ def test_callbacks_class_fields_and_const_globals_are_not_symbols(ranges):
 
 
 def test_header_directive_and_closing_brace_lines_are_outside_every_range(ranges):
-    headers = {4, 8, 10, 12, 14, 15, 20, 22, 25, 27, 29, 32, 34, 36, 38, 40, 42, 44, 46, 52, 54}
+    headers = {4, 8, 10, 12, 14, 15, 20, 25, 27, 29, 32, 34, 36, 38, 40, 42, 44, 46, 52, 54}
     covered = {line for start, end in ranges.values() for line in range(start, end + 1)}
 
     assert covered
@@ -197,3 +197,31 @@ def test_duplicate_accessor_names_merge_into_one_span(tmp_path):
         "class A {\n  get v() {\n    return 1;\n  }\n  set v(x) {\n    this.x = x;\n  }\n}\n"
     )
     assert _js_body_ranges(path)[("v", "method", "A")] == (3, 6)
+
+
+EXPRESSION_ARROWS = [
+    ("single line", "const f = (a) => a * 3;\n", (1, 1)),
+    ("expression on the next line", "const f = (a) =>\n  a * 3;\n", (1, 2)),
+    ("expression over three lines", "export const f = (a: number) =>\n  a *\n  3;\n", (1, 3)),
+    ("parenthesised", "const f = (a) => (\n  a + 1\n);\n", (1, 3)),
+    ("object literal result", "const f = (a) => ({\n  a,\n});\n", (1, 3)),
+    ("comment before the expression", "const f = (a) =>\n  // note\n  a * 3;\n", (1, 3)),
+    ("typescript generic", "const f = <T,>(a: T) =>\n  a;\n", (1, 2)),
+    ("async", "const f = async (a) =>\n  await a;\n", (1, 2)),
+    ("let and var", "let f = (a) =>\n  a;\nvar g = (a) =>\n  a;\n", (1, 2)),
+]
+
+
+@pytest.mark.parametrize("label, source, expected", EXPRESSION_ARROWS, ids=[e[0] for e in EXPRESSION_ARROWS])
+def test_expression_bodied_arrows_span_their_header_and_every_expression_line(tmp_path, label, source, expected):
+    path = tmp_path / "m.ts"
+    path.write_text(source)
+
+    assert _js_body_ranges(path)[("f", "function", None)] == expected
+
+
+def test_block_bodied_arrows_still_exclude_the_header(tmp_path):
+    path = tmp_path / "m.ts"
+    path.write_text("const f = (a) => {\n  return a;\n};\n")
+
+    assert _js_body_ranges(path)[("f", "function", None)] == (2, 2)

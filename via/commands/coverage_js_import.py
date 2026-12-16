@@ -561,7 +561,9 @@ def import_js_contexts(
                 store.begin_transaction()
                 store.delete_test_symbols(LANGUAGE)
                 store.clear_test_runs(LANGUAGE)
-                imported = _coverage.link_covered_symbols(store, registry, covered_by_test, LANGUAGE)
+                imported = _coverage.link_covered_symbols(
+                    store, registry, covered_by_test, LANGUAGE, root=root_real
+                )
                 written = sum(
                     store.upsert_test_run(
                         record.test_id, 'skip' if record.status == 'todo' else record.status,
