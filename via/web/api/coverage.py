@@ -364,8 +364,8 @@ def get_test_efficiency(db_store: "DatabaseStore") -> List[Dict[str, Any]]:
     can be resolved). `mocks_only` is True when a test uses mocks
     (`mock_call_count > 0`) and covers 0 symbols in its imported project modules.
     """
-    rows = db_store.get_test_efficiency_data()
-    covered_by_file = db_store.get_test_covered_file_counts()
+    rows = db_store.get_test_efficiency_data('python')
+    covered_by_file = db_store.get_test_covered_file_counts('python')
     file_cache: Dict[str, Dict[Tuple[Optional[str], str], Tuple[int, Set[str]]]] = {}
     results = []
     for row in rows:

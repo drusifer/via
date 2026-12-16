@@ -11,7 +11,7 @@ TLDR:
 """
 
 import ast
-import json
+import os
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Set
 import argparse
@@ -28,6 +28,12 @@ from .coverage_report import (
 from via.commands.test_languages import ADAPTERS
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
+from via.core.untrusted_json import (
+    UntrustedJsonError,
+    is_clean_string,
+    is_finite_nonnegative,
+    load_untrusted_json,
+)
 from via.db.store import DatabaseStore
 from via.parsers.dart_parser import DartParser
 from via.parsers.javascript_parser import JavaScriptParser
@@ -115,6 +121,139 @@ def _python_body_ranges(abs_path: Path) -> Dict[tuple[str, str, str | None], tup
     return ranges
 
 
+_JS_BODY_SUFFIXES = frozenset({'.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts'})
+_JS_BODY_MAX_BYTES = 5 * 1024 * 1024
+_JS_FUNCTION_VALUES = frozenset({'arrow_function', 'function', 'function_expression', 'generator_function'})
+_js_body_parser = JavaScriptParser()
+
+
+def _first_row(node) -> int:
+    return node.start_point[0] + 1
+
+
+def _last_row(node) -> int:
+    return node.end_point[0] + 1
+
+
+def _js_function_body_range(node) -> tuple[int, int] | None:
+    """Executable body lines of one function-like node, or None when it has no executable body.
+
+    A block body spans its first to its last statement (the `{` header line, a
+    leading directive such as 'use strict', comments and the closing `}` line
+    are excluded); an expression body (`x => x + 1`) spans the expression.
+    """
+    body = node.child_by_field_name('body')
+    if body is None:
+        return None
+    if body.type != 'statement_block':
+        return (_first_row(body), _last_row(body))
+    statements = [child for child in body.named_children if child.type != 'comment']
+    while (
+        statements
+        and statements[0].type == 'expression_statement'
+        and statements[0].named_children
+        and statements[0].named_children[0].type == 'string'
+    ):
+        statements.pop(0)  # directive prologue
+    if not statements:
+        return None
+    return (_first_row(statements[0]), _last_row(statements[-1]))
+
+
+def _record_js_range(ranges: Dict[tuple[str, str, str | None], tuple[int, int]], key, span) -> None:
+    if span is None:
+        return
+    start, end = ranges.get(key, span)
+    ranges[key] = (min(start, span[0]), max(end, span[1]))
+
+
+def _node_name(node, content: bytes) -> str:
+    return content[node.start_byte:node.end_byte].decode('utf-8', errors='replace')
+
+
+def _js_class_ranges(node, content: bytes, ranges) -> None:
+    name_node = node.child_by_field_name('name')
+    body = node.child_by_field_name('body')
+    if name_node is None or body is None:
+        return
+    class_name = _node_name(name_node, content)
+    for member in body.named_children:
+        if member.type != 'method_definition':
+            continue
+        method_name = member.child_by_field_name('name')
+        if method_name is not None:
+            _record_js_range(
+                ranges, (_node_name(method_name, content), 'method', class_name), _js_function_body_range(member)
+            )
+
+
+def _js_declaration_ranges(node, content: bytes, ranges) -> None:
+    kind = node.type
+    if kind in ('function_declaration', 'generator_function_declaration'):
+        name_node = node.child_by_field_name('name')
+        if name_node is not None:
+            _record_js_range(ranges, (_node_name(name_node, content), 'function', None), _js_function_body_range(node))
+    elif kind == 'class_declaration':
+        _js_class_ranges(node, content, ranges)
+    elif kind in ('lexical_declaration', 'variable_declaration'):
+        for declarator in node.named_children:
+            if declarator.type != 'variable_declarator':
+                continue
+            name_node = declarator.child_by_field_name('name')
+            value = declarator.child_by_field_name('value')
+            if name_node is None or value is None or value.type not in _JS_FUNCTION_VALUES:
+                continue
+            _record_js_range(
+                ranges, (_node_name(name_node, content), 'function', None), _js_function_body_range(value)
+            )
+
+
+def _js_body_ranges(abs_path: Path) -> Dict[tuple[str, str, str | None], tuple[int, int]]:
+    """Map JS/TS (name, symbol_type, parent) -> executable body (start, end) lines (ADR-29-2).
+
+    V8 reports a function's header line and closing brace as executed whenever
+    the function is merely defined or entered, and samples header lines
+    inconsistently, so a raw line set would mark a never-called function
+    covered. Linking against the *body* range instead means only statements
+    inside the function count. Symbols are exactly those the JavaScript parser
+    indexes: top-level function declarations, module-level `const f = () => ..`
+    / `function` expressions, classes and their methods (also under `export`).
+    Callbacks, nested functions, class field arrows and plain `const` globals
+    are NOT symbols, so lines inside them count towards the enclosing symbol
+    only; code outside any symbol is invisible to the safety net (understated
+    coverage, by design). A function with an empty body has no executable line
+    and keeps its whole span. Covers .js/.jsx/.mjs/.cjs/.ts/.tsx/.mts/.cts
+    (the TSX grammar is chosen by extension).
+    """
+    if abs_path.suffix.lower() not in _JS_BODY_SUFFIXES:
+        return {}
+    try:
+        if abs_path.stat().st_size > _JS_BODY_MAX_BYTES:
+            return {}
+        content = abs_path.read_bytes()
+        tree = _js_body_parser.get_tree_sitter_parser(str(abs_path)).parse(content)
+    except (OSError, ImportError, ValueError):
+        return {}
+    ranges: Dict[tuple[str, str, str | None], tuple[int, int]] = {}
+    for node in tree.root_node.children:
+        if node.type == 'export_statement':
+            for child in node.children:
+                _js_declaration_ranges(child, content, ranges)
+        else:
+            _js_declaration_ranges(node, content, ranges)
+    return ranges
+
+
+def _body_ranges(abs_path: Path) -> Dict[tuple[str, str, str | None], tuple[int, int]]:
+    """Per-extension dispatch: Python via `ast`, JS/TS via tree-sitter, anything else has no tightening."""
+    suffix = abs_path.suffix.lower()
+    if suffix in ('.py', '.pyi'):
+        return _python_body_ranges(abs_path)
+    if suffix in _JS_BODY_SUFFIXES:
+        return _js_body_ranges(abs_path)
+    return {}
+
+
 def _link_symbol_tests(
     store: DatabaseStore,
     symbol_id: int,
@@ -148,7 +287,7 @@ def _link_file_covered_symbols(
     if parser is None:
         return 0
     parse_result = parser.parse(str(abs_path), abs_path.read_bytes())
-    body_ranges = _python_body_ranges(abs_path)
+    body_ranges = _body_ranges(abs_path)
     classes_with_methods = {cls.name for cls in parse_result.classes if cls.methods}
     class_covered_by: Dict[str, Set[str]] = {}
     deferred_classes: list[tuple[str, int]] = []
@@ -224,12 +363,41 @@ def _link_covered_symbols(
     return imported
 
 
-def _import_test_runs(store: DatabaseStore, root: Path, language: str = 'python') -> int:
-    """Upsert test_runs rows from .via/test_runs.json (written by conftest.py), if present."""
+MAX_TEST_RUNS_BYTES = 16 * 1024 * 1024
+MAX_PYTHON_TEST_ID = 4096
+_PYTHON_RUN_STATUSES = frozenset({'pass', 'fail', 'error', 'skip'})
+
+
+def _validate_test_runs(payload: object) -> Dict[str, dict]:
+    """Strict schema for `.via/test_runs.json` (C8): `{test_id: {status, duration_seconds, last_run_at}}`."""
+    if not isinstance(payload, dict):
+        raise UntrustedJsonError('unexpected structure')
+    for test_id, run in payload.items():
+        if not is_clean_string(test_id, MAX_PYTHON_TEST_ID) or not isinstance(run, dict):
+            raise UntrustedJsonError('invalid test entry')
+        if run.get('status') not in _PYTHON_RUN_STATUSES or not isinstance(run.get('status'), str):
+            raise UntrustedJsonError('invalid status')
+        if not is_finite_nonnegative(run.get('duration_seconds')):
+            raise UntrustedJsonError('invalid duration')
+        if not is_clean_string(run.get('last_run_at'), 64):
+            raise UntrustedJsonError('invalid timestamp')
+    return payload
+
+
+def _load_test_runs(root: Path) -> Dict[str, dict]:
+    """Validated runs from `.via/test_runs.json` (empty when absent or rejected, with a warning), before any DB write."""
     runs_file = root / ".via" / TEST_RUNS_JSON_NAME
-    if not runs_file.exists():
-        return 0
-    payload = json.loads(runs_file.read_text())
+    if not os.path.lexists(runs_file):
+        return {}
+    try:
+        return _validate_test_runs(load_untrusted_json(runs_file, MAX_TEST_RUNS_BYTES))
+    except UntrustedJsonError as exc:
+        print(f"Warning: {TEST_RUNS_JSON_NAME} ignored: {safe_display(str(exc))}")
+        return {}
+
+
+def _import_test_runs(store: DatabaseStore, payload: Dict[str, dict], language: str = 'python') -> int:
+    """Upsert test_runs rows from an already-validated `.via/test_runs.json` payload."""
     for test_id, run in payload.items():
         store.upsert_test_run(
             test_id=test_id,
@@ -239,6 +407,41 @@ def _import_test_runs(store: DatabaseStore, root: Path, language: str = 'python'
             language=language,
         )
     return len(payload)
+
+
+def _build_registry() -> ParserRegistry:
+    registry = ParserRegistry()
+    registry.register(PythonParser())
+    registry.register(MarkdownParser())
+    registry.register(JavaScriptParser())
+    registry.register(DartParser())
+    return registry
+
+
+def _warn_if_shrunk(store: DatabaseStore, language: str, new_test_count: int) -> None:
+    """Warn (don't block: shrinking a suite or a subset run is legitimate) when an import covers far fewer tests.
+
+    Scoped to *language* (ADR-29-5) so a partial run doesn't silently wipe
+    per-test data for tests that weren't included.
+    """
+    previous_test_count = store.count_test_symbols(language)
+    if previous_test_count <= 0 or new_test_count >= previous_test_count // 2:
+        return
+    if language == 'python':
+        print(
+            f"Warning: this import covers {new_test_count} tests, but "
+            f"{previous_test_count} were previously tracked. Continuing "
+            "will remove per-test data for tests not in this import. "
+            "Re-run against the full suite's coverage file if that "
+            "isn't intended."
+        )
+    else:
+        label = ADAPTERS[language].name if language in ADAPTERS else language
+        print(
+            f"Warning: {label}: this import covers {new_test_count} tests, "
+            f"{previous_test_count} were previously tracked. Continuing "
+            f"will remove per-test data for {label} tests not in this import."
+        )
 
 
 def import_contexts(project_root: str, data_path: str, language: str = 'python') -> int:
@@ -267,55 +470,39 @@ def import_contexts(project_root: str, data_path: str, language: str = 'python')
         return EXIT_ERROR
 
     covered_lines_by_test = _covered_lines_by_test(str(data_file))
-
-    registry = ParserRegistry()
-    registry.register(PythonParser())
-    registry.register(MarkdownParser())
-    registry.register(JavaScriptParser())
-    registry.register(DartParser())
+    test_runs = _load_test_runs(root) if language == 'python' else {}  # validated before any DB write
+    registry = _build_registry()
 
     with DatabaseStore(str(db_path), str(root)) as store:
         store.initialize_schema()
-
-        # Warn (don't block — shrinking the suite or an intentional subset
-        # workflow are both legitimate) if this import would replace a much
-        # larger previously-tracked set of tests with a much smaller one, so
-        # a partial run doesn't silently wipe per-test data for tests that
-        # weren't included in *data_path*.
-        previous_test_count = store.count_test_symbols(language)
-        new_test_count = len(covered_lines_by_test)
-        if previous_test_count > 0 and new_test_count < previous_test_count // 2:
-            if language == 'python':
-                print(
-                    f"Warning: this import covers {new_test_count} tests, but "
-                    f"{previous_test_count} were previously tracked. Continuing "
-                    "will remove per-test data for tests not in this import. "
-                    "Re-run against the full suite's coverage file if that "
-                    "isn't intended."
-                )
-            else:
-                label = ADAPTERS[language].name if language in ADAPTERS else language
-                print(
-                    f"Warning: {label}: this import covers {new_test_count} tests, "
-                    f"{previous_test_count} were previously tracked. Continuing "
-                    f"will remove per-test data for {label} tests not in this import."
-                )
+        _warn_if_shrunk(store, language, len(covered_lines_by_test))
 
         # Clean up stale data of THIS language only before writing new results
-        # (cascade-deletes `covered-by` edges via the symbol_references FK). The
-        # pre-Sprint-27 blanket aggregate symbol is Python-era legacy.
-        if language == 'python':
-            store.delete_symbols_by_file(COVERAGE_ARTIFACT_FILE_PATH)
-        store.delete_test_symbols(language)
-        store.clear_test_runs(language)
-
-        imported = _link_covered_symbols(store, registry, covered_lines_by_test, language)
-
-        runs_imported = _import_test_runs(store, root, language)
+        # (cascade-deletes `covered-by` edges via the symbol_references FK), in
+        # one transaction with the new rows so a failure leaves the DB unchanged.
+        store.begin_transaction()
+        try:
+            if language == 'python':
+                store.delete_symbols_by_file(COVERAGE_ARTIFACT_FILE_PATH)
+            store.delete_test_symbols(language)
+            store.clear_test_runs(language)
+            imported = _link_covered_symbols(store, registry, covered_lines_by_test, language)
+            runs_imported = _import_test_runs(store, test_runs, language)
+            store.commit_transaction()
+        except BaseException:
+            store.rollback_transaction()
+            raise
 
     print(f"Imported per-test covered-by relationships: {imported} across {len(covered_lines_by_test)} tests")
     print(f"Imported test run metadata: {runs_imported} tests")
     return EXIT_SUCCESS
+
+
+def import_js_contexts(project_root: str, **kwargs) -> int:
+    """Import the JavaScript per-test capture (`.via/js/cov`); see `coverage_js_import.import_js_contexts`."""
+    from .coverage_js_import import import_js_contexts as _import  # lazy: that module imports this one
+
+    return _import(project_root, **kwargs)
 
 
 def _timeout_argument(text: str) -> float:
@@ -395,7 +582,13 @@ class CoverageCommandHandler(CommandHandlerABC):
         )
         coverage_import.add_argument(
             "path", nargs="?", default=".coverage",
-            help="Path to coverage.py data file (default: .coverage)",
+            help="Path to coverage.py data file (default: .coverage); ignored for --language javascript",
+        )
+        coverage_import.add_argument(
+            "--language", choices=("python", "javascript"), default="python",
+            help="Which language's capture to import: python reads the coverage.py file, javascript reads "
+                 ".via/js (written by `via coverage run`); only that language's data is replaced "
+                 "(default: python)",
         )
         coverage_report = coverage_sub.add_parser(
             "report",
@@ -438,6 +631,8 @@ class CoverageCommandHandler(CommandHandlerABC):
                 js_timeout=args.js_timeout,
             )
         if cmd == 'import-contexts':
+            if args.language == 'javascript':
+                return import_js_contexts(str(Path('.').resolve()))
             return import_contexts(str(Path('.').resolve()), args.path)
         if cmd == 'report':
             return generate_coverage_report(

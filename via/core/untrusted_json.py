@@ -1,0 +1,155 @@
+"""Hardened loader for JSON files written by code we do not trust (Sprint 29, C8).
+
+TLDR:
+    `.via/` is writable by the project under test (pytest and Vitest run its
+    code), so everything read back from it is untrusted input. `load_untrusted_json`
+    refuses anything that is not a plain regular file (no symlinks, no FIFOs),
+    caps the size read, rejects `NaN`/`Infinity` and infinite floats, bounds the
+    nesting depth, and turns every parse failure into one `UntrustedJsonError`
+    whose message is safe to print. The `require_*` helpers validate scalar
+    fields of an already-loaded document without ever raising anything else.
+"""
+
+import json
+import math
+import os
+import stat
+from typing import Any
+
+DEFAULT_MAX_DEPTH = 64
+_CONTROL = {chr(i) for i in range(32)} | {'\x7f'}
+
+
+class UntrustedJsonError(ValueError):
+    """The file or value is not acceptable; `str(error)` is a short, printable reason."""
+
+
+def _reject_constant(name: str):
+    raise ValueError(f"non-finite number {name}")
+
+
+def _parse_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("non-finite number")
+    return value
+
+
+def max_depth_of(value: Any, limit: int) -> int:
+    """Nesting depth of *value* (a scalar is 0), iteratively, stopping once it exceeds *limit*."""
+    deepest = 0
+    stack = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            children = item.values()
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        depth += 1
+        deepest = max(deepest, depth)
+        if deepest > limit:
+            return deepest
+        stack.extend((child, depth) for child in children)
+    return deepest
+
+
+def _lstat_regular(path, max_bytes: int) -> os.stat_result:
+    try:
+        before = os.lstat(path)
+    except FileNotFoundError:
+        raise UntrustedJsonError("file not found") from None
+    except OSError:
+        raise UntrustedJsonError("file not readable") from None
+    if stat.S_ISLNK(before.st_mode):
+        raise UntrustedJsonError("symlinks are not followed")
+    if not stat.S_ISREG(before.st_mode):
+        raise UntrustedJsonError("not a regular file")
+    if before.st_size > max_bytes:
+        raise UntrustedJsonError(f"larger than {max_bytes} bytes")
+    return before
+
+
+def _read_capped(fd: int, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while total <= max_bytes:
+        data = os.read(fd, max_bytes + 1 - total)
+        if not data:
+            break
+        chunks.append(data)
+        total += len(data)
+    if total > max_bytes:
+        raise UntrustedJsonError(f"larger than {max_bytes} bytes")
+    return b''.join(chunks)
+
+
+def read_regular_file(path, max_bytes: int) -> bytes:
+    """Read at most *max_bytes* from a plain regular file; refuse symlinks, specials and oversize files."""
+    before = _lstat_regular(path, max_bytes)
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        raise UntrustedJsonError("file not readable") from None
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
+            raise UntrustedJsonError("file changed while it was opened")
+        return _read_capped(fd, max_bytes)
+    except OSError:
+        raise UntrustedJsonError("file not readable") from None
+    finally:
+        os.close(fd)
+
+
+def parse_untrusted_json(data: bytes | str, max_depth: int = DEFAULT_MAX_DEPTH) -> Any:
+    """Parse *data* strictly (no NaN/Infinity, bounded depth); raise UntrustedJsonError on any problem."""
+    try:
+        text = data.decode('utf-8') if isinstance(data, bytes) else data
+        value = json.loads(text, parse_constant=_reject_constant, parse_float=_parse_float)
+    except RecursionError:
+        raise UntrustedJsonError("nesting too deep") from None
+    except UnicodeDecodeError:
+        raise UntrustedJsonError("not valid UTF-8") from None
+    except ValueError as exc:
+        # json.JSONDecodeError and our own rejections; the offset is useful, the content is not echoed
+        reason = str(exc)
+        if 'non-finite' in reason:
+            raise UntrustedJsonError("contains NaN or Infinity") from None
+        raise UntrustedJsonError("not valid JSON") from None
+    if max_depth_of(value, max_depth) > max_depth:
+        raise UntrustedJsonError(f"nesting deeper than {max_depth}")
+    return value
+
+
+def load_untrusted_json(path, max_bytes: int, max_depth: int = DEFAULT_MAX_DEPTH) -> Any:
+    """Load a JSON document from *path* under the C8 caps; raise UntrustedJsonError on any problem."""
+    return parse_untrusted_json(read_regular_file(path, max_bytes), max_depth)
+
+
+# --- field validators ---------------------------------------------------------------------------
+
+def is_clean_string(value: Any, max_length: int) -> bool:
+    """A non-empty `str` of at most *max_length* characters without control characters or NUL."""
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= max_length
+        and not any(ch in _CONTROL for ch in value)
+    )
+
+
+def is_int_in(value: Any, low: int, high: int) -> bool:
+    """An `int` (never a `bool`) with low <= value <= high."""
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def is_finite_nonnegative(value: Any) -> bool:
+    """An `int` or `float` (never a `bool`) that is finite and >= 0."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value >= 0
+    )

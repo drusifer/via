@@ -2143,15 +2143,30 @@ class DatabaseStore:
             List of dicts with keys: id, symbol_name, symbol_type, file_path,
             parent_name, line_number, line_end, covering_test_count.
         """
+        return self.get_symbol_coverage_counts_for(None)
+
+    @require_connection
+    def get_symbol_coverage_counts_for(self, language: Optional[str]) -> List[Dict[str, Any]]:
+        """`get_symbol_coverage_counts` restricted by language (ADR-29-7).
+
+        None: every symbol (the web heatmap); 'javascript': JS/TS symbols
+        only; any other value ('python'): everything that is not JS/TS, so
+        the pytest safety net never counts JS symbols.
+        """
+        where = "s.symbol_type IN ('function', 'method', 'class')"
+        if language == 'javascript':
+            where += " AND s.language IN ('javascript', 'typescript')"
+        elif language is not None:
+            where += " AND COALESCE(s.language, '') NOT IN ('javascript', 'typescript')"
         rows = self.conn.execute(
-            """
+            f"""
             SELECT s.id, s.symbol_name, s.symbol_type, s.file_path, s.parent_name,
                    s.line_number, s.line_end,
                    COUNT(DISTINCT sr.to_symbol_id) AS covering_test_count
             FROM symbols s
             LEFT JOIN symbol_references sr
                    ON sr.from_symbol_id = s.id AND sr.reference_type = 'covered-by'
-            WHERE s.symbol_type IN ('function', 'method', 'class')
+            WHERE {where}
             GROUP BY s.id
             """
         ).fetchall()
@@ -2210,8 +2225,11 @@ class DatabaseStore:
         }
 
     @require_connection
-    def get_test_efficiency_data(self) -> List[Dict[str, Any]]:
+    def get_test_efficiency_data(self, language: str = 'python') -> List[Dict[str, Any]]:
         """Return per-test duration vs. covered-symbol-count for the efficiency table.
+
+        Only tests of *language* are returned (default 'python', so JavaScript
+        rows never leak into the pytest path; ADR-29-7).
 
         Joins `test_runs` (status/duration/last-run) against each test
         symbol's `covered-by` fan-out so callers can compute a
@@ -2230,8 +2248,10 @@ class DatabaseStore:
                    ON test_sym.symbol_name = tr.test_id AND test_sym.symbol_type = 'test'
             LEFT JOIN symbol_references sr
                    ON sr.to_symbol_id = test_sym.id AND sr.reference_type = 'covered-by'
+            WHERE tr.language = ?
             GROUP BY tr.test_id
-            """
+            """,
+            (language,),
         ).fetchall()
         return [
             {
@@ -2245,8 +2265,8 @@ class DatabaseStore:
         ]
 
     @require_connection
-    def get_test_covered_file_counts(self) -> Dict[str, Dict[str, int]]:
-        """Return `{test_id: {relative_file_path: covered_symbol_count}}`.
+    def get_test_covered_file_counts(self, language: str = 'python') -> Dict[str, Dict[str, int]]:
+        """Return `{test_id: {relative_file_path: covered_symbol_count}}` for tests of *language*.
 
         Reuses `_to_relative_path()` so keys match relative project module paths
         resolved from test-file imports.
@@ -2260,8 +2280,10 @@ class DatabaseStore:
             JOIN symbols src
               ON src.id = sr.from_symbol_id
             WHERE sr.reference_type = 'covered-by'
+              AND COALESCE(test_sym.language, 'python') = ?
             GROUP BY test_sym.symbol_name, src.file_path
-            """
+            """,
+            (language,),
         ).fetchall()
         by_test: Dict[str, Dict[str, int]] = {}
         for test_id, file_path, count in rows:
@@ -2270,8 +2292,8 @@ class DatabaseStore:
         return by_test
 
     @require_connection
-    def get_test_covered_symbol_ids(self) -> Dict[str, set]:
-        """Return `{test_id: {covered_symbol_id, ...}}` for all `covered-by` edges."""
+    def get_test_covered_symbol_ids(self, language: str = 'python') -> Dict[str, set]:
+        """Return `{test_id: {covered_symbol_id, ...}}` for the `covered-by` edges of *language* tests."""
         rows = self.conn.execute(
             """
             SELECT test_sym.symbol_name, sr.from_symbol_id
@@ -2279,7 +2301,9 @@ class DatabaseStore:
             JOIN symbols test_sym
               ON test_sym.id = sr.to_symbol_id AND test_sym.symbol_type = 'test'
             WHERE sr.reference_type = 'covered-by'
-            """
+              AND COALESCE(test_sym.language, 'python') = ?
+            """,
+            (language,),
         ).fetchall()
         result: Dict[str, set] = {}
         for test_id, symbol_id in rows:

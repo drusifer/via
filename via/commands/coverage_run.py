@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
-from .coverage import TEST_RUNS_JSON_NAME, import_contexts
+from .coverage import TEST_RUNS_JSON_NAME, import_contexts, import_js_contexts
 from .coverage_rc import RCFILE_ENV, UnsafeCoverageConfig, check_rcfile_env, write_fallback_rc
 from .coverage_report import DEFAULT_REPORT_PATH, DEFAULT_SLOW_THRESHOLD, generate_coverage_report
 from . import js_runner
@@ -332,11 +332,12 @@ def _step_import_js(ctx: PipelineContext) -> int:
     result = ctx.js_result
     if result is None or not result.ok:
         return EXIT_SUCCESS
-    print(
-        f"Captured per-test coverage for {result.tests_ran} JavaScript test(s) in {result.worker_files} worker file(s); "
-        "importing them into the index is not available yet."
+    return import_js_contexts(
+        str(ctx.root),
+        explicit_roots=None if ctx.js_whole_project else (ctx.js_roots or None),
+        whole_project=ctx.js_whole_project,
+        rel_dir=ctx.js_plan.detection.rel_dir,
     )
-    return EXIT_SUCCESS
 
 
 def _step_report(ctx: PipelineContext) -> int:

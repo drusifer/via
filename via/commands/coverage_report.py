@@ -589,7 +589,7 @@ def _compute_module_coverage(data_file: str, index_root: str) -> Dict[str, Any]:
 
 def _compute_symbol_safety_net(store: DatabaseStore) -> Dict[str, Any]:
     """Summarize production symbol coverage and top 15 uncovered symbols by LOC."""
-    raw_rows = store.get_symbol_coverage_counts()
+    raw_rows = store.get_symbol_coverage_counts_for('python')
     prod_rows = [
         r
         for r in _drop_redundant_class_rows(raw_rows)
@@ -807,7 +807,7 @@ def build_test_quality_data(
     """Assemble test-quality metrics, branch-arc overlaps, coverage safety net, and file rollups."""
     adapter = PythonAdapter()
     eff = adapter.test_efficiency(store)
-    cov_sets = store.get_test_covered_symbol_ids()
+    cov_sets = store.get_test_covered_symbol_ids('python')
     unique_by_test = _compute_unique_counts(cov_sets)
 
     overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(branch_data_file)

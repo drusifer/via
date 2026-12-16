@@ -35,6 +35,7 @@ def fake_runs(monkeypatch):
 
     monkeypatch.setattr(coverage_run.subprocess, "run", fake_run)
     monkeypatch.setattr(coverage_run, "import_contexts", lambda *a, **k: 0)
+    monkeypatch.setattr(coverage_run, "import_js_contexts", lambda *a, **k: 0)
     monkeypatch.setattr(coverage_run, "generate_coverage_report", lambda *a, **k: 0)
     monkeypatch.setattr(coverage_run.js_runner, "run_vitest", fake_vitest)
     monkeypatch.delenv("COVERAGE_RCFILE", raising=False)
@@ -205,7 +206,7 @@ def test_vitest_failure_in_a_mixed_run_degrades_and_python_continues(coverage_pr
 
     out = _lines(capsys)
     assert "JavaScript: not run (vitest timed out after 600s and was stopped)" in out
-    assert not any(ln.startswith("Captured per-test coverage") for ln in out)
+    assert not any(ln.startswith("Imported JavaScript") for ln in out)
 
 
 def test_forced_js_run_failure_is_an_error(coverage_project, fake_runs, node_present, monkeypatch, capsys):
@@ -507,7 +508,7 @@ def test_real_mixed_run_captures_javascript_and_keeps_python(coverage_project, t
     text = capsys.readouterr().out
     assert rc == EXIT_SUCCESS
     assert len(_steps(text.splitlines())) == 6
-    assert "Captured per-test coverage for 11 JavaScript test(s)" in text
+    assert "Imported JavaScript test run metadata: 11 tests" in text
     assert "Note: some JavaScript tests failed" in text
     assert list((project / ".via" / "js" / "cov").glob("*.json"))
     assert out.exists()
@@ -520,7 +521,7 @@ def test_real_js_only_run_exits_zero_despite_a_failing_js_test(coverage_project,
     assert run_pipeline(str(project), no_python=True) == EXIT_SUCCESS
 
     text = capsys.readouterr().out
-    assert "Captured per-test coverage for 11 JavaScript test(s)" in text
+    assert "Imported JavaScript test run metadata: 11 tests" in text
 
 
 @needs_node
