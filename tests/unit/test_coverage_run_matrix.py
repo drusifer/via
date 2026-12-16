@@ -741,3 +741,22 @@ def test_python_intent_detection(tmp_path, files, expected):
         (tmp_path / name).write_text(text)
 
     assert coverage_run.detect_python_tests(tmp_path) is expected
+
+
+# --- large-suite note (ADR-29-1 amendment A1) -----------------------------------------------------
+
+@pytest.mark.parametrize("count,noted", [(0, False), (499, False), (500, False), (501, True), (5000, True)])
+def test_large_js_suites_get_a_one_line_capture_cost_note(coverage_project, fake_runs, node_present, monkeypatch, capsys, count, noted):
+    monkeypatch.setattr(
+        coverage_run.js_runner, "run_vitest",
+        lambda *a, **k: js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=count, worker_files=1),
+    )
+
+    run_pipeline(str(coverage_project("js_only", link_node_modules=True)))
+
+    notes = [ln for ln in _lines(capsys) if "per-test capture adds" in ln]
+    assert notes == (["Note: per-test capture adds about 7 ms per test on jsdom suites; JS capture may take longer on this project."] if noted else [])
+
+
+def test_the_threshold_is_a_named_constant():
+    assert js_runner.LARGE_SUITE_TESTS == 500

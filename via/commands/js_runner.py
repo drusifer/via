@@ -500,6 +500,16 @@ def count_unmapped_files(js_dir: Path) -> int:
     return total
 
 
+LARGE_SUITE_TESTS = 500  # above this many tests the per-test capture cost is worth a heads-up
+
+
+def large_suite_note(tests_ran: int) -> str | None:
+    """A one-line heads-up for big suites (capture costs roughly 7 ms per test on jsdom), else None."""
+    if tests_ran <= LARGE_SUITE_TESTS:
+        return None
+    return "Note: per-test capture adds about 7 ms per test on jsdom suites; JS capture may take longer on this project."
+
+
 def unmapped_warning(count: int) -> str:
     return (
         f"Warning: JavaScript line numbers could not be mapped to source for {count} file(s) "

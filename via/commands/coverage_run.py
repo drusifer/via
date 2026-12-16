@@ -293,6 +293,9 @@ def _step_vitest(ctx: PipelineContext) -> int:
             return EXIT_ERROR
         print(js_runner.not_run_line(result.reason))
         return EXIT_SUCCESS
+    note = js_runner.large_suite_note(result.tests_ran)
+    if note:
+        print(note)
     if result.unmapped_files:
         print(js_runner.unmapped_warning(result.unmapped_files))
     if result.exit_code == 1:
