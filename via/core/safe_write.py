@@ -69,6 +69,21 @@ def ensure_via_dir(project_root: Union[str, Path]) -> Path:
     return directory
 
 
+def ensure_via_subdir(project_root: Union[str, Path], relative_parts: Tuple[str, ...]) -> Path:
+    """Create `<root>/.via/<parts...>` (each level a real, own-by-us directory inside the root) and return it."""
+    if not relative_parts or any(
+        not part or part in ('.', '..') or '/' in part or '\\' in part or '\x00' in part
+        for part in relative_parts
+    ):
+        raise UnsafePathError('invalid generated-directory path')
+    root_real = os.path.realpath(project_root)
+    directory = ensure_via_dir(project_root)
+    for part in relative_parts:
+        directory = directory / part
+        _ensure_real_dir(directory, root_real)
+    return directory
+
+
 def write_via_file(
     project_root: Union[str, Path],
     relative_parts: Tuple[str, ...],

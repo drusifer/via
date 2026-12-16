@@ -69,6 +69,7 @@ version = { attr = "via.__version__" }
 
 [tool.setuptools.package-data]
 "via.web" = ["static/*"]
+"via" = ["data/js/*.mjs"]
 
 [tool.setuptools.exclude-package-data]
 "*" = [".via/*", "*.db"]
