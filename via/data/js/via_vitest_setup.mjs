@@ -52,6 +52,14 @@ const post = (method, params) =>
 
 const scripts = new Map(); // scriptId -> {url, sourceMapURL}
 session.on('Debugger.scriptParsed', (e) => scripts.set(e.params.scriptId, e.params));
+// Enabling the Debugger domain replays every loaded script (about 1000 with jsdom, ~0.2 s per worker), so it is
+// only enabled if a module cannot be read from Vitest's own module records.
+let debuggerEnabled = false;
+async function enableDebugger() {
+  if (debuggerEnabled) return;
+  debuggerEnabled = true;
+  await post('Debugger.enable');
+}
 
 const pathCache = new Map(); // url -> rel posix path or null
 function relativeSource(url) {
@@ -138,13 +146,37 @@ function mapFor(scriptId, url) {
 
 const unmappedFiles = new Set(); // transformed modules whose lines could not be mapped back to source
 const scriptInfo = new Map(); // scriptId -> {source, lineStarts, decoded, wrap}
+function lineStartsOf(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  return starts;
+}
+
+// Fast path: the transformed code, its wrapper length and its source map are in Vitest's own module records,
+// so no round trip to the inspector is needed. V8 offsets include the wrapper, which is stood in by spaces.
+function infoFromVitest(url) {
+  try {
+    const worker = globalThis.__vitest_worker__;
+    const id = fileURLToPath(url.split('?')[0]);
+    const code = worker?.evaluatedModules?.idToModuleMap?.get(id)?.meta?.code;
+    const wrap = worker?.moduleExecutionInfo?.get(id)?.startOffset;
+    if (typeof code !== 'string' || !Number.isInteger(wrap) || wrap < 0) return null;
+    const source = ' '.repeat(wrap) + code;
+    return { source, lineStarts: lineStartsOf(source), decoded: mapFor('', url), wrap };
+  } catch {
+    return null;
+  }
+}
+
 async function infoFor(scriptId, url) {
   if (scriptInfo.has(scriptId)) return scriptInfo.get(scriptId);
-  const { scriptSource } = await post('Debugger.getScriptSource', { scriptId });
-  const lineStarts = [0];
-  for (let i = 0; i < scriptSource.length; i++) if (scriptSource.charCodeAt(i) === 10) lineStarts.push(i + 1);
-  const startColumn = scripts.get(scriptId)?.startColumn ?? 0;
-  const info = { source: scriptSource, lineStarts, decoded: mapFor(scriptId, url), wrap: startColumn < 0 ? -startColumn : 0 };
+  let info = infoFromVitest(url);
+  if (!info) {
+    await enableDebugger();
+    const { scriptSource } = await post('Debugger.getScriptSource', { scriptId });
+    const startColumn = scripts.get(scriptId)?.startColumn ?? 0;
+    info = { source: scriptSource, lineStarts: lineStartsOf(scriptSource), decoded: mapFor(scriptId, url), wrap: startColumn < 0 ? -startColumn : 0 };
+  }
   scriptInfo.set(scriptId, info);
   return info;
 }
@@ -227,7 +259,6 @@ let started = 0;
 beforeAll(async ({}, suite) => {
   currentFile = suite?.file ?? suite;
   if (!COV_DIR) return;
-  await post('Debugger.enable');
   await post('Profiler.enable');
   await post('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
   await post('Profiler.takePreciseCoverage'); // discard import-time baseline

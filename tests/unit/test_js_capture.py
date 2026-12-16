@@ -168,6 +168,7 @@ def test_hostile_directory_name_cannot_inject_code_or_break_capture(tmp_path):
 
 def _tiny_project(tmp_path, config=None, extra_files=None):
     root = tmp_path / "app"
+    root.parent.mkdir(parents=True, exist_ok=True)
     (root / "src" / "a").mkdir(parents=True)
     (root / "src" / "b").mkdir(parents=True)
     (root / "tests").mkdir()
@@ -366,3 +367,19 @@ def test_a_working_lookup_reports_no_unmapped_files(js_only):
     _, result, _ = js_only
 
     assert result.unmapped_files == 0
+
+
+# --- the Debugger-free fast path and its fallback (Task 2.4 overhead) -------------------------------
+
+def test_records_read_through_the_inspector_fallback_equal_the_fast_path(tmp_path):
+    root = _tiny_project(tmp_path / "fast")
+    assert capture(root).ok
+    fast = {tid: rec["lines"] for tid, rec in read_records(root).items()}
+    hide_vitest_records = "globalThis.__vitest_worker__.moduleExecutionInfo.get = () => undefined;\n"
+    config = "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./hide.js'] } };\n"
+    slow_root = _tiny_project(tmp_path / "slow", config=config, extra_files={"hide.js": hide_vitest_records})
+
+    assert capture(slow_root).ok
+
+    assert {tid: rec["lines"] for tid, rec in read_records(slow_root).items()} == fast
+    assert fast == {"tests/t.test.js::uses both": {"src/a/x.js": [1, 2, 3], "src/b/y.js": [1, 2, 3]}}
