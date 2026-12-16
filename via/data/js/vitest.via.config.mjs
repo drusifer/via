@@ -12,13 +12,15 @@ const setupFile = path.join(here, 'via_vitest_setup.mjs');
 // This file lives in <project>/.via/js, but vitest is installed next to the JS project (possibly a
 // subdirectory such as web/), so packages are resolved from the working directory, never from here.
 const fromCwd = createRequire(path.join(process.cwd(), 'package.json'));
-const importFromCwd = (specifier) => import(pathToFileURL(fromCwd.resolve(specifier)).href);
-const { mergeConfig } = await importFromCwd('vitest/config');
+// The argument is always a file found by require.resolve() for a fixed package name (never user input).
+// eslint-disable-next-line no-unsanitized/method
+const importFile = (file) => import(pathToFileURL(file).href);
+const { mergeConfig } = await importFile(fromCwd.resolve('vitest/config'));
 
 async function loadVite() {
   const vitestDir = path.dirname(fromCwd.resolve('vitest/package.json'));
   const fromVitest = createRequire(path.join(vitestDir, 'package.json'));
-  return await import(pathToFileURL(fromVitest.resolve('vite')).href);
+  return await importFile(fromVitest.resolve('vite'));
 }
 
 async function loadUserConfig(env) {

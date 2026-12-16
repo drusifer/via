@@ -19,7 +19,7 @@ from via.commands.js_runner import plan_javascript, run_vitest
 pytestmark = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
 
 SETUP_SHA256 = "2cc5590a605a5a4612c9923dce677b07eb53fbaccdae7077d0777ed419f071e7"
-WRAPPER_SHA256 = "4d371239516efa88b9508e8f52f49d490d9585381d4ff858511ae529049b1bd0"
+WRAPPER_SHA256 = "8247866605451b1e6c1055c2b29dde26b4e01b9d105a1c5acff09ff56c7b5e39"
 
 
 def read_records(root):
