@@ -216,3 +216,46 @@ def test_unparseable_deep_file_is_reported_not_dropped(tmp_path):
     assert "Failed files:            0" in r.stdout
     assert "Parse warnings: 1 file(s)" in r.stdout
     assert "  deep.tsx: syntax error near line 1" in r.stdout
+
+
+# ---- UAT D1-D3: recovered symbols kept, logs escaped, warnings survive incremental runs ----
+
+def _symbol_names(root):
+    import sqlite3
+    db = sqlite3.connect(root / ".via" / "index.db")
+    try:
+        return {r[0] for r in db.execute("SELECT symbol_name FROM symbols")}
+    finally:
+        db.close()
+
+
+def test_recovered_symbols_of_a_broken_file_are_stored_and_still_warned(tmp_path):
+    (tmp_path / "broken.tsx").write_bytes(b"export function ok() { return 1; }\nconst x = (;\n")
+    r = _run_index(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "  broken.tsx: syntax error near line 2" in r.stdout
+    assert "ok" in _symbol_names(tmp_path)
+
+
+def test_parse_warning_survives_incremental_reindex(tmp_path):
+    (tmp_path / "broken.tsx").write_bytes(b"const x = (;\n")
+    assert "Parse warnings: 1 file(s)" in _run_index(tmp_path).stdout
+    again = _run_index(tmp_path)  # file unchanged: skipped, warning must persist
+    assert "Parse warnings: 1 file(s)" in again.stdout
+    (tmp_path / "broken.tsx").write_bytes(b"const x = 1;\n")
+    os.utime(tmp_path / "broken.tsx", (9999999999, 9999999999))
+    assert "Parse warnings" not in _run_index(tmp_path).stdout  # fixed file clears it
+
+
+@pytest.mark.parametrize("name", ["a\x1b[31mb.tsx", "x\ry.tsx", "‮.tsx"])
+def test_hostile_filename_is_escaped_in_logs_too(tmp_path, name):
+    (tmp_path / name).write_bytes(b"const x = (;\n")
+    r = subprocess.run(
+        [sys.executable, "-m", "via", "-v", "index", str(tmp_path)],
+        capture_output=True, text=True, cwd=str(tmp_path), timeout=120,
+    )
+    combined = r.stdout + r.stderr
+    assert r.returncode == 0, combined
+    for raw in ("\x1b", "\r", "‮"):
+        assert raw not in combined.replace("\r\n", "\n").replace("\rDiscovering", "").replace("\rIndexing", "")
+    assert "Parse error in" in r.stderr

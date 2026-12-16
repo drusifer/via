@@ -26,6 +26,7 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from via.core.path_filter import PathFilter
+from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
 from via.services.indexing import IndexingService
 
@@ -101,7 +102,7 @@ class WatchService:
 
     def start(self) -> None:
         """Run initial index, start observer, block until stop() or SIGINT."""
-        logger.info("Indexing %s...", self.root_dir)
+        logger.info("Indexing %s...", safe_display(self.root_dir))
         self.indexing_service.index(self.root_dir)
 
         self._observer = Observer()
@@ -114,7 +115,7 @@ class WatchService:
             signal.signal(signal.SIGINT, self._handle_sigint)
 
         try:
-            logger.info("Watching %s for changes... (Ctrl-C to stop)", self.root_dir)
+            logger.info("Watching %s for changes... (Ctrl-C to stop)", safe_display(self.root_dir))
             while not self._stop_event.is_set():
                 self._stop_event.wait(timeout=0.1)
         finally:
@@ -202,7 +203,7 @@ class WatchService:
                 self._reindex_file(path)
                 self._notify_reindex_listeners(1)
         except Exception as e:
-            logger.error("Error processing %s: %s", path, e)
+            logger.error("Error processing %s: %s", safe_display(path), safe_display(e))
 
     def _is_watched_file(self, path: str) -> bool:
         """Return True if path has a watched extension and is not excluded."""
@@ -240,18 +241,18 @@ class WatchService:
             file_stats = self.indexing_service.reindex_file(file_info)
             n_symbols = sum(file_stats.values())
         except Exception as e:
-            logger.error("Failed to index %s: %s", path, e)
+            logger.error("Failed to index %s: %s", safe_display(path), safe_display(e))
             n_symbols = 0
 
         rel = os.path.relpath(path, self.root_dir)
-        logger.info("Re-indexed: %s (%d symbols)", rel, n_symbols)
+        logger.info("Re-indexed: %s (%d symbols)", safe_display(rel), n_symbols)
 
     def _remove_file(self, path: str) -> None:
         """Remove a file and its symbols from the index atomically."""
         try:
             self.db_store.delete_file_completely(path)
         except Exception as e:
-            logger.error("Failed to remove %s: %s", path, e)
+            logger.error("Failed to remove %s: %s", safe_display(path), safe_display(e))
 
         rel = os.path.relpath(path, self.root_dir)
-        logger.info("Removed: %s", rel)
+        logger.info("Removed: %s", safe_display(rel))

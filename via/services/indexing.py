@@ -17,6 +17,7 @@ $Id$
 License: GPL-3.0
 """
 
+import json
 import logging
 import os
 import time
@@ -26,6 +27,7 @@ from typing import Callable, Optional
 from via.core.constants import DEFAULT_MAX_FILE_SIZE, PROGRESS_UPDATE_INTERVAL
 from via.core.discovery import DiscoveredFile, FileDiscovery
 from via.core.parse_warnings import parse_warning_message
+from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
 from via.parsers.registry import ParserRegistry
 
@@ -55,6 +57,16 @@ def _calculate_qualified_name(file_path: str, entity_name: str, parent_class: Op
         return f"{module}.{parent_class}.{entity_name}"
     else:
         return f"{module}.{entity_name}"
+def _has_entities(parse_result) -> bool:
+    """True when a (possibly partial) parse recovered any symbols worth storing."""
+    return bool(
+        parse_result.functions or parse_result.classes or parse_result.imports or parse_result.globals
+    )
+
+
+PARSE_WARNINGS_KEY = 'parse_warnings'
+
+
 @dataclass
 class IndexingStats:
     """Statistics from an indexing operation."""
@@ -124,7 +136,7 @@ class IndexingService:
         stats = IndexingStats()
         self._parse_warnings = stats.parse_warnings
 
-        logger.info("Starting index of %s", root_dir)
+        logger.info("Starting index of %s", safe_display(root_dir))
 
         # Get parseable extensions from registry
         parseable_exts = self.parser_registry.get_supported_extensions()
@@ -144,6 +156,8 @@ class IndexingService:
         if progress_callback:
             progress_callback("Discovering files", 0, stats.total_files)
 
+        reindexed: set = set()
+
         # Begin database transaction for batch operations
         self.db_store.begin_transaction()
 
@@ -154,14 +168,14 @@ class IndexingService:
                     # Check if file needs indexing
                     if not force and not self._should_index_file(file_info):
                         stats.skipped_files += 1
-                        logger.debug("Skipping unchanged file: %s", file_info.path)
+                        logger.debug("Skipping unchanged file: %s", safe_display(file_info.path))
                         continue
 
                     # Check if oversized
                     if file_info.is_oversized:
                         self._upsert_raw_file(file_info, oversized=True)
                         stats.oversized_files += 1
-                        logger.debug("Oversized file: %s", file_info.path)
+                        logger.debug("Oversized file: %s", safe_display(file_info.path))
                         continue
 
                     # Check if parseable
@@ -172,6 +186,7 @@ class IndexingService:
                         continue
 
                     # Index the file
+                    reindexed.add(file_info.path)
                     file_stats = self._index_file(file_info)
                     stats.indexed_files += 1
                     stats.functions += file_stats['functions']
@@ -179,10 +194,10 @@ class IndexingService:
                     stats.imports += file_stats['imports']
                     stats.globals += file_stats['globals']
 
-                    logger.debug("Indexed: %s", file_info.path)
+                    logger.debug("Indexed: %s", safe_display(file_info.path))
 
                 except Exception as e:
-                    logger.error("Failed to index %s: %s", file_info.path, e)
+                    logger.error("Failed to index %s: %s", safe_display(file_info.path), safe_display(e))
                     stats.failed_files += 1
 
                 # Progress callback
@@ -190,6 +205,10 @@ class IndexingService:
                     progress_callback(
                         f"Indexing files", idx + 1, stats.total_files
                     )
+
+            stats.parse_warnings = self._merge_persisted_parse_warnings(
+                {f.path for f in discovered}, reindexed, stats.parse_warnings
+            )
 
             # Resolve pending relationships before committing
             resolved = self.db_store.resolve_pending_relationships()
@@ -202,7 +221,7 @@ class IndexingService:
         except Exception as e:
             # Rollback on error
             self.db_store.rollback_transaction()
-            logger.error("Index failed, rolling back: %s", e)
+            logger.error("Index failed, rolling back: %s", safe_display(e))
             raise
 
         stats.duration_seconds = time.time() - start_time
@@ -216,6 +235,28 @@ class IndexingService:
         )
 
         return stats
+
+    def _merge_persisted_parse_warnings(self, discovered: set, reindexed: set, fresh: list) -> list:
+        """Return the current parse warnings, keeping those of unchanged (skipped) files.
+
+        Unchanged files are not re-parsed on an incremental run, so their warnings
+        are persisted in the index metadata; otherwise a second `via index` (or
+        `via coverage run` step 1) would silently stop reporting a broken file.
+        """
+        try:
+            previous = json.loads(self.db_store.get_metadata(PARSE_WARNINGS_KEY) or '{}')
+        except (ValueError, TypeError):
+            previous = {}
+        if not isinstance(previous, dict):
+            previous = {}
+        current = {
+            path: msg for path, msg in previous.items()
+            if isinstance(path, str) and isinstance(msg, str)
+            and path in discovered and path not in reindexed
+        }
+        current.update(dict(fresh))
+        self.db_store.set_metadata(PARSE_WARNINGS_KEY, json.dumps(current))
+        return sorted(current.items())
 
     def _should_index_file(self, file_info: DiscoveredFile) -> bool:
         """
@@ -268,7 +309,7 @@ class IndexingService:
         parser = self.parser_registry.get_parser(file_info.path)
 
         if not parser:
-            logger.warning("No parser found for %s", file_info.path)
+            logger.warning("No parser found for %s", safe_display(file_info.path))
             self._upsert_raw_file(file_info)
             return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
 
@@ -279,16 +320,21 @@ class IndexingService:
         # Parse file
         parse_result = parser.parse(file_info.path, content)
 
-        # Check for parse errors
+        # Parse errors are non-fatal (STORY-VIA-293 AC6): record a visible warning, and keep
+        # whatever symbols the partial parse recovered.
         if parse_result.parse_error:
-            logger.warning("Parse error in %s: %s", file_info.path, parse_result.parse_error)
+            logger.warning(
+                "Parse error in %s: %s",
+                safe_display(file_info.path),
+                safe_display(parse_warning_message(parse_result.parse_error, parse_result.parse_error_line)),
+            )
             self._parse_warnings.append((
                 file_info.path,
                 parse_warning_message(parse_result.parse_error, parse_result.parse_error_line),
             ))
-            # Store as parsed with error
-            self._upsert_raw_file(file_info)
-            return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
+            if not _has_entities(parse_result):
+                self._upsert_raw_file(file_info)
+                return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
 
         # Store in database (pass content for line offset indexing)
         return self._store_parsed_file(file_info, parse_result, content)

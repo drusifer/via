@@ -11,13 +11,17 @@
  */
 import { test, expect } from '@playwright/test';
 
+// Tracked baselines in tests/e2e/screenshots are refreshed only on request (UX_SNAPSHOTS=1, `make ux-screenshots`);
+// normal runs write to the gitignored test-results dir so the repo stays clean (fonts/data make PNGs non-deterministic).
+const UX_DIR = process.env.UX_SNAPSHOTS ? 'tests/e2e/screenshots' : 'tests/e2e/test-results/ux';
+
 async function loadApp(page) {
   await page.goto('/');
   await expect(page.locator('#status-dir')).not.toHaveText('—', { timeout: 8_000 });
 }
 
 async function snap(page, name) {
-  await page.screenshot({ path: `tests/e2e/screenshots/ux-${name}.png`, fullPage: true });
+  await page.screenshot({ path: `${UX_DIR}/ux-${name}.png`, fullPage: true });
 }
 
 test.describe('Coverage view', () => {

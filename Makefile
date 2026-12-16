@@ -2,7 +2,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan-js security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
+.PHONY: ux-screenshots dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan-js security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
 
 # Variables
 PYTHON := python3
@@ -69,9 +69,13 @@ test-coverage: install-dev
 test-js:
 	npm test
 
-# Run Playwright E2E tests (requires via installed; ux-*.png screenshots saved to tests/e2e/screenshots/; failure artifacts in tests/e2e/test-results/)
+# Run Playwright E2E tests (requires via installed; ux-*.png written to tests/e2e/test-results/ux (use `make ux-screenshots` to refresh the tracked baselines); failure artifacts in tests/e2e/test-results/)
 test-e2e:
 	npx playwright test
+
+# Deliberately refresh the tracked ux-*.png baselines used by the docs
+ux-screenshots:
+	UX_SNAPSHOTS=1 npx playwright test
 
 # Run all tests: Python + JavaScript + E2E
 test-all: test test-js test-e2e

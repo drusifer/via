@@ -118,3 +118,22 @@ def test_coverage_run_fallback_end_to_end_ignores_hostile_user_config(tmp_path, 
     measured.read()
     names = [os.path.relpath(f, tmp_path) for f in measured.measured_files()]
     assert "app.py" in names and not any(n.startswith("tests") for n in names)
+
+
+def test_coverage_run_step_one_repeats_parse_warnings(tmp_path):
+    # Real subprocesses: the suite-wide conftest otherwise runs `via ...` in-process, which
+    # swallows the nested `via index` child's inherited stdout that users actually see.
+    from conftest import _real_subprocess_run
+
+    _make_project(tmp_path)
+    (tmp_path / "bad.tsx").write_text("export function ok() { return 1; }\nconst x = (;\n")
+    out = tmp_path / "report.html"
+    for _ in range(2):  # the second run is incremental: the warning must survive it
+        result = _real_subprocess_run(
+            [sys.executable, "-m", "via", "coverage", "run", "-o", str(out), "--source", "app",
+             "--", "-q", "-p", "no:cacheprovider"],
+            capture_output=True, text=True, timeout=240, cwd=str(tmp_path),
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Parse warnings: 1 file(s)" in result.stdout
+        assert "  bad.tsx: syntax error near line 2" in result.stdout

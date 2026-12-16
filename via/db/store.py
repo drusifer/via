@@ -274,6 +274,14 @@ class DatabaseStore:
 
         self._commit_if_needed()
 
+    @require_connection
+    def set_metadata(self, key: str, value: str) -> None:
+        """Store a metadata key/value pair (replacing any existing value)."""
+        self.conn.execute(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)", (key, value)
+        )
+        self._commit_if_needed()
+
     def get_metadata(self, key: str) -> Optional[str]:
         """
         Get metadata value by key.

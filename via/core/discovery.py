@@ -50,6 +50,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Set
 
 from via.core.path_filter import CORE_DEFAULT_EXCLUDES, PathFilter
+from via.core.safe_display import safe_display
 
 logger = logging.getLogger(__name__)
 @dataclass
@@ -103,19 +104,19 @@ class FileDiscovery:
         """
         discovered = []
 
-        logger.debug(f"Starting discovery in: {self.root_dir}")
+        logger.debug(f"Starting discovery in: {safe_display(self.root_dir)}")
         logger.debug(f"Parseable extensions: {self.parseable_extensions}")
 
         for root, dirs, files in os.walk(self.root_dir):
             rel_root = os.path.relpath(root, self.root_dir)
-            logger.debug(f"Walking: {rel_root} (dirs: {dirs[:5]}{'...' if len(dirs) > 5 else ''})")
+            logger.debug(f"Walking: {safe_display(rel_root)} (dirs: {safe_display(dirs[:5])}{'...' if len(dirs) > 5 else ''})")
 
             # Filter directories
             original_dirs = list(dirs)
             dirs[:] = [d for d in dirs if self._should_include_dir(root, d)]
             excluded_dirs = set(original_dirs) - set(dirs)
             if excluded_dirs:
-                logger.debug(f"  Excluded dirs: {excluded_dirs}")
+                logger.debug(f"  Excluded dirs: {safe_display(sorted(excluded_dirs))}")
 
             # Process files
             for filename in files:
@@ -125,7 +126,7 @@ class FileDiscovery:
                     file_info = self._get_file_info(file_path)
                     if file_info:
                         discovered.append(file_info)
-                        logger.debug(f"  Discovered: {os.path.relpath(file_path, self.root_dir)} (parseable={file_info.is_parseable})")
+                        logger.debug(f"  Discovered: {safe_display(os.path.relpath(file_path, self.root_dir))} (parseable={file_info.is_parseable})")
 
         logger.debug(f"Discovery complete: {len(discovered)} files found")
         return discovered
