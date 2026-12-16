@@ -18,10 +18,10 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:18765',
     headless: true,
-    screenshot: 'on',
+    screenshot: 'only-on-failure',
   },
 
-  outputDir: 'tests/e2e/screenshots',
+  outputDir: 'tests/e2e/test-results',
 
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },

@@ -3,7 +3,7 @@ JavaScript and TypeScript language parser using tree-sitter.
 
 TLDR:
     Implements JavaScriptParser (a ParserABC subclass) that parses .js/.mjs/.cjs/.jsx/.es/.es6/.jsm
-    files as JavaScript and .ts/.tsx/.mts/.cts files as TypeScript using tree-sitter grammars.
+    files as JavaScript and .ts/.tsx/.mts/.cts files as TypeScript (`.tsx` via the separate TSX grammar, ADR-29-9) using tree-sitter grammars.
     Extracts FunctionEntity (named functions and module-level arrow functions),
     ClassEntity (classes, TS interfaces, TS enums), ImportEntity (ES module imports),
     and GlobalEntity (module-level const/let/var). Partial parse is supported:
@@ -57,8 +57,10 @@ class JavaScriptParser(ParserABC):
     # Per-process lazy singletons — reset to None after fork()
     _js_parser = None
     _ts_parser = None
+    _tsx_parser = None
     _ts_lang = None
     _js_lang = None
+    _tsx_lang = None
 
     @property
     def language_name(self) -> str:
@@ -66,9 +68,22 @@ class JavaScriptParser(ParserABC):
         return 'javascript'
 
     def _language_for_path(self, file_path: str) -> str:
-        """Return 'typescript' or 'javascript' based on file extension."""
+        """Return the grammar key ('javascript', 'typescript' or 'tsx') for a path.
+
+        Routing is by extension only, never by file content (C26).
+        """
         ext = Path(file_path).suffix.lower()
+        if ext == '.tsx':
+            return 'tsx'
         return 'typescript' if ext in _TS_EXTENSIONS else 'javascript'
+
+    def get_tree_sitter_parser(self, file_path: str):
+        """Return the cached tree-sitter Parser whose grammar matches *file_path*.
+
+        Public accessor for js_test_analyzer (ADR-29-9): `.tsx` gets the TSX
+        grammar, `.ts/.mts/.cts` the TypeScript grammar, everything else JavaScript.
+        """
+        return self._get_parser(self._language_for_path(file_path))[0]
 
     def can_parse(self, file_path: str) -> bool:
         """Return True iff the file extension is a supported JS/TS extension."""
@@ -88,15 +103,22 @@ class JavaScriptParser(ParserABC):
         if language == 'typescript':
             if JavaScriptParser._ts_parser is None:
                 JavaScriptParser._ts_parser, JavaScriptParser._ts_lang = (
-                    self._init_ts_parser()
+                    self._init_ts_parser('language_typescript')
                 )
             return JavaScriptParser._ts_parser, JavaScriptParser._ts_lang
-        else:
+        if language == 'tsx':
+            if JavaScriptParser._tsx_parser is None:
+                JavaScriptParser._tsx_parser, JavaScriptParser._tsx_lang = (
+                    self._init_ts_parser('language_tsx')
+                )
+            return JavaScriptParser._tsx_parser, JavaScriptParser._tsx_lang
+        if language == 'javascript':
             if JavaScriptParser._js_parser is None:
                 JavaScriptParser._js_parser, JavaScriptParser._js_lang = (
                     self._init_js_parser()
                 )
             return JavaScriptParser._js_parser, JavaScriptParser._js_lang
+        raise ValueError(f"unsupported grammar key: {language!r}")
 
     def _init_js_parser(self):
         """Initialize tree-sitter JavaScript parser."""
@@ -112,8 +134,8 @@ class JavaScriptParser(ParserABC):
         parser = Parser(lang)
         return parser, lang
 
-    def _init_ts_parser(self):
-        """Initialize tree-sitter TypeScript parser."""
+    def _init_ts_parser(self, grammar: str = 'language_typescript'):
+        """Initialize a tree-sitter parser for the TypeScript or TSX grammar."""
         try:
             import tree_sitter_typescript as tsts
             from tree_sitter import Language, Parser
@@ -122,7 +144,7 @@ class JavaScriptParser(ParserABC):
                 "tree-sitter packages required for TypeScript parsing. "
                 "Install with: pip install tree-sitter tree-sitter-typescript"
             ) from exc
-        lang = Language(tsts.language_typescript())
+        lang = Language(getattr(tsts, grammar)())
         parser = Parser(lang)
         return parser, lang
 
@@ -138,7 +160,8 @@ class JavaScriptParser(ParserABC):
             On syntax errors: parse_error is set but valid symbols are returned.
         """
         language = self._language_for_path(file_path)
-        result = ParseResult(file_path=file_path, language=language)
+        result_language = 'javascript' if language == 'javascript' else 'typescript'
+        result = ParseResult(file_path=file_path, language=result_language)
 
         # Size guard
         if len(content) > _MAX_SIZE:
@@ -161,6 +184,7 @@ class JavaScriptParser(ParserABC):
         has_error = _tree_has_error(tree.root_node)
         if has_error:
             result.parse_error = "Syntax errors detected; partial parse returned"
+            result.parse_error_line = _first_error_line(tree.root_node)
 
         # Walk the top-level statements
         _extract_symbols(tree.root_node, content, result, file_path)
@@ -179,6 +203,17 @@ def _tree_has_error(node) -> bool:
     if node.type in ('ERROR', 'MISSING'):
         return True
     return any(_tree_has_error(child) for child in node.children)
+
+
+def _first_error_line(root) -> Optional[int]:
+    """Return the 1-indexed line of the first ERROR/MISSING node in document order."""
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == 'ERROR' or node.is_missing:
+            return node.start_point[0] + 1
+        stack.extend(reversed(node.children))
+    return None
 
 
 def _node_line_end(node) -> int:

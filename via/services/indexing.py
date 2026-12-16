@@ -20,11 +20,12 @@ License: GPL-3.0
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from via.core.constants import DEFAULT_MAX_FILE_SIZE, PROGRESS_UPDATE_INTERVAL
 from via.core.discovery import DiscoveredFile, FileDiscovery
+from via.core.parse_warnings import parse_warning_message
 from via.db.store import DatabaseStore
 from via.parsers.registry import ParserRegistry
 
@@ -63,6 +64,7 @@ class IndexingStats:
     skipped_files: int = 0
     oversized_files: int = 0
     failed_files: int = 0
+    parse_warnings: list = field(default_factory=list)  # (path, message) pairs
     duration_seconds: float = 0.0
 
     # Entity counts
@@ -99,6 +101,7 @@ class IndexingService:
         self.db_store = db_store
         self.parser_registry = parser_registry
         self.size_limit = size_limit
+        self._parse_warnings: list = []
 
     def index(
         self,
@@ -119,6 +122,7 @@ class IndexingService:
         """
         start_time = time.time()
         stats = IndexingStats()
+        self._parse_warnings = stats.parse_warnings
 
         logger.info("Starting index of %s", root_dir)
 
@@ -278,6 +282,10 @@ class IndexingService:
         # Check for parse errors
         if parse_result.parse_error:
             logger.warning("Parse error in %s: %s", file_info.path, parse_result.parse_error)
+            self._parse_warnings.append((
+                file_info.path,
+                parse_warning_message(parse_result.parse_error, parse_result.parse_error_line),
+            ))
             # Store as parsed with error
             self._upsert_raw_file(file_info)
             return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}

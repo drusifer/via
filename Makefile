@@ -69,7 +69,7 @@ test-coverage: install-dev
 test-js:
 	npm test
 
-# Run Playwright E2E tests (requires via installed; screenshots saved to tests/e2e/screenshots/)
+# Run Playwright E2E tests (requires via installed; ux-*.png screenshots saved to tests/e2e/screenshots/; failure artifacts in tests/e2e/test-results/)
 test-e2e:
 	npx playwright test
 

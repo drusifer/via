@@ -17,19 +17,10 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
-- **Status:** Tasks 0.2a/0.2b implemented; Switch S1-S4,S6,S7 and Morpheus R1-R5 + nits fixed, awaiting Switch re-check of gate 0.3 (no commit; Tank commits in 0.4)
+- **Status:** Sprint 29 Task 1.0 done and committed locally (TSX grammar routing + visible `Parse warnings`).
 - **Assigned to:** Neo
-- **Started:** 2026-12-15
-- **Description:** Sprint 29 Phase 0: ADR-29-10 Python side (`--source` default auto, whole-project fallback rc, C16-C20/C24) and JS SAST fixes (4 innerHTML errors, prototype-key lookups).
-- **Progress:**
-  - [x] `via/core/safe_display.py`, `via/core/safe_write.py` (shared C24/C6 helpers; reuse in 1.0, 2.2, 2.2a)
-  - [x] `via/commands/source_roots.py` (`validate_source_root`, `is_excluded_path`), `via/commands/coverage_rc.py` (allow-listed `.via/coveragerc`), `via/commands/coverage.py` (auto default, read-only bounded discovery, fallback Note, `--help`)
-  - [x] Report module-coverage reader excludes standard paths (`coverage_report.py`)
-  - [x] `app.js` renderers rebuilt with DOM APIs (textContent), `utils.js` `badgeClass` uses a Map, new `ownValue`; `make security-scan-js` 0 findings
-  - [x] Review fixes: scandir stale cleanup (S1), safe_display on all paths + Cs/Co/Cn + exact limit (S2/S3), ensure_via_dir + plugin via write_via_file (S4), Mermaid strict (S6), nosec (S7); `via/commands/coverage_run.py` with computed step numbering (R3), single `NON_SOURCE_DIRS` (R4), dev extra includes coverage extra (R5); slow subprocess tests moved to tests/integration/test_coverage_run_e2e.py; `coverage/` untracked + ignored, Vitest reports to coverage/js
-  - [x] Tests: python 1567 (was 1552) passed/2 skipped, vitest 128, Playwright 28
-- **Blockers:** None
-- **Consultations:** Switch (gate 0.3 next).
+- **Description:** ADR-29-9: `.tsx` -> `language_tsx()` (lazy class-cached `_tsx_parser`), `_get_parser` ValueError on unknown key, `get_tree_sitter_parser(path)` accessor for Task 5.2, `ParseResult.parse_error_line`, `via/core/parse_warnings.py` (`Parse warnings: N file(s)`, 20 cap, `+M more`, safe_display), `IndexingStats.parse_warnings`, printed by `via index` (coverage run step 1 inherits it). Report-header count (Task 4.3) can read `stats.parse_warnings` later.
+- **Also:** Playwright artifacts to gitignored `tests/e2e/test-results/` (`screenshot: only-on-failure`; auto screenshots untracked, ux-*.png kept); `test_safe_display` strict-codec assert; `react/no-danger` NOT enabled (no TSX in repo, needs eslint-plugin-react; note stays in task.md for Tank).
 
 ## Next Steps
 - Switch: verify C16-C20, C24 on the 0.2a diff and `make security-scan-js` (gate 0.3).

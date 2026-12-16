@@ -223,3 +223,8 @@ node_modules/
 # Local agent settings and generated coverage output
 .claude/settings.local.json
 coverage/
+
+# Playwright generated artifacts (intentional UX shots are tests/e2e/screenshots/ux-*.png)
+tests/e2e/test-results/
+test-results/
+playwright-report/

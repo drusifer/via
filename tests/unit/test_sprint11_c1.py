@@ -144,7 +144,7 @@ class TestJavaScriptParserExtensions:
 
     def test_language_for_ts_files(self):
         assert self.parser._language_for_path("app.ts") == "typescript"
-        assert self.parser._language_for_path("Component.tsx") == "typescript"
+        assert self.parser._language_for_path("Component.tsx") == "tsx"  # ADR-29-9; ParseResult.language stays typescript
 
 
 class TestJavaScriptParserRegistration:

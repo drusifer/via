@@ -42,6 +42,7 @@ class ParseResult:
     string_constants: List["StringConstantEntity"] = field(default_factory=list)
     links: List["LinkEntity"] = field(default_factory=list)
     parse_error: Optional[str] = None
+    parse_error_line: Optional[int] = None
 @dataclass
 class FunctionEntity:
     """Represents a function or method."""

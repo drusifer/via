@@ -56,7 +56,7 @@ def test_list_total_output_is_bounded():
 
 
 def test_result_is_printable_with_a_strict_codec():
-    safe_display("bad\udcffname").encode("utf-8")
+    assert safe_display("bad\udcffname").encode("utf-8") == b"bad\\udcffname"
 
 
 def test_limit_smaller_than_ellipsis_is_still_bounded():

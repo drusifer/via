@@ -23,8 +23,22 @@ from ..parsers.python_parser import PythonParser
 from ..parsers.markdown_parser import MarkdownParser
 from ..parsers.javascript_parser import JavaScriptParser
 from ..parsers.dart_parser import DartParser
+from ..core.parse_warnings import format_parse_warnings
 from ..services.indexing import IndexingService
 from .stats import StatsCommand
+
+
+def _relative_warnings(warnings, root):
+    """Show warning paths relative to the indexed root when they are inside it."""
+    base = Path(root).resolve()
+    out = []
+    for path, message in warnings:
+        try:
+            path = str(Path(path).resolve().relative_to(base))
+        except (ValueError, OSError):
+            pass
+        out.append((path, message))
+    return out
 
 
 class IndexCommandHandler(CommandHandlerABC):
@@ -158,6 +172,9 @@ class IndexCommandHandler(CommandHandlerABC):
                 print(f"  Globals:               {stats.globals}")
                 print(f"  Headers:               {getattr(stats, 'headers', 0)}")
                 print("=" * 60)
+
+                for line in format_parse_warnings(_relative_warnings(stats.parse_warnings, target_dir)):
+                    print(line)
 
                 if stats.failed_files > 0:
                     print(f"\nWarning: {stats.failed_files} files failed to index", file=sys.stderr)

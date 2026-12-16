@@ -85,6 +85,7 @@ class PythonParser(ParserABC):
 
         except SyntaxError as e:
             result.parse_error = f"Syntax error: {e}"
+            result.parse_error_line = e.lineno
         except Exception as e:
             result.parse_error = f"Parse error: {type(e).__name__}: {e}"
 
