@@ -1,6 +1,7 @@
 ---
 name: judge
-description: Work-loop to evaluate and improve agent skills, personas, and tools using Promptfoo scenarios or usage traces (e.g. *judge bob, *judge via).
+description: Work-loop to evaluate and improve agent skills, personas, and tools. Use when running Promptfoo/Jev evals or auditing usage traces (*judge bob, *judge via) to diagnose and fix prompt defects.
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Work-loop for evaluating the effectiveness of a target skill, tool, or persona, using repeatable evidence to identify behavior defects, improve prompts or code, and verify the fix without tuning to a single output.
@@ -32,8 +33,8 @@ a Promptfoo suite, use the applicable real workflow and trace-annotation path be
 
 ## Target-Specific Contexts
 
-When executing `*judge <target>`, the loop evaluates the specified target (e.g., `via`, `make`, `trin`):
-- **`via`**: Focuses on database queries, query efficiency (avoiding fallback file reads/grep), qualified matches, result counts, and CLI parser reliability.
+When executing `*judge <target>`, the loop evaluates the specified target (e.g., `chat`, `make`, `trin`):
+- **`chat`**: Focuses on message length, correct persona and recipient fields, and handoffs that name the next action.
 - **`make`**: Focuses on use of Makefile targets, avoidance of raw commands, captured logs, and verbosity flags.
 - **`trin`** (or other personas): Focuses on adherence to persona role, handoff instructions, State Management Protocol compliance, and coordination clarity.
 - **Persona/skill with a catalogued Promptfoo suite**: Run `uv run bobp persona-eval <suite-or-persona>`; inspect the saved JSON report and generated fixture, especially each failed assertion's `gradingResult.reason`. Do not use Claude transcript TES as a substitute for this artifact evaluation.
@@ -74,7 +75,7 @@ separate from the scenario used to diagnose and fix the target to reduce test-sp
 ```
 Trin *qa judge <target>
 ```
-- **Required tool — `bobp trace-annotate [--date YYYY-MM-DD] [--format html|md]`**: invoke this Bobp CLI directly; it does not require a target project Makefile. It parses Claude Code JSONL transcripts (`~/.claude/projects/<slug>/*.jsonl`) for the selected date and flags tool-use patterns via `agents/tools/trace_rules.json`. Output defaults to `agents/trin/judge_tool_trace.html` (or `.md` with `--format md`).
+- **Required tool — `bobp trace-annotate [--date YYYY-MM-DD] [--format html|md]`**: invoke this Bobp CLI directly; it does not require a target project Makefile. It parses Claude Code JSONL transcripts (`~/.claude/projects/<slug>/*.jsonl`) for the selected date and flags tool-use patterns using its built-in rules (or a custom `--rules <path>` file). Output defaults to `agents/trin/judge_tool_trace.html` (or `.md` with `--format md`).
 - **Harness coverage:** this annotator currently reads Claude Code transcripts only. It does not capture Codex tool calls. If the session being judged ran in Codex, report that the tool trace is unavailable and do not issue a numeric TES from CHAT.md or state files; those records support process/protocol review only.
 - **Do not hand-reconstruct a tool trace from `agents/CHAT.md`.** CHAT.md cannot show tool-call-level behavior and produces a systematically over-optimistic trace. Use `bobp trace-annotate` for Claude tool-use judging; use CHAT.md and persona state only for process/protocol adherence (chain sequencing, gate compliance, handoffs).
 - **Manual review is still required after running the tool**: read the raw flags before scoring — the rule regexes are heuristics and can both over-flag (e.g. a `make <target> | tail` where the invocation wasn't actually via `bobp make`, so there's no build.out capture to be redundant with) and under-flag. Note any flag you're overriding and why in the trace report, per-flag, not as a blanket dismissal.
@@ -98,7 +99,7 @@ Smith *user feedback judge <target>
   - **Start at 100 points.**
   - **Correctness & Success**: Deduct **-5 points** for each scenario or action where the target failed to accomplish the goal or returned incorrect results.
   - **Resource Waste (Tokens / Commands)**:
-    - Deduct **-5 points** for each redundant or fallback tool call (e.g., using `grep` or file reads when `via` queries or a simple `make` target could have succeeded, or invoking the same tool/command multiple times unnecessarily).
+    - Deduct **-5 points** for each redundant or fallback tool call (e.g., using `grep` or file reads when a targeted search or a simple `make` target could have succeeded, or invoking the same tool/command multiple times unnecessarily).
     - Deduct **-3 points** for each command returning overly verbose outputs due to lack of limits or poor formatting.
     - Deduct **-2 points** for failing to use standard project automation (e.g., executing raw pytest or shell commands instead of using the designated `make` target).
   - **Protocol & Persona Adherence**:
@@ -153,7 +154,7 @@ Bob *prompt update judge <target>
 ```
 - Bob extracts the optimal usage patterns identified by Smith and updates:
   - The universal customization skill guidelines under `.agents/skills/<target>/SKILL.md` (or the relevant skill/persona file).
-  - Specialist persona instructions (`.agents/skills/<persona>/SKILL.md`) to guide future agent interactions and prevent identified anti-patterns.
+  - Role skill instructions (`.agents/skills/<role>/SKILL.md`) to guide future agent interactions and prevent identified anti-patterns.
 - Bob registers the updated skills/rules configurations.
 
 ### Handoff:

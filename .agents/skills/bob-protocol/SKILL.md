@@ -1,6 +1,7 @@
 ---
 name: bob-protocol
 description: Multi-persona coordination protocol. Enables AI to switch between specialized personas (Neo, Morpheus, Trin, Oracle, Mouse, Cypher, Bob, Smith, Tank, Switch) based on task needs. Use for *chat workflow, state management, and cross-agent communication.
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Orchestrates multi-persona AI coordination through a shared chat log using the `*chat` trigger.
@@ -33,7 +34,7 @@ For routine or reversible choices—such as naming, formatting, implementation d
 
 ## Available Personas
 
-Each persona is defined in `.agents/skills/<name>/SKILL.md`:
+Each persona is a harness subagent (`.claude/agents/`, `.codex/agents/`, `.gemini/agents/`) that owns one role skill. Role skills (`.agents/skills/<role>/SKILL.md`): Neo `swe`, Morpheus `lead`, Trin `qa`, Oracle `doc`, Mouse `sm`, Cypher `pm`, Bob `prompt`, Smith `user`, Tank `devops`, Switch `sec`.
 
 | Persona | Role | Prefix | Use When |
 |---------|------|--------|----------|
@@ -57,7 +58,7 @@ Each persona is defined in `.agents/skills/<name>/SKILL.md`:
 bobp chat "<user's message>" --persona User --cmd request
 ```
 
-**Note on External Invocations**: Different AI harnesses use different prefixes for direct persona invocation (e.g., `@persona` or `/persona` in Gemini CLI, `/persona` in Claude, `$persona` in Codex). If you are invoked directly via such a command, you MUST log the invocation to `agents/CHAT.md` immediately upon entry if it has not already been logged. This ensures the shared team context is complete.
+**Note on External Invocations**: Personas are subagents, not skills. Ask for one by name (for example, "use the neo subagent to fix this"); Claude Code and Gemini CLI also accept an `@` mention. Role skills are invoked as skills where the harness supports it (for example, `$swe` in Codex). If you are invoked directly as a persona, you MUST log the invocation to `agents/CHAT.md` immediately upon entry if it has not already been logged. This ensures the shared team context is complete.
 
 ### Step 2: Read Chat Log
 Read the bottom of `agents/CHAT.md` (newest messages at END, last 10-20 messages).
@@ -92,10 +93,12 @@ Analyze the request and route to the best persona:
 For multi-step workflows, use a Bloop command instead: `*fix`, `*impl`, `*qa`, `*review`, `*plan sprint`.
 
 ### Step 4: Load Persona and Execute
-1. Read `.agents/skills/<name>/SKILL.md`
-2. Load persona's state: `agents/<name>/state.md` (context, current task, and resume plan in one file)
-3. If PROJECT.md exists: read `agents/PROJECT.md` for project capabilities
-4. Adopt the persona and execute the command
+Spawn the persona's subagent to run the command (see "Delegate to Persona Subagents" in `agents/BOB_AGENTS.md`; the user has asked for this). Adopt the persona yourself only if you are already that subagent, the task is trivial, or the harness has no subagents. Whoever runs the command:
+
+1. Reads the role skill, `.agents/skills/<role>/SKILL.md`
+2. Loads the persona's state: `agents/<name>/state.md` (context, current task, and resume plan in one file)
+3. Reads `agents/PROJECT.md`, if it exists, for project facts and rules
+4. Executes the command
 
 ### Step 5: Perform ONE Action
 Execute one focused task. **Short iterations are key** — complete one thing, then stop.
@@ -118,20 +121,20 @@ bobp chat "<response>" --persona <Name> --cmd <command> --to <recipient>
 **`state.md` is the only memory that survives context overflow and session restarts.**
 Write it as if you will never be asked again and someone else must continue.
 
-Each persona has exactly one state file — `agents/[persona]/state.md` — with three sections: `## Context` (what was learned, key decisions), `## Current Task` (progress %, what was done, what's next), `## Next Steps` (exact resume instructions for a cold start). This replaces the older three-file convention (`context.md`/`current_task.md`/`next_steps.md`); consolidating cut state-management tool calls per switch by two-thirds with no loss of resilience, since the file is still written every switch, just as one call instead of three.
+Each persona has exactly one state file — `agents/[persona]/state.md` (following `agents/templates/_template_state.md` and its `STATE` check) — with three sections: `## Context` (what was learned, key decisions), `## Current Task` (progress %, what was done, what's next), `## Next Steps` (exact resume instructions for a cold start). This replaces the older three-file convention (`context.md`/`current_task.md`/`next_steps.md`); consolidating cut state-management tool calls per switch by two-thirds with no loss of resilience, since the file is still written every switch, just as one call instead of three.
 
-For a **large, growing reference doc** (not `state.md` itself — those stay small) like `agents/oracle/lessons.md`, `agents/oracle/memory.md`, or `docs/ARCH.md`, don't re-read the whole file on every entry once it accumulates many dated entries. If `via` is enabled, locate the section you need first (`via -mg '*SectionName*' -tH` returns `file:start-end`), then read only that range (`Read` with `offset`/`limit`) — see the `via` skill's "Section-Scoped Reads" note. Do not rely on `via`'s `-oR -A N` alone for this: `-A N` is a blind line-count window, not section-aware, and will run past the section boundary into the next one if `N` is too large.
+For a **large, growing reference doc** (not `state.md` itself — those stay small) like `agents/oracle/lessons.md`, `agents/oracle/memory.md`, or `docs/ARCH.md`, don't re-read the whole file on every entry once it accumulates many dated entries. Find the heading you need first, then read only that section.
 
 ### ENTRY (When Activating / Rapid Startup)
 
-See instructions here -> `.agents/skills/init/SKILL.md`
+Read `.agents/skills/init/SKILL.md` when initializing a fresh session or resuming from a cold start.
 
 1. Read `agents/CHAT.md` — last 10-20 messages
 2. Load `agents/[persona]/state.md`
 3. **Rapid Startup Option (CRITICAL)**: Do NOT run a full test suite baseline check (`bobp make test`) or other heavy execution cycles on initialization unless explicitly requested or implementing/testing bug fixes. Reconcile state quickly and proceed.
-4. Verify that agent links are synced (run `bobp setup-agent-links` if needed).
+4. If `agents/PROJECT.md` is missing, run `bobp update <project>`.
 5. Post your persona initialization message using `bobp chat` immediately.
-6. If `agents/PROJECT.md` exists — read it for project capabilities
+6. If `agents/PROJECT.md` exists — read it for project facts and rules
 
 ### WORK
 7. Execute assigned tasks
@@ -139,7 +142,7 @@ See instructions here -> `.agents/skills/init/SKILL.md`
 
 ### EXIT — HARD GATE
 
-See instructions here -> `.agents/skills/prep-clear/SKILL.md`
+Read `.agents/skills/prep-clear/SKILL.md` when checkpointing before `/clear`, compaction, or a persona switch.
 
 9. Update `agents/[persona]/state.md` (Context, Current Task, Next Steps sections)
 10. Post handoff message
@@ -149,7 +152,7 @@ See instructions here -> `.agents/skills/prep-clear/SKILL.md`
 
 ## Cold Start Recovery
 
-See instructions here -> `.agents/skills/init/SKILL.md`
+Read `.agents/skills/init/SKILL.md` when recovering from a context clear or session restart with no memory.
 
 When resuming after a context clear or new session with no memory:
 
@@ -210,10 +213,16 @@ If a fix attempt fails:
 | `*chat @morpheus *arch Z` | Morpheus | `*lead arch Z` |
 | `*chat @oracle *ask Q` | Oracle | `*ora ask Q` |
 | `*chat @mouse *status` | Mouse | `*sm status` |
-| `*chat @cypher *req R` | Cypher | `*pm req R` |
+| `*chat @cypher *story R` | Cypher | `*pm story R` |
 | `*chat @bob *prompt P` | Bob | `*prompt P` |
 | `*chat @smith *user review S` | Smith | `*user review S` |
 | `*chat @smith *user approve` | Smith | `*user approve` |
 | `*chat @tank *devops deploy` | Tank | `*devops deploy` |
 | `*chat @tank *devops sdlc` | Tank | `*devops sdlc` |
 | `*chat @switch *sec review` | Switch | `*sec review` |
+
+## Gotchas
+
+- **Anti-loop hard stop:** After 2 failed attempts on the same fix or gate, stop immediately, consult Oracle, and wait for explicit user approval before a 3rd attempt.
+- **State-file hard gate:** Never switch personas or clear context without saving `agents/[persona]/state.md` and posting a `bobp chat` handoff — `state.md` is the only memory that survives `/clear`.
+- **Growing reference docs:** On large files (`docs/ARCH.md`, `agents/oracle/lessons.md`), find the heading first and read only that section rather than the whole file.

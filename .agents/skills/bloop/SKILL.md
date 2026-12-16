@@ -1,6 +1,7 @@
 ---
 name: bloop
-description: Work-Loops conductor and catalog. Autonomous multi-persona execution loops for features (*impl), bugfixes (*fix), refactoring (*refactor), spikes (*spike), UAT (*uat), deployments (*deploy), and agent/skill evaluation (*judge).
+description: Work-Loops conductor and catalog. Use when running autonomous multi-persona execution loops for features (*impl), bugfixes (*fix), refactoring (*refactor), spikes (*spike), UAT (*uat), deployments (*deploy), or agent/skill evaluation (*judge).
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Top-level conductor and catalog for Bob Work-Loops (autonomous multi-persona execution chains).
@@ -34,17 +35,19 @@ In the Bob Protocol SDLC hierarchy, **Planning Loops** (`epic` $\rightarrow$ `st
 
 | Work-Loop | Command | Primary Literature | Invariant / Hard Rule | Canonical Skill |
 | :--- | :--- | :--- | :--- | :--- |
-| **Feature** | `*impl <phase>` | Kent Beck (*TDD / XP*) | **Test-First**: Every feature requires an observable failing test before code is written. | [skills/impl](impl/SKILL.md) |
-| **Bugfix** | `*fix <issue>` | David Agans (*Debugging*) | **Reproduce First**: Must reproduce with a test and confirm diagnosis with user before fixing. | [skills/fix](fix/SKILL.md) |
-| **Tech Debt** | `*refactor <target>` | Martin Fowler (*Refactoring*) | **Two Hats**: Zero behavioral change. 100% test pass before and after. No new features. | [skills/refactor](refactor/SKILL.md) |
-| **Spike** | `*spike <topic>` | Cunningham / Singer (*Shape Up*) | **Disposable**: Timeboxed exploration. Commits zero production code; produces `FINDING.md`. | [skills/spike](spike/SKILL.md) |
-| **UAT** | `*uat <scope>` | Crispin & Gregory (*Agile Testing*) | **Real-World Experience**: Evaluates whole user journey against acceptance criteria & UX rubrics. | [skills/uat](uat/SKILL.md) |
-| **Deploy** | `*deploy <env>` | Humble & Farley (*Continuous Delivery*) | **Pipeline as Code**: Driven through Makefile targets in `docs/SDLC.md` + post-deploy smoke test. | [skills/deploy](deploy/SKILL.md) |
-| **Agent/Skill Quality** | `*judge <persona-or-skill>` | Eval-driven development | **Evidence-Led Revision**: Run a fixed scenario and rubric, fix diagnosed behavior, then verify in a fresh fixture; never retry unchanged prompts until green. | [skills/judge](judge/SKILL.md) |
+| **Feature** | `*impl <phase>` | Kent Beck (*TDD / XP*) | **Test-First**: Every feature requires an observable failing test before code is written. | [skills/impl](../impl/SKILL.md) |
+| **Bugfix** | `*fix <issue>` | David Agans (*Debugging*) | **Reproduce First**: Must reproduce with a test and confirm diagnosis with user before fixing. | [skills/fix](../fix/SKILL.md) |
+| **Tech Debt** | `*refactor <target>` | Martin Fowler (*Refactoring*) | **Two Hats**: Zero behavioral change. 100% test pass before and after. No new features. | [skills/refactor](../refactor/SKILL.md) |
+| **Spike** | `*spike <topic>` | Cunningham / Singer (*Shape Up*) | **Disposable**: Timeboxed exploration. Commits zero production code; produces `FINDING.md`. | [skills/spike](../spike/SKILL.md) |
+| **UAT** | `*uat <scope>` | Crispin & Gregory (*Agile Testing*) | **Real-World Experience**: Evaluates whole user journey against acceptance criteria & UX rubrics. | [skills/uat](../uat/SKILL.md) |
+| **Deploy** | `*deploy <env>` | Humble & Farley (*Continuous Delivery*) | **Pipeline as Code**: Driven through Makefile targets in `docs/SDLC.md` + post-deploy smoke test. | [skills/deploy](../deploy/SKILL.md) |
+| **Agent/Skill Quality** | `*judge <persona-or-skill>` | Eval-driven development | **Evidence-Led Revision**: Run a fixed scenario and rubric, fix diagnosed behavior, then verify in a fresh fixture; never retry unchanged prompts until green. | [skills/judge](../judge/SKILL.md) |
 
 ---
 
 ## Work-Loop Handoff Format
+
+The main conversation conducts the loop and runs each persona step as that persona's subagent (see "Delegate to Persona Subagents" in `agents/BOB_AGENTS.md`; the user has asked for this).
 
 Every persona participating in a work-loop must update their working memory in `state.md` and post an explicit handoff message to `agents/CHAT.md` before switching:
 

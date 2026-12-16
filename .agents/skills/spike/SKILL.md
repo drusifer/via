@@ -1,6 +1,7 @@
 ---
 name: spike
-description: Research spike work-loop. Executes a timeboxed, disposable technical investigation to eliminate uncertainty, benchmark solutions, or evaluate feasibility without committing production code.
+description: Research spike work-loop. Use when running a timeboxed, disposable technical investigation to eliminate uncertainty, benchmark options, or evaluate feasibility without committing production code (*spike).
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Research spike work-loop: timeboxed, throwaway technical exploration producing an architectural finding or decision.
@@ -37,7 +38,7 @@ The `spike` work-loop tackles high-risk technical unknowns, evaluates unfamiliar
 In this work-loop:
 1. **Timeboxed & Bound**: The spike is bounded to a specific technical question (e.g., *"Can SQLite handle 10,000 writes/sec in WAL mode on our target hardware?"*).
 2. **Disposable Code**: Any prototype code is written in scratch/ or a throwaway test branch. It is **never** merged directly into production code.
-3. **Artifact Output**: The tangible deliverable of a spike is a structured [`FINDING`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_finding.md) or [`DECISION`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_DECISION.md) artifact that informs downstream Planning Loops.
+3. **Artifact Output**: The tangible deliverable of a spike is a structured [`FINDING`](../../../agents/templates/_template_finding.md) or [`DECISION`](../../../agents/templates/_template_DECISION.md) artifact that informs downstream Planning Loops.
 
 ---
 
@@ -45,7 +46,7 @@ In this work-loop:
 
 ```mermaid
 flowchart TD
-    Start["*spike <topic> / /spike <topic>"] --> Step1["1. Oracle: Survey Prior Art (*ora ask / *ora search)"]
+    Start["*spike <topic> / /spike <topic>"] --> Step1["1. Oracle: Survey Prior Art (*ora ask)"]
     Step1 --> Step2["2. Neo / Tank: Build Sandbox Prototype / Benchmark"]
     Step2 --> Step3["3. Morpheus: Synthesize Findings & Record ADR (*lead decide)"]
     Step3 --> Step4["4. Clean up Prototype Code (Zero Production Commits)"]
@@ -75,7 +76,7 @@ flowchart TD
 
 ### Step 3: Morpheus — Findings Synthesis & Decision (`*lead decide <topic>`)
 - Evaluate prototype results against system requirements and architectural constraints.
-- Formalize findings using the [`_template_finding.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_finding.md) or [`_template_DECISION.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_DECISION.md) format.
+- Formalize findings using the [`_template_finding.md`](../../../agents/templates/_template_finding.md) or [`_template_DECISION.md`](../../../agents/templates/_template_DECISION.md) format.
 - Determine whether the approach is viable for production adoption or if an alternative must be pursued.
 
 ### Step 4: Cleanup

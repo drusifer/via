@@ -1,3 +1,8 @@
+---
+name: sprint-close
+description: Stage 3 sprint close procedure. Use when all phases have passed review and the sprint is closing.
+---
+
 ## Stage 3: Sprint Close
 
 ### Step 6a — Tank: SDLC Conformance Check
@@ -104,4 +109,3 @@ bobp chat "*pm launch <sprint>. Sprint complete." --persona Cypher --cmd "pm lau
 **Sprint is complete** when Cypher posts `*pm launch`.
 
 ---
-

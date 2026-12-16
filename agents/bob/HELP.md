@@ -1,211 +1,256 @@
-# Bob System - Complete Reference
+# BobProtocol — Quick Reference
 
-## Quick Start
+Type `*help` anytime to see this. One AI switches between 10 specialized personas driven by `agents/CHAT.md`.
 
-Type `*help` anytime to see this reference. The Bob System is a single AI that switches between 7 specialized personas to handle different aspects of development.
+**Basic usage:**
+- `*chat <message>` — auto-routes to the right persona
+- `*chat @<Persona> *<command> <args>` — direct invocation
+- `@<Persona> <message>` — direct invocation (Gemini-style)
+- `*<command> <args>` — skip the chat layer, invoke a persona directly
 
-**Basic Usage:**
-1. Type `*chat` - I'll read the conversation and respond as the appropriate persona
-2. Use persona commands directly - `*swe impl feature` or `*qa test all`
-3. Reference personas in chat - `@Oracle *ora ask` or `@Neo *swe fix bug`
-
----
-
-## Available Personas
-
-### 👔 Bob - Prompt Engineering Expert
-**File:** `agents/bob/Bob_PE_AGENT.md`
-**Prefix:** `*prompt` / `*reprompt` / `*learn`
-
-**Responsibilities:** Agent creation, prompt engineering, team process improvements
-
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*prompt <DESC>` | Create new agent | `*prompt Create a DevOps agent for CI/CD` |
-| `*reprompt <INSTRUCTIONS>` | Update agent prompts | `*reprompt Add MCP tools to all agents` |
-| `*learn <LESSON>` | Broadcast lesson | `*learn Always consult Oracle before major decisions` |
-| `*chat` | Activate multi-persona | `*chat` |
-| `*help` | Show this guide | `*help` |
+**Note on Direct Invocations**: Personas are subagents, not skills. Ask for one by name (for example, "use the neo subagent to fix this"); Claude Code and Gemini CLI also accept an `@` mention. Role skills are invoked as skills where the harness supports it (for example, `$swe` in Codex). If you are invoked directly as a persona, you MUST log the invocation to `agents/CHAT.md` immediately upon entry if it has not already been logged.
 
 ---
 
-### 📋 Cypher - Product Manager
-**File:** `agents/cypher/Cypher_PM_AGENT.md`
-**Prefix:** `*pm`
+## Session Lifecycle Triggers
 
-**Responsibilities:** Product vision, requirements, PRDs, user stories, roadmap
+Formalized in `.agents/skills/init/SKILL.md` & `.agents/skills/prep-clear/SKILL.md`.
 
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*pm doc <TYPE>` | Create/update docs | `*pm doc PRD` |
-| `*pm assess <SCOPE>` | Assess completion | `*pm assess authentication feature` |
-| `*pm prioritize <ITEMS>` | Prioritize features | `*pm prioritize backlog` |
-| `*pm update <STATUS>` | Post status update | `*pm update Sprint 3 progress` |
-| `*pm story <USER_STORY>` | Add/update user story | `*pm story User can reset password` |
+| Command / Trigger | Action | Primary Handler |
+|-------------------|--------|-----------------|
+| `*init`, `*startup` | Read chat/state, verify project setup, post initialization, display quick reference | Bob (`*prompt`) |
+| `*resume` | Cold-start recovery from last CHAT.md handoff | Last active persona |
+| `*prep-clear`, `*checkpoint` | Reconcile state, write resume plan, prepare for `/clear` | Active persona |
 
 ---
 
-### 🧠 Morpheus - Tech Lead / Architect
-**File:** `agents/morpheus/Morpheus_SE_AGENT.md`
-**Prefix:** `*lead`
+## Workflow Loops (Bloop — Hierarchical SDLC Cycles)
 
-**Responsibilities:** Architecture, design decisions, refactoring, code quality, backlog management
+Multi-persona autonomous workflows decomposed into two tiers:
 
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*lead story <USER_STORY>` | Add/update backlog | `*lead story Add OAuth support` |
-| `*lead plan <EPIC>` | Break down epic | `*lead plan Authentication system` |
-| `*lead guide <ISSUE>` | Architectural guidance | `*lead guide How to structure services?` |
-| `*lead refactor <TARGET>` | Refactoring strategy | `*lead refactor authentication module` |
-| `*lead decide <CHOICE>` | Make decision | `*lead decide Use JWT for auth tokens` |
+### Planning Loops (Strategic Scoping & Specification)
+| Command | Primary Handler & Gates | Output / Deliverable |
+|---------|-------------------------|----------------------|
+| `*plan epic <name>` | Cypher → Smith gate → Morpheus domain → (Spikes) | `VISION.md`, appetite, `docs/DOMAIN.md` |
+| `*plan story <slice>` | Cypher → Smith gate 1 → Morpheus → Smith gate 2 → Trin | Vertical slices, `ARCH.md` ADRs, `TEST_STRATEGY.md` |
+| `*plan sprint [tier1\|tier2]` | Cypher → Smith gate → Morpheus → Smith gate → Switch → Mouse | Sprint commitment, `task.md` with typed Work Loops |
 
----
-
-### 💻 Neo - Senior Software Engineer
-**File:** `agents/neo/Neo_SWE_AGENT.md`
-**Prefix:** `*swe`
-
-**Responsibilities:** Implementation, coding, debugging, low-level technical work
-
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*swe impl <TASK>` | Implement feature | `*swe impl Add password validation` |
-| `*swe fix <ISSUE>` | Fix bug | `*swe fix APDU parsing error` |
-| `*swe test <SCOPE>` | Write/run tests | `*swe test crypto module` |
-| `*swe refactor <TARGET>` | Refactor code | `*swe refactor auth service` |
+### Work Loops (Tactical Execution Chains)
+| Command | Chain | Invariant / Focus |
+|---------|-------|-------------------|
+| `*impl <task>` | Neo TDD → Trin UAT → Switch security review → Morpheus review | **Test-First**: failing test required before production code |
+| `*fix <bug>` | Neo diagnose → User confirm → Neo fix → Trin → Morpheus | **Reproduce First**: diagnose & confirm before code edits |
+| `*refactor <target>` | Morpheus plan → Trin baseline → Neo → Trin parity → Morpheus | **Two Hats**: zero behavioral change, 100% green before/after |
+| `*spike <topic>` | Oracle survey → Neo prototype → Morpheus decision | **Disposable**: timeboxed, zero prod code, `FINDING.md` / ADR |
+| `*uat <scope>` | Trin matrix → Smith UX audit → Cypher sign-off | **Real-World**: live running software, UX evaluation |
+| `*deploy <env>` | Tank Makefile deploy → Trin live smoke test | **Pipeline as Code**: automated release via `bobp make deploy` |
+| `*judge <persona-or-skill>` | Trin → Smith → Neo or Bob → Trin | Evaluate with a fixed scenario and rubric, then verify a focused change in a fresh run |
 
 ---
 
-### 📚 Oracle - Knowledge Officer
-**File:** `agents/oracle/Oracle_INFO_AGENT.md`
-**Prefix:** `*ora`
+## The Team
 
-**Responsibilities:** Documentation, knowledge management, information organization
+Each persona is a subagent (**who**); the role skill beside it holds the step-by-step procedure for every command (**how**).
 
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*ora groom` | Organize docs | `*ora groom` |
-| `*ora ask <QUESTION>` | Query knowledge | `*ora ask What's our auth pattern?` |
-| `*ora record <TYPE> <CONTENT>` | Log entry | `*ora record decision Use AES-128 for encryption` |
-| `*ora distill <FILE_PATH>` | Break down doc | `*ora distill specs/NXP_NTAG424.pdf` |
+### Bob — Prompt Engineer
+Role skill `.agents/skills/prompt/SKILL.md` · prefix: `*prompt` (create) / `*reprompt` / `*learn`; `*new` is a creation alias
 
-**Types for *ora record:**
-- `decision` → DECISIONS.md
-- `lesson` → LESSONS.md
-- `KPRs` → OBJECTIVES.md
-- `Found Facts` → FACTS.md
-- `Frequently asked qusetions` → FAQ.md
+| Command | Action |
+|---------|--------|
+| `*new <desc>` | Create a new agent |
+| `*prompt <desc>` | Create a new agent (`*new` alias) |
+| `*reprompt <instructions>` | Update existing agents |
+| `*learn <lesson>` | Broadcast lesson to all agents |
+| `*help` | Show this reference |
+| `*bob review [target]` | Review agent interactions and prompts |
 
+### Cypher — Product Manager
+Role skill `.agents/skills/pm/SKILL.md` · prefix: `*pm`
+
+| Command | Action |
+|---------|--------|
+| `*pm story <request>` | Write user stories |
+| `*pm prioritize` | Prioritize the backlog |
+| `*pm update <artifact>` | Update product docs or stories after a scope change |
+| `*pm assess <topic>` | Assess scope and value |
+| `*pm review [target]` | Review product artifacts |
+| `*pm launch <sprint>` | Launch and close a sprint |
+| `*pm doc <topic>` | Create a PRD or product document |
+
+### Morpheus — Tech Lead
+Role skill `.agents/skills/lead/SKILL.md` · prefix: `*lead`
+
+| Command | Action |
+|---------|--------|
+| `*lead arch <topic>` | Architecture review or decision |
+| `*lead plan <story>` | Create technical implementation plan |
+| `*lead decide <choice>` | Make and record an architectural decision |
+| `*lead guide <area>` | Provide technical guidance |
+| `*lead refactor <target>` | Plan a refactoring strategy |
+| `*lead review <target>` | Review a sprint plan or phase code |
+| `*lead story <story>` | Shape a technical story |
+| `*advise <conundrum>` | Recommend a design option with tradeoffs |
+
+### Neo — Software Engineer
+Role skill `.agents/skills/swe/SKILL.md` · prefix: `*swe`
+
+| Command | Action |
+|---------|--------|
+| `*swe impl <task>` | Implement a feature |
+| `*swe fix <issue>` | Diagnose and fix a bug |
+| `*swe test <scope>` | Write and run tests |
+| `*swe refactor <target>` | Refactor code |
+| `*swe review <target>` | Peer review code |
+
+### Oracle — Knowledge Officer
+Role skill `.agents/skills/doc/SKILL.md` · prefix: `*ora`
+
+| Command | Action |
+|---------|--------|
+| `*ora ask <question>` | Query the knowledge base |
+| `*ora record <type> <content>` | Log a decision, lesson, or finding |
+| `*ora groom` | Audit and organise the file structure |
+| `*ora distill <file>` | Break down a large doc with TL;DR + ToC |
+| `*ora tldr` | Write/update TLDR blocks in all files |
+| `*ora archive` | Archive old CHAT.md messages |
+| `*ora report <moniker>` | Archive the full sprint chat and reset the current log |
+| `*ora review <target>` | Review docs and templates |
+
+### Trin — QA Guardian
+Role skill `.agents/skills/qa/SKILL.md` · prefix: `*qa`
+
+| Command | Action |
+|---------|--------|
+| `*qa test <scope>` | Run tests (`all`, `unit`, `integration`, or specific) |
+| `*qa verify <feature>` | Verify acceptance criteria |
+| `*qa uat <phase>` | Acceptance verification for a phase |
+| `*qa review <change>` | Code review |
+| `*qa report` | Summarise codebase health |
+| `*qa repro <issue>` | Reproduce a bug |
+
+### Mouse — Scrum Master
+Role skill `.agents/skills/sm/SKILL.md` · prefix: `*sm`
+
+| Command | Action |
+|---------|--------|
+| `*sm status` | Current sprint progress |
+| `*sm plan <sprint>` | Create or update a sprint plan |
+| `*sm tasks` | List active tasks |
+| `*sm next` | Identify and assign the next task |
+| `*sm blocked` | Report and triage a blocker |
+| `*sm done <task>` | Mark a task complete |
+| `*sm assign <task> <persona>` | Assign a task |
+| `*sm velocity` | Team velocity metrics |
+| `*sm review` | Audit board hygiene and closeout readiness |
+
+### Smith — Expert User & UX Advocate
+Role skill `.agents/skills/user/SKILL.md` · prefix: `*user`
+
+| Command | Action |
+|---------|--------|
+| `*user review <stories>` | Review user stories and acceptance criteria |
+| `*user test <feature>` | Usability-test a feature by running the software |
+| `*user consult <question>` | Quick, non-blocking UX opinion |
+| `*user feedback <question>` | Deeper investigation of open UX/domain questions |
+| `*user story <target>` | Review stories from the user's side |
+| `*user research <topic>` | Investigate workflows and friction |
+| `*user blocked <reason>` | Escalate when testing is impossible |
+| `*user approve [gate]` | Approve a sprint review gate |
+| `*user reject REASON: … | FIX: …` | Block a sprint gate |
+| `*user bug CMD: … | EXPECTED: … | ACTUAL: … | UX ISSUE: …` | File a usability defect |
+
+### Tank — DevOps Engineer
+Role skill `.agents/skills/devops/SKILL.md` · prefix: `*devops`
+
+| Command | Action |
+|---------|--------|
+| `*devops deploy` | Orchestrate deployment |
+| `*devops infra` | Declarative IaC management |
+| `*devops ci` | Maintain CI/CD pipelines |
+| `*devops env` | Environment hygiene & secrets |
+| `*devops bootstrap <lang>` | Setup build environment & manifest |
+| `*devops sdlc [change]` | Create or update docs/SDLC.md |
+| `*devops sdlc-check` | Sprint-close conformance check |
+| `*devops monitor <target>` | Health checks and runbooks |
+| `*devops review <target>` | Review infrastructure changes |
+
+### Switch — Security Engineer
+Role skill `.agents/skills/sec/SKILL.md` · prefix: `*sec`
+
+| Command | Action |
+|---------|--------|
+| `*sec review <target>` | Security review of code or a diff |
+| `*sec threat <feature>` | Threat model a design |
+| `*sec deps` | Audit dependencies and fix them safely |
+| `*sec scan` | Run build-time security scans |
+| `*sec audit <area>` | Harden secrets, permissions and CI |
+| `*sec triage <finding>` | Triage severity |
+| `*sec help` | Show Switch's commands |
 
 ---
 
-### 🛡️ Trin - QA / Guardian
-**File:** `agents/trin/Trin_QA_AGENT.md`
-**Prefix:** `*qa`
+## Sprint Cycle (Quick Reference)
 
-**Responsibilities:** Testing, quality assurance, regression prevention
+```
+*plan sprint (or *plan epic / *plan story)
+  └─ Stage 0: SDLC Gate (docs/SDLC.md verified by Tank)
+  └─ Cypher *pm story <sprint>
+  └─ [Smith *user approve]         ← Gate 1 (STORIES Rubric)
+  └─ Morpheus *lead arch sprint
+  └─ [Smith *user approve]         ← Gate 2 (ARCH Rubric)
+  └─ Switch *sec threat <sprint>   ← Design security gate
+  └─ Mouse *sm plan sprint (task.md with typed Work Loops)
+  └─ Morpheus *lead review sprint plan
 
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*qa test <SCOPE>` | Run tests | `*qa test all` or `*qa test crypto` |
-| `*qa verify <FEATURE>` | Create test plan | `*qa verify authentication` |
-| `*qa report` | Health summary | `*qa report` |
-| `*qa review <CHANGE>` | Code review | `*qa review auth_service.py` |
-| `*qa repro <ISSUE>` | Reproduce bug | `*qa repro login timeout` |
+Per task / phase (execute typed Work Loops):
+  └─ *impl <task>          (Neo TDD → Trin verify → Switch → Morpheus review)
+  └─ *fix <defect>         (Neo diagnose/fix → Trin test → Morpheus review)
+  └─ *refactor <target>    (Neo restructure → Trin parity → Morpheus review)
+  └─ *spike <unknown>      (Neo prototype → Morpheus decision / ADR)
+  └─ *uat <phase>          (Trin acceptance → Smith UX evaluation)
+  └─ *deploy <target>      (Tank automated deploy → Trin smoke)
 
----
-
-### 🐭 Mouse - Scrum Master
-**File:** `agents/mouse/Mouse_SM_AGENT.md`
-**Prefix:** `*sm`
-
-**Responsibilities:** Sprint coordination, task tracking, velocity, team metrics
-
-| Command | Usage | Example |
-|---------|-------|---------|
-| `*sm status` | Sprint status | `*sm status` |
-| `*sm tasks` | List tasks | `*sm tasks` |
-| `*sm next` | Show ready tasks | `*sm next` |
-| `*sm blocked` | List blockers | `*sm blocked` |
-| `*sm done` | Show completed | `*sm done` |
-| `*sm velocity` | Team metrics | `*sm velocity` |
-| `*sm plan <EPIC>` | Break down epic | `*sm plan Add dark mode` |
-| `*sm assign <TASK> <AGENT>` | Assign task | `*sm assign Fix bug Neo` |
-
-## State Management Protocol
-
-**Every persona MUST maintain state files in their `<name>/` folder:**
-
-**ENTRY (When Activating):**
-1. Read `agents/CHAT.md` (last 10-20 messages)
-2. Load `agents/[persona]/context.md` (accumulated knowledge)
-3. Load `agents/[persona]/current_task.md` (active work)
-4. Load `agents/[persona]/next_steps.md` (resume plan)
-
-**WORK:**
-5. Execute assigned tasks
-6. Post updates to `agents/CHAT.md`
-
-**EXIT (Before Switching - MANDATORY):**
-7. Update `context.md` (key decisions, findings, blockers)
-8. Update `current_task.md` (progress %, completed items, next items)
-9. Update `next_steps.md` (resume plan)
-
-**State files are your WORKING MEMORY. Without them, you forget everything!**
-
-
-## Anti-Loop Protocol
-
-**If a fix fails ONCE:**
-1. **STOP** - Don't retry immediately
-2. **Oracle First** (`@Oracle *ora ask`):
-   - Have we seen this error before?
-   - What have we tried for this problem?
-   - What lessons have we learned about this issue?
-3. Read error logs carefully
-4. Verify environment (venv, paths, imports)
-5. Plan based on Oracle's knowledge + logs
-6. ONE retry with new approach
-7. If THAT fails: Document the lesson learned and escalate
-
-**ABSOLUTE RULE:** NO THIRD ATTEMPT without:
-- Consulting Oracle
-- Reviewing what was tried
-- Getting team/user input
+Sprint close:
+  └─ Tank *devops sdlc-check
+  └─ Oracle *ora groom
+  └─ Smith *user test + *user feedback
+  └─ All *sprint retro             ← feeds backlog
+  └─ Cypher *pm launch <sprint>
+```
 
 ---
 
-## Quality Standards
+## State Management Protocol (CRITICAL)
 
-### We Don't Ship Shit (Uncle Bob)
-- Quality over speed
-- Test before commit
-- No regressions allowed
-- Working, testable, maintainable code
+See `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/init/SKILL.md`, & `.agents/skills/prep-clear/SKILL.md`.
 
-### Code Standards
-- SOLID principles
-- DRY (Don't Repeat Yourself)
-- Type hinting (strict)
-- Comprehensive error handling
-- Full package references (absolute imports)
-
-### Testing Standards
-- Unit tests for all logic
-- Test vectors from specs
-- Fast, incremental tests
-- No flaky tests
-- Coverage tracking
-
-
-## Getting Help
-
-- **This file:** `agents/bob/HELP.md`
-- **Full protocol:** `agents/bob/BOB_SYSTEM_PROTOCOL.md`
-- **Quick start:** `START_HERE.md`
-- **Ask Oracle:** `@Oracle *ora ask <question>`
-
-**Command:** Type `*help` anytime to see this reference.
+- **ENTRY**: Read `agents/CHAT.md` (last 10–20 messages) → load `agents/[persona]/state.md`.
+- **WORK**: Update working memory (`state.md`), post brief updates to `agents/CHAT.md`.
+- **EXIT (Mandatory Hard Gate)**:
+  1. **Pre-Clear / Checkpoint**: Follow `.agents/skills/prep-clear/SKILL.md` before `/clear` or persona switch. Update `agents/[persona]/state.md` (Context, Current Task progress %, Next Steps cold-start resume plan).
+  2. **Handoff Message**: `bobp chat "<summary> @NextPersona *command" --persona <Name> --cmd handoff --to <next>`.
+  3. Never switch personas or clear context without completing both steps.
 
 ---
 
+## Active Anti-Loop Guard
+
+If any loop iteration or step repeats **more than twice** without resolution:
+1. **PAUSE** execution immediately.
+2. Consult **Oracle**: `bobp chat "@Oracle *ora ask <error>" --persona <Name> --cmd ask --to Oracle`.
+3. Allow **ONE** retry with a fresh approach based on Oracle's insight.
+4. If that fails, escalate to the user with full logs. **No third attempt** without explicit user guidance.
+
+---
+
+## Common Make Targets (Single Front Door via bobp make)
+
+```bash
+bobp make help       # list all project targets
+bobp make test       # run tests (captured to build/build.out, quiet on pass)
+bobp make test-q     # targeted quiet test runner (e.g. ARGS="-k test_name")
+bobp make -vvv test  # full output live
+bobp chat            # post to CHAT.md
+```
+
+See **[SHORTHAND_GUIDE.md](../docs/SHORTHAND_GUIDE.md)** for the full trigger reference.

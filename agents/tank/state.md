@@ -4,28 +4,33 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
-- **Recent decisions:**
-  - Authored `.github/workflows/ci.yml` (`STORY-VIA-284`, `ADR-28-2`): top-level `permissions: { contents: read }`, verified 40-char commit SHA pins (`actions/checkout`, `actions/setup-python`, `actions/setup-node`), `test-python` (3.10, 3.12: `ruff check via/`, `pytest`, `via --help`), `test-js` (Node 22: `npm ci`, `npm test`), and `secrets` (SHA-256-verified `gitleaks` 8.26.0, env-bound commit-range `--log-opts`).
-  - Updated `docs/SDLC.md` Sections 1, 3, 5, 8, 9, 10 and *Last verified* line; cleared resolved Ruff and `node_modules/` deviations after Phase 1 untracked 1,041 vendored files into `.gitignore`.
-  - Passed Stage 3 `*devops sdlc-check` conformance gate including `bobp make dist` (`twine check dist/*` PASSED).
+- **Recent decisions & shipped commits (all on `origin/main`):**
+  - `53ecc30`: Removed `.github/workflows/ci.yml` per user directive (local-only verification via `bobp make`; release-only `.github/workflows/publish.yml` retained). Updated `docs/SDLC.md` to match.
+  - `86b47f7` (tag `v0.2.0`): Cut **`via-index 0.2.0`** (`via/__init__.py`, `via/core/constants.py`, `CHANGELOG.md`) after passing all Section 5 release gates (`pip-audit`: 0 vulns, `npm audit`: 0 vulns, `npm test`: 109 passed, `bobp make test-coverage`: 1,421 passed / 84% stmt+branch, `bobp make dist`: `twine check` PASSED, gitleaks staged clean).
+  - Ran `bobp make release` -> created GitHub Release `https://github.com/drusifer/via/releases/tag/v0.2.0` -> `Publish to PyPI` Actions run `https://github.com/drusifer/via/actions/runs/45758333539` completed with **`success`**.
 - **Key findings:**
-  - All Section 3 targets exist in `Makefile`; `.githooks/pre-commit` is executable and `core.hooksPath = .githooks`; `.gitignore` excludes `.venv/`, `node_modules/`, `.mcp.json`, `.via/`, `dist/`, `build/`.
-  - `bobp make test` (1,410 passed), `bobp make test-js` (109 passed), `bobp make test-e2e` (27 passed), `bobp make security-scan-python` (0 vulns), `bobp make security-scan-npm` (0 vulns), and `bobp make dist` all pass.
-- **Important notes:** Once the owner clears commit `9817f24` (`.continue/agents/config.yaml:10`), upgrade CI `secrets` from commit-range to full-history scan.
+  - `Makefile` `test-coverage` target is self-contained and idempotent (`rm -f .coverage .coverage.*` -> `via index .` -> `pytest --cov=via --cov-branch --cov-context=test` -> `via coverage import-contexts` -> `via coverage report`).
+  - Pre-existing gitleaks history finding in commit `9817f24` (`.continue/agents/config.yaml:10`) remains tracked in `docs/SDLC.md` §9 (not packaged in `dist/*`).
+  - Uncommitted files at checkpoint: only `agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`.
 
 ## Current Task
-- **Status:** Complete
+- **Status:** Completed
 - **Assigned to:** Tank
-- **Started:** 2026-11-24
-- **Description:** Sprint 28 Phase 0 CI/SDLC mechanism (`STORY-VIA-284`) and Stage 3 `*devops sdlc-check`.
-- **Progress:** 100% — CI created, SDLC updated and verified, Sprint 28 launched.
+- **Started:** 2026-11-25
+- **Description:** Release `via-index 0.2.0` to PyPI via `bobp make release` and GitHub OIDC trusted publishing.
+- **Progress:**
+  - [x] Pre-release security scans (`pip-audit` 0, `npm audit` 0), JS tests (109), and `bobp make dist` (`twine check` PASSED)
+  - [x] Bumped version to `0.2.0` in `via/__init__.py`, `via/core/constants.py`, `CHANGELOG.md` and pushed (`86b47f7`)
+  - [x] Tagged `v0.2.0`, created GitHub Release, and verified PyPI publish workflow (`45758333539`) succeeded
 - **Blockers:** None
-- **Consultations:** Switch, Oracle, Mouse.
+- **Consultations:** Neo, Switch.
 
 ## Next Steps
-- **Immediate next action:** Await user authorization to commit/push Sprint 28 (which will trigger the first live GitHub Actions `CI` workflow run on `main`).
-- **Waiting on:** User direction
-- **Planned work:** Verify first GitHub Actions CI run after push.
+- **Immediate cold-start resume plan:**
+  1. Check `git status -s` (only checkpoint files `agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md` modified).
+  2. Optionally verify PyPI artifact live (`python -m venv /tmp/v && /tmp/v/bin/pip install via-index==0.2.0 && /tmp/v/bin/via --version`) or publish to local Forgejo (`bobp make deploy-forgejo`) if requested.
+  3. Stand by for Sprint 29 SDLC/DevOps tasks.
+- **Waiting on:** User direction.
 
 ---
-*Last updated: 2026-11-24*
+*Last updated: 2026-11-26*

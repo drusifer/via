@@ -34,6 +34,7 @@ Remove this note and the check block when used. File as `agents/switch/reviews/<
 
 - **Reviewed by:** {Manual read of changed code and its callers; scanners run with exact commands, e.g. `bobp make security-scan`}
 - **Tool results:** {Tool, version, command, and outcome. Say "not run" with the reason if a scanner was unavailable.}
+- **SAST coverage:** {One entry per language: scanner and findings, or GAP and reason. A gap is never a pass.}
 - **Not covered:** {Areas, files, or checks skipped, and why. "None" only when true.}
 
 ## Area Checklist
@@ -76,7 +77,8 @@ Mark each area **Pass**, **Finding** (link the SEC ID), or **N/A** (give the rea
 
 - [ ] **PASS** — Verdict, target and version, assurance level (with a risk-based reason), and findings count are filled and agree with the Findings table.
 - [ ] **PASS** — Scope names what was and was not reviewed; the threat model lists assets, entry points, trust boundaries, and applicable threats with reasons for any omitted.
-- [ ] **PASS** — Method records the exact scanner commands and outcomes, and states any "not run" with a reason; Not covered is honest and specific.
+- [ ] **PASS** — Method records the exact scanner commands and outcomes, and states any "not run" with a reason; SAST coverage names every language in scope and shows no gap as a pass; Not covered is honest and specific.
+- [ ] **PASS** — Names the standards from the `sec` skill's `references/practices.md` that matched the change (or why none did), and each finding cites its CWE or other item ID.
 - [ ] **PASS** — Every checklist area has Pass, a finding ID, or N/A with a reason; no area is blank, and each Pass could be backed by something the reviewer actually read or ran.
 - [ ] **PASS** — Every finding in the table has its own `_template_SECURITY_FINDING.md` file with severity, evidence, and a Next Action table.
 - [ ] **PASS** — The Next Action table names a persona, concrete action, and trigger for each row; a Blocked verdict states who unblocks it and how.

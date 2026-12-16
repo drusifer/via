@@ -1,6 +1,7 @@
 ---
 name: epic
-description: Strategic epic and shaping planning loop. Frames the business problem, defines appetite, models domain boundaries, and charts milestone roadmaps without premature line-level coding.
+description: Strategic epic and shaping planning loop. Use when framing a business problem, defining appetite, modeling domain boundaries, and charting milestone roadmaps before story slicing (*plan epic).
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Epic planning and shaping loop: defines problem boundaries, appetite, domain concepts, and milestone roadmap.
@@ -34,7 +35,7 @@ The `epic` planning loop operates at the strategic macro level of the SDLC. Grou
 
 In this loop:
 1. **Appetite over Estimates**: Instead of asking developers "how long will this take?", Cypher and Smith define how much effort the problem is worth (e.g. "We have a 2-sprint appetite for this initiative").
-2. **Domain Model First**: Morpheus formalizes the domain entities and ubiquitous language in [`_template_DOMAIN.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_DOMAIN.md) to ensure shared understanding across business and engineering.
+2. **Domain Model First**: Morpheus formalizes the domain entities and ubiquitous language in [`_template_DOMAIN.md`](../../../agents/templates/_template_DOMAIN.md) to ensure shared understanding across business and engineering.
 3. **De-risking**: If a critical technical unknown emerges, the Epic loop pauses and triggers a `*spike` work-loop before completing the shape.
 
 ---
@@ -74,7 +75,7 @@ flowchart TD
 - Reject if the problem is poorly formulated or over-scoped for the appetite.
 
 ### Step 2: Morpheus — Domain Modeling & System Boundaries
-- Model core aggregates, entities, and ubiquitous language using [`agents/templates/_template_DOMAIN.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_DOMAIN.md).
+- Model core aggregates, entities, and ubiquitous language using [`agents/templates/_template_DOMAIN.md`](../../../agents/templates/_template_DOMAIN.md).
 - Identify system boundaries, integration points, and high-level architectural patterns.
 - If a high-uncertainty "rabbit hole" is detected, trigger an isolated `*spike` work-loop to resolve it.
 
@@ -83,7 +84,7 @@ flowchart TD
 - Ensure the proposed architecture fits within existing operational budgets and pipelines.
 
 ### Gate 2: Smith — Final Shaping Review Gate
-- Apply the DOMAIN review rubric from [`agents/templates/ARTIFACTS.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/ARTIFACTS.md).
+- Apply the DOMAIN review rubric from [`agents/templates/ARTIFACTS.md`](../../../agents/templates/ARTIFACTS.md).
 - Require explicit `*user approve` before the epic is greenlit for story breakdown.
 
 ### Step 4: Deferral to Story Loops

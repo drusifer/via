@@ -1,7 +1,10 @@
 <!--
-Persona skill template. Owned by Bob — see `.agents/skills/bob/SKILL.md`.
+Persona skill template. Owned by Bob — see `.agents/skills/prompt/SKILL.md`.
 Copy this scaffold into `.agents/skills/<name>/SKILL.md`, replace placeholders, and remove this note
 and the rubric block before saving the generated persona skill.
+In the Bob Protocol source repository, a packaged persona is split instead: a lean
+`bobp/templates/agents/<name>/PERSONA.md` (who: identity, values, sayings, handoffs; <=120 lines and
+<=1,200 tokens) plus a role skill under `bobp/templates/agents/skills/<role>/` (how: command procedures).
 -->
 ---
 name: agent-name
@@ -65,7 +68,7 @@ Before approving a new or materially revised persona `SKILL.md`, check every ite
 - [ ] **Sayings:** A separate section contains 3–5 original, memorable, role-specific lines that reflect the persona's ethos and shared baseline. They are not misattributed real quotations and do not conflict with its instructions.
 - [ ] **Actionable behavior:** Instructions define how to handle the persona’s common tasks, expected outputs, and relevant completion or review gates; vague traits alone are not used as procedure.
 - [ ] **Boundaries and judgment:** Scope, escalation, user-question, and approval rules are clear where consequential; routine choices follow project convention.
-- [ ] **Protocol and dependencies:** Required shared skills are named and linked to canonical files; state, chat, and handoff rules follow the shared protocol without copying it unnecessarily. Do not add optional integration references such as Via unless that integration is enabled and the persona needs it.
+- [ ] **Protocol and dependencies:** Required shared skills are named and linked to canonical files; state, chat, and handoff rules follow the shared protocol without copying it unnecessarily. Do not add optional integration references to separate tools unless that integration is enabled and the persona needs it.
 - [ ] **Tool availability:** Every named command or integration is present in the supplied project context, or the skill checks its prerequisite and explains how to proceed when it is unavailable.
 - [ ] **Repository path references:** Markdown links to project files resolve from this skill's directory; unlinked paths match the repository's established path convention.
 - [ ] **Tool relevance:** Tools and integrations help complete the persona's stated work; project-specific capabilities are checked against the supplied project context rather than assumed.

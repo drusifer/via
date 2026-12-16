@@ -1,6 +1,7 @@
 ---
 name: impl
-description: Feature implementation work-loop. Delivers new capabilities through Test-Driven Development (TDD), acceptance verification, and code review.
+description: Feature implementation work-loop. Use when delivering new capabilities through Test-Driven Development (TDD), acceptance verification, security review, and code review (*impl).
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Feature implementation work-loop: executes bounded feature tasks using strict Test-Driven Development (TDD).
@@ -54,6 +55,8 @@ flowchart TD
     Step2a --> BranchSwitch{"Switch Clears?"}
     BranchSwitch -- "Blocked" --> FailSwitch["Neo applies fix / Switch fixes deps (*fix)"]
     FailSwitch --> Step1
+    BranchSwitch -- "Incomplete" --> AskSwitch["Ask user: approve or install scanner"]
+    AskSwitch --> Step2a
     BranchSwitch -- "Clears" --> Step3["3. Morpheus: Code Review (*lead review)"]
     Step3 --> BranchMorph{"Morpheus Approves?"}
     BranchMorph -- "Rejects" --> FailMorph["Revise with Neo (*swe fix)"]
@@ -97,16 +100,20 @@ If `<phase>` is "next phase", read `task.md` or `agents/mouse/state.md` to ident
   ```
 
 ### Step 2a: Switch — Security Implementation Review (`*sec review <phase>`)
-- Review the phase diff against the design gate's threat model and the area checklist in `agents/templates/_template_SECURITY_REVIEW.md`; confirm gitleaks is set up; run `bobp make security-scan` when dependencies, manifests, workflows, or secrets handling changed.
+- Review the phase diff against the design gate's threat model and the area checklist in `agents/templates/_template_SECURITY_REVIEW.md`; confirm gitleaks is set up; run `bobp make security-scan` and post the `SAST:` line.
 - Switch fixes vulnerable dependencies itself and proposes patches for application source; Neo applies those through `*fix`, then Trin re-verifies and Switch re-reviews.
-- **Depth scales with risk**: a phase with no security-relevant change gets a one-line quick pass naming what was checked. The verdict line is always posted: `security gate (phase N): No blocking findings` or `Blocked SEC-NNN`. An open High or Critical finding blocks the phase.
+- **Depth scales with risk**: a phase with no security-relevant change gets a one-line quick pass naming what was checked. The verdict line is always posted: `security gate (phase N): No blocking findings`, `Blocked SEC-NNN`, or `Incomplete (<gap>)`, which does not clear the gate. An open High or Critical finding blocks the phase.
 - **Handoff on Clear:**
   ```bash
-  bobp chat "Security gate phase <N>: No blocking findings. @Morpheus *lead review <phase>" --persona Switch --cmd "sec handoff" --to Morpheus
+  bobp chat "Security gate phase <N>: No blocking findings. SAST: <ran; gaps>. @Morpheus *lead review <phase>" --persona Switch --cmd "sec handoff" --to Morpheus
   ```
 - **Handoff on Blocked:**
   ```bash
-  bobp chat "Security gate phase <N>: Blocked SEC-NNN. Proposed fix in finding. @Neo *swe fix SEC-NNN" --persona Switch --cmd "sec reject" --to Neo
+  bobp chat "Security gate phase <N>: Blocked SEC-NNN. SAST: <ran; gaps>. Proposed fix in finding. @Neo *swe fix SEC-NNN" --persona Switch --cmd "sec reject" --to Neo
+  ```
+- **Handoff on Incomplete:**
+  ```bash
+  bobp chat "Security gate phase <N>: Incomplete. SAST: <ran; gaps>. Need: <approval or install>" --persona Switch --cmd "sec blocked" --to User
   ```
 
 ### Step 3: Morpheus — Code & Architectural Review (`*lead review <phase>`)

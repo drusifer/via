@@ -1,6 +1,7 @@
 ---
 name: uat
-description: User acceptance and usability verification work-loop. Executes end-to-end acceptance scenarios, audits UX ergonomics, and signs off against business criteria.
+description: User acceptance and usability verification work-loop. Use when executing end-to-end acceptance scenarios, auditing UX ergonomics, and signing off against business criteria (*uat).
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 User acceptance testing (UAT) and usability verification work-loop: validates whole-system customer experience and acceptance criteria.
@@ -33,7 +34,7 @@ The `uat` work-loop evaluates integrated software from the end-user, developer-c
 > — Lisa Crispin & Janet Gregory, *Agile Testing*
 
 In this work-loop:
-1. **Scenario Matrix**: Trin runs end-to-end acceptance scenarios derived from the sprint’s [`UAT_PLAN.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_UAT_PLAN.md).
+1. **Scenario Matrix**: Trin runs end-to-end acceptance scenarios derived from the sprint’s [`UAT_PLAN.md`](../../../agents/templates/_template_UAT_PLAN.md).
 2. **HCI & Ergonomics**: Smith audits the actual user experience (CLI output formatting, interactive prompts, error readability, task friction) against Brookhart usability rubrics.
 3. **Business Sign-Off**: Cypher confirms all user stories and acceptance criteria are fulfilled.
 4. **Defect Delegation**: If a scenario fails or usability is blocked, `uat` pauses and delegates directly to a `*fix` loop.
@@ -60,7 +61,7 @@ flowchart TD
 ## Step-by-Step Procedure
 
 ### Step 1: Trin — Acceptance Scenario Execution (`*qa uat <scope>`)
-- Load [`agents/templates/_template_UAT_PLAN.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_UAT_PLAN.md) or the active sprint UAT plan.
+- Load [`agents/templates/_template_UAT_PLAN.md`](../../../agents/templates/_template_UAT_PLAN.md) or the active sprint UAT plan.
 - Execute realistic end-to-end user workflows against the running build.
 - Validate critical happy paths, boundary values, error messages, and state transitions.
 - **Defect Rule**: If an acceptance test fails, halt UAT immediately. Do not attempt in-place code edits; hand off to Neo via `*fix` with reproduction steps.

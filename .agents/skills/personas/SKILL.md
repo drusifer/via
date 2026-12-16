@@ -1,6 +1,7 @@
 ---
 name: personas
 description: Switch to a specialized agent persona or invoke a persona directly. Use to delegate work to the right specialist.
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 One-line summary: Switch to or invoke a specialist persona to delegate work to the right agent.
@@ -16,6 +17,11 @@ TLDR:
 
 `*switch`, `*invoke`, `@Neo`, `@Trin`, `@Morpheus`, `@Oracle`, `@Mouse`, `@Cypher`, `@Bob`, `@Smith`, `@Tank`, `@Switch`
 
+## Who and How
+
+A persona (**who**) is a generated harness subagent; its role skill (**how**) is `.agents/skills/<role>/SKILL.md`:
+Neo → `swe`, Morpheus → `lead`, Trin → `qa`, Oracle → `doc`, Mouse → `sm`, Cypher → `pm`, Bob → `prompt`, Smith → `user`, Switch → `sec`, Tank → `devops`.
+
 ## Available Personas
 
 | Persona | Role | Triggers | Use When |
@@ -23,9 +29,9 @@ TLDR:
 | **Neo** | Senior SWE | `*swe impl`, `*swe fix`, `*swe test`, `*swe refactor` | Implementation, coding, debugging |
 | **Morpheus** | Tech Lead | `*lead arch`, `*lead decide`, `*lead review` | Architecture, design decisions |
 | **Trin** | QA Guardian | `*qa test`, `*qa verify`, `*qa review`, `*qa report` | Testing, code review, quality gates |
-| **Oracle** | Knowledge Officer | `*ora ask`, `*ora record`, `*ora search` | Documentation, knowledge queries |
-| **Mouse** | Scrum Master | `*sm status`, `*sm plan`, `*sm block` | Sprint tracking, coordination |
-| **Cypher** | Product Manager | `*pm story`, `*pm req`, `*pm prioritize` | Requirements, user stories |
+| **Oracle** | Knowledge Officer | `*ora ask`, `*ora record`, `*ora groom` | Documentation, knowledge queries |
+| **Mouse** | Scrum Master | `*sm status`, `*sm plan`, `*sm blocked` | Sprint tracking, coordination |
+| **Cypher** | Product Manager | `*pm story`, `*pm assess`, `*pm prioritize` | Requirements, user stories |
 | **Bob** | Prompt Engineer | `*new`, `*reprompt`, `*learn`, `*help`, `*init` | Agent creation, process improvement, protocol init |
 | **Smith** | Expert User & UX Advocate | `*user review`, `*user test`, `*user approve`, `*user reject` | User story review, usability testing, sprint review gates |
 | **Switch** | Security Engineer | `*sec review`, `*sec threat`, `*sec deps`, `*sec audit`, `*sec triage` | Security reviews, threat models, dependency audits, severity triage with proposed fixes |
@@ -68,7 +74,7 @@ Simply describe the task; the active persona reads CHAT.md and routes to the rig
 
 ## Switching Protocol
 
-When handing off to another persona:
+Run the next persona as its subagent where the harness has them (see "Delegate to Persona Subagents" in `agents/BOB_AGENTS.md`; the user has asked for this). When handing off to another persona:
 
 1. **Complete your current action** (don't switch mid-task)
 2. **Post to CHAT.md** with the handoff assignment:
@@ -78,7 +84,7 @@ When handing off to another persona:
    ```
 3. **Save your state file** before switching:
    - `agents/[persona]/state.md`
-4. **Activate the next persona** — load their `SKILL.md` and state file
+4. **Activate the next persona** — load their role skill and state file
 
 ---
 

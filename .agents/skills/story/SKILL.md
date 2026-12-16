@@ -1,6 +1,7 @@
 ---
 name: story
-description: User story and architecture specification planning loop. Slices epics into testable, independent stories with explicit acceptance criteria, system architecture, ADRs, and quality strategies.
+description: User story and architecture specification planning loop. Use when slicing epics into testable, independent user stories with acceptance criteria, system architecture, ADRs, and quality strategies (*plan story).
+compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Story and architecture specification planning loop: slices epics into actionable user stories, ADRs, and acceptance criteria.
@@ -35,7 +36,7 @@ The `story` planning loop translates high-level epic shapes into concrete, revie
 In this loop:
 1. **Vertical Slicing**: Stories cut through all layers (UI/CLI $\rightarrow$ logic $\rightarrow$ data) rather than horizontal technical tasks.
 2. **Review Gates (Brookhart Standards)**: Smith reviews both stories (Gate 1) and architecture (Gate 2) using standardized rubrics to prevent underspecified work from reaching developers.
-3. **Standing Strategy**: Trin establishes the quality strategy and test boundaries in [`_template_TEST_STRATEGY.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_TEST_STRATEGY.md) before tasks are broken out.
+3. **Standing Strategy**: Trin establishes the quality strategy and test boundaries in [`_template_TEST_STRATEGY.md`](../../../agents/templates/_template_TEST_STRATEGY.md) before tasks are broken out.
 
 ---
 
@@ -58,7 +59,7 @@ flowchart TD
 ## Step-by-Step Procedure
 
 ### Step 1: Cypher — User Stories + Acceptance Criteria
-- Author stories using [`agents/templates/_template_USER_STORIES.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_USER_STORIES.md).
+- Author stories using [`agents/templates/_template_USER_STORIES.md`](../../../agents/templates/_template_USER_STORIES.md).
 - Follow the standard template: *As a [role], I want [capability] so that [benefit]*.
 - Detail explicit, testable Given-When-Then acceptance criteria.
 - **Handoff:**
@@ -68,11 +69,11 @@ flowchart TD
 
 ### Gate 1: Smith — Story Review Gate
 - Evaluate stories against HCI principles, clarity, and user outcomes.
-- Apply the STORIES rubric from [`agents/templates/ARTIFACTS.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/ARTIFACTS.md).
+- Apply the STORIES rubric from [`agents/templates/ARTIFACTS.md`](../../../agents/templates/ARTIFACTS.md).
 - Require explicit `*user approve` to proceed. If rejected, Cypher revises.
 
 ### Step 2: Morpheus — Architecture & Decisions
-- Draft system design using [`agents/templates/_template_ARCH.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_ARCH.md).
+- Draft system design using [`agents/templates/_template_ARCH.md`](../../../agents/templates/_template_ARCH.md).
 - Capture non-trivial technical trade-offs as Architecture Decision Records (ADRs).
 - Ensure alignment with the ubiquitous language in `DOMAIN.md`.
 - **Handoff:**
@@ -86,7 +87,7 @@ flowchart TD
 - Require explicit `*user approve` to proceed.
 
 ### Step 3: Trin — Quality & Test Strategy
-- Establish the standing quality strategy in [`agents/templates/_template_TEST_STRATEGY.md`](file:///home/drusifer/Projects/bob_protocol/agents/templates/_template_TEST_STRATEGY.md).
+- Establish the standing quality strategy in [`agents/templates/_template_TEST_STRATEGY.md`](../../../agents/templates/_template_TEST_STRATEGY.md).
 - Define unit, integration, and UAT boundaries, test environments, and quality bars.
 
 ### Step 4: Deferral to Sprint Planning
