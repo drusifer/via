@@ -4,7 +4,6 @@ import io
 import json
 import os
 import re
-import shutil
 import sys
 from types import SimpleNamespace
 
@@ -110,7 +109,7 @@ def test_real_python_only_run_report_has_no_javascript_artifacts(coverage_projec
     html = out.read_text(encoding="utf-8")
     assert "JavaScript: not run" not in html
     assert "n/a (JS)" not in html
-    assert "aria-pressed" not in html or "JS (" not in html  # no language filter on a Python-only project
+    assert "JS (" not in html  # no JS language-filter button on a Python-only project
 
 
 # --- mixed and js_only -------------------------------------------------------------------------
@@ -121,9 +120,8 @@ def test_mixed_project_runs_both_languages_with_six_steps(coverage_project, fake
     assert run_pipeline(str(project)) == EXIT_SUCCESS
 
     out = _lines(capsys)
-    assert out[0] == "Detected: Python (pytest), JavaScript (vitest 5.1.1)" or out[0].startswith(
-        "Detected: Python (pytest), JavaScript (vitest"
-    )
+    version = json.loads((project / "web" / "node_modules" / "vitest" / "package.json").read_text())["version"]
+    assert out[0] == f"Detected: Python (pytest), JavaScript (vitest {version})"
     assert _steps(out) == [
         "[1/6] Indexing project...",
         "[2/6] Running tests with per-test coverage...",
@@ -544,4 +542,67 @@ def test_make_test_coverage_recipe_needs_no_node():
 
     assert "via coverage run" in recipe
     assert not re.search(r"\b(node|npm|npx|vitest)\b", recipe)
-    assert shutil.which("make") is not None or True
+
+
+# --- notes for ignored options, report note, unmapped warning (Morpheus 2.6 nits) ----------------
+
+def test_js_options_under_no_js_print_a_note(coverage_project, fake_runs, node_present, capsys):
+    run_pipeline(str(_mixed(coverage_project)), no_js=True, js_args=["--bail"], js_timeout=30)
+
+    assert "Note: --js-source, --js-arg and --js-timeout are ignored with --no-js" in _lines(capsys)
+
+
+def test_python_options_under_js_only_print_a_note(coverage_project, fake_runs, node_present, capsys):
+    run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True, pytest_args=["-x"])
+
+    assert "Note: --source and the arguments after `--` (pytest) are ignored with --js-only" in _lines(capsys)
+
+
+def test_no_note_when_no_ignored_option_is_given(coverage_project, fake_runs, node_present, capsys):
+    run_pipeline(str(_mixed(coverage_project)), no_js=True)
+    run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True)
+
+    assert not any("are ignored with" in ln for ln in _lines(capsys))
+
+
+def test_mixed_run_says_the_report_has_no_javascript_yet(coverage_project, fake_runs, node_present, capsys):
+    run_pipeline(str(_mixed(coverage_project)))
+
+    assert "Note: the HTML report does not include JavaScript results yet (Python only)." in _lines(capsys)
+
+
+def test_python_only_run_has_no_report_note(coverage_project, fake_runs, capsys):
+    run_pipeline(str(coverage_project("py_only")))
+
+    assert not any("does not include JavaScript" in ln for ln in _lines(capsys))
+
+
+def test_unmapped_files_print_a_visible_warning(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    monkeypatch.setattr(
+        coverage_run.js_runner, "run_vitest",
+        lambda *a, **k: js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=3, worker_files=1, unmapped_files=4),
+    )
+
+    run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True)
+
+    assert js_runner.unmapped_warning(4) in _lines(capsys)
+    assert "4 file(s)" in js_runner.unmapped_warning(4)
+
+
+def test_unusable_coverage_include_notes_are_printed(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+
+    def vitest_with_bad_include(root, plan, *a, **k):
+        (root / ".via" / "js").mkdir(parents=True, exist_ok=True)
+        (root / ".via" / "js" / "roots.json").write_text(json.dumps({"coverage_include": ["src/**/*.{ts,tsx}"]}))
+        return js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=1, worker_files=1)
+
+    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", vitest_with_bad_include)
+
+    run_pipeline(str(project), no_python=True)
+
+    assert any("coverage.include pattern not understood" in ln for ln in _lines(capsys))
+
+
+def test_pipeline_steps_have_one_construction_path():
+    assert [t for t, _ in coverage_run.pipeline_steps()] == [t for t, _ in coverage_run.pipeline_steps(True, False)]

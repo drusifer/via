@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from via.commands import coverage_run
+from via.commands import coverage_run, source_roots
 from via.commands.coverage_run import (
     INDEX_ROW_LIMIT,
     WHOLE_PROJECT_NOTE,
@@ -226,7 +226,7 @@ def test_discovered_roots_are_capped_at_64(tmp_path):
 
 
 def test_truncation_note_is_printed(tmp_path, fake_pipeline, capsys, monkeypatch):
-    monkeypatch.setattr(coverage_run, "INDEX_ROW_LIMIT", 3)
+    monkeypatch.setattr(source_roots, "INDEX_ROW_LIMIT", 3)
     for name in ("mypkg", "a", "b"):
         _make_pkg(tmp_path, name)
     _write_index(tmp_path, ["mypkg/__init__.py", "a/__init__.py", "b/__init__.py", "c/__init__.py"])

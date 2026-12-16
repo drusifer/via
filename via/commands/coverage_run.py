@@ -13,7 +13,6 @@ TLDR:
 import json
 import os
 import re
-import sqlite3
 import stat
 import subprocess  # nosec B404 - fixed argv lists with sys.executable, no shell
 import sys
@@ -26,10 +25,10 @@ from .coverage_rc import RCFILE_ENV, UnsafeCoverageConfig, check_rcfile_env, wri
 from .coverage_report import DEFAULT_REPORT_PATH, DEFAULT_SLOW_THRESHOLD, generate_coverage_report
 from . import js_runner
 from .source_roots import (
+    INDEX_ROW_LIMIT,
+    discover_source_packages_ex,
     MAX_ROOTS,
-    NON_SOURCE_DIRS,
     WHOLE_PROJECT,
-    DiscoveryResult,
     InvalidSourceRoot,
     JsRootsResolution,
     parse_include_patterns,
@@ -42,7 +41,6 @@ from via.core.safe_write import UnsafePathError, ensure_via_dir
 
 AUTO_SOURCE = 'auto'
 EXIT_USAGE = 2
-INDEX_ROW_LIMIT = 200000
 WHOLE_PROJECT_NOTE = (
     "Note: no Python sources auto-detected; measuring the whole project "
     "(use --source/--js-source to choose)"
@@ -61,85 +59,6 @@ SOURCE_HELP = (
     "Python and JS roots; `--source PKG` affects Python only and `--js-source DIR` JS only; "
     "use `--source . --js-source .` to measure the whole project"
 )
-
-
-def _read_package_dirs(db_path: Path) -> tuple[set[str], int, bool]:
-    """Stream `__init__.py` paths from the index (read-only, bounded); return (dirs, dropped, truncated)."""
-    uri = db_path.as_uri() + "?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
-    pkg_dirs: set[str] = set()
-    dropped = 0
-    seen = 0
-    try:
-        cursor = conn.execute(
-            "SELECT path FROM files WHERE path LIKE ? ESCAPE '\\' OR path = ? LIMIT ?",
-            ('%/\\_\\_init\\_\\_.py', '__init__.py', INDEX_ROW_LIMIT),
-        )
-        for (path,) in cursor:
-            seen += 1
-            if (
-                not isinstance(path, str) or '\\' in path or '\x00' in path
-                or path.startswith('/') or '..' in path.split('/')
-            ):
-                dropped += 1
-                continue
-            directory, _, name = path.rpartition('/')
-            if name == '__init__.py':
-                pkg_dirs.add(directory)
-    finally:
-        conn.close()
-    return pkg_dirs, dropped, seen >= INDEX_ROW_LIMIT
-
-
-def _top_level_roots(pkg_dirs: set[str]) -> list[str]:
-    roots = []
-    for pkg in pkg_dirs:
-        parts = pkg.split('/') if pkg else []
-        if not parts or any(
-            part.startswith('.') or part.endswith('.egg-info') or part in NON_SOURCE_DIRS
-            for part in parts
-        ):
-            continue
-        if pkg.rpartition('/')[0] in pkg_dirs:
-            continue
-        roots.append(pkg)
-    return sorted(roots)
-
-
-def discover_source_packages_ex(project_root: str) -> DiscoveryResult:
-    """Discover top-level Python packages from the via index, treating the index as untrusted.
-
-    A package is a directory containing __init__.py; only roots (whose parent
-    is not itself a package) are returned, since coverage includes subpackages
-    automatically. Test dirs, virtualenvs, hidden dirs and build output are
-    skipped. The index is opened read-only, at most INDEX_ROW_LIMIT rows are
-    read, every candidate passes `validate_source_root` (symlinks out of the
-    project are dropped) and at most MAX_ROOTS roots are returned.
-    """
-    root_real = os.path.realpath(project_root)
-    db_path = Path(root_real) / ".via" / "index.db"
-    if not db_path.is_file() or os.path.commonpath([os.path.realpath(db_path), root_real]) != root_real:
-        return DiscoveryResult()
-    try:
-        pkg_dirs, dropped, truncated = _read_package_dirs(db_path)
-    except sqlite3.Error:
-        return DiscoveryResult()
-    valid: list[str] = []
-    candidates = _top_level_roots(pkg_dirs)
-    for position, candidate in enumerate(candidates):
-        if len(valid) >= MAX_ROOTS or position >= MAX_ROOTS * 4:
-            dropped += len(candidates) - position
-            break
-        try:
-            valid.append(validate_source_root(candidate, root_real))
-        except InvalidSourceRoot:
-            dropped += 1
-    return DiscoveryResult(roots=valid, dropped=dropped, truncated=truncated)
-
-
-def discover_source_packages(project_root: str) -> list[str]:
-    """Return top-level Python package dirs (relative paths) found in the via index."""
-    return discover_source_packages_ex(project_root).roots
 
 
 def _pytest_cov_available() -> bool:
@@ -369,6 +288,8 @@ def _step_vitest(ctx: PipelineContext) -> int:
             return EXIT_ERROR
         print(js_runner.not_run_line(result.reason))
         return EXIT_SUCCESS
+    if result.unmapped_files:
+        print(js_runner.unmapped_warning(result.unmapped_files))
     if result.exit_code == 1:
         print("Note: some JavaScript tests failed; analysing the results anyway.")
     if explicit is None:
@@ -376,9 +297,9 @@ def _step_vitest(ctx: PipelineContext) -> int:
         roots, notes = parse_include_patterns(
             _coverage_include_from_run(ctx.root), str(ctx.root), base=ctx.js_plan.detection.rel_dir,
         )
+        for note in notes:
+            print(note)
         if roots:
-            for note in notes:
-                print(note)
             ctx.js_roots, ctx.js_whole_project = roots, False
             print(f"Auto-detected JS sources: {safe_display_list(roots)} (from vitest coverage.include)")
     return EXIT_SUCCESS
@@ -400,6 +321,8 @@ def _step_import_js(ctx: PipelineContext) -> int:
 
 
 def _step_report(ctx: PipelineContext) -> int:
+    if ctx.run_js and ctx.run_python:
+        print("Note: the HTML report does not include JavaScript results yet (Python only).")
     if not ctx.run_python:
         print("Note: the HTML report is built from Python branch coverage today; "
               "a JavaScript-only report arrives with the unified report.")
@@ -479,6 +402,28 @@ def _decide_javascript(root: Path, no_js: bool, forced: bool, run_python: bool) 
     return plan.runnable, plan
 
 
+def _ignored_option_notes(no_js, no_python, sources, js_sources, js_args, js_timeout, pytest_args) -> list[str]:
+    """Notes for options that cannot take effect because their language is switched off."""
+    notes = []
+    if no_js and (js_sources or js_args or js_timeout is not None):
+        notes.append("Note: --js-source, --js-arg and --js-timeout are ignored with --no-js")
+    if no_python and (sources or list(pytest_args)):
+        notes.append("Note: --source and the arguments after `--` (pytest) are ignored with --js-only")
+    return notes
+
+
+def _check_options(no_js: bool, no_python: bool, js_args: Iterable[str]) -> list[str] | None:
+    """Reject contradictory or unsafe language options (printing why); return the validated `--js-arg` list."""
+    if no_js and no_python:
+        print("Error: --no-js and --no-python skip every language; nothing to run", file=sys.stderr)
+        return None
+    try:
+        return js_runner.validate_js_args(js_args)
+    except js_runner.InvalidJsArg as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return None
+
+
 def run_pipeline(
     project_root: str,
     output_path: str = DEFAULT_REPORT_PATH,
@@ -503,15 +448,12 @@ def run_pipeline(
     makes a missing tool an error instead of a skip.
     """
     root = Path(project_root).resolve()
-    if no_js and no_python:
-        print("Error: --no-js and --no-python skip every language; nothing to run", file=sys.stderr)
-        return EXIT_ERROR
-    try:
-        extra_js_args = js_runner.validate_js_args(js_args)
-    except js_runner.InvalidJsArg as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+    extra_js_args = _check_options(no_js, no_python, js_args)
+    if extra_js_args is None:
         return EXIT_ERROR
     run_python = not no_python
+    for note in _ignored_option_notes(no_js, no_python, sources, js_sources, js_args, js_timeout, pytest_args):
+        print(note)
     if run_python and not _pytest_cov_available():
         print("Error: pytest-cov is required. Install it with: pip install 'via-index[coverage]'", file=sys.stderr)
         return EXIT_ERROR
@@ -535,7 +477,7 @@ def run_pipeline(
         requested_js_sources=requested_js, js_args=extra_js_args, js_timeout=js_timeout,
         slow_threshold_js=slow_threshold_js,
     )
-    steps = pipeline_steps() if (run_python and not run_js) else pipeline_steps(run_python=run_python, run_js=run_js)
+    steps = pipeline_steps(run_python=run_python, run_js=run_js)
     for number, (title, run_step) in enumerate(steps, start=1):
         print(f"[{number}/{len(steps)}] {title}", flush=True)
         rc = run_step(ctx)

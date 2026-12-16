@@ -318,6 +318,16 @@ def import_contexts(project_root: str, data_path: str, language: str = 'python')
     return EXIT_SUCCESS
 
 
+def _timeout_argument(text: str) -> float:
+    """argparse type for `--js-timeout`: a finite number of seconds, clamped to 1 s .. 24 h."""
+    from .js_runner import clamp_timeout  # lazy: keeps `via coverage import-contexts` free of the runner
+
+    seconds = clamp_timeout(text)
+    if seconds is None:
+        raise argparse.ArgumentTypeError(f"invalid timeout {safe_display(text)!r}: use a finite number of seconds > 0")
+    return seconds
+
+
 class CoverageCommandHandler(CommandHandlerABC):
     """Handler for coverage command."""
 
@@ -372,7 +382,7 @@ class CoverageCommandHandler(CommandHandlerABC):
                  "values starting with `-` need the `=` form: --js-arg=--bail)",
         )
         coverage_run.add_argument(
-            "--js-timeout", type=float, default=None, metavar="SECONDS",
+            "--js-timeout", type=_timeout_argument, default=None, metavar="SECONDS",
             help="Stop vitest after this many seconds (default: 600, or the VIA_JS_TIMEOUT environment variable)",
         )
         coverage_run.add_argument(
