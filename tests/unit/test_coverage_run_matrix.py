@@ -300,6 +300,7 @@ def test_node_missing_fixture_degrades_without_spawning_anything(coverage_projec
 @pytest.mark.parametrize("framework", ["jest", "mocha"])
 def test_unsupported_framework_is_skipped_and_forced_run_errors(tmp_path, fake_runs, capsys, framework):
     (tmp_path / "package.json").write_text(json.dumps({"devDependencies": {framework: "1"}}))
+    (tmp_path / "mod.py").write_text("x = 1\n")
 
     assert run_pipeline(str(tmp_path)) == EXIT_SUCCESS
     out = _lines(capsys)
@@ -606,3 +607,137 @@ def test_unusable_coverage_include_notes_are_printed(coverage_project, fake_runs
 
 def test_pipeline_steps_have_one_construction_path():
     assert [t for t, _ in coverage_run.pipeline_steps()] == [t for t, _ in coverage_run.pipeline_steps(True, False)]
+
+
+# --- D2: language intent without flags (Phase 2 UAT) ---------------------------------------------
+
+def _vitest_version():
+    return json.loads((link_vitest_modules.__globals__["REPO_NODE_MODULES"] / "vitest" / "package.json").read_text())["version"]
+
+
+@pytest.mark.parametrize("name", ["js_only", "js_src_layout", "monorepo"])
+def test_js_only_projects_run_javascript_without_any_flag(coverage_project, fake_runs, node_present, capsys, name):
+    project = coverage_project(name, link_node_modules=True)
+
+    assert run_pipeline(str(project)) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == f"Detected: JavaScript (vitest {_vitest_version()})"
+    assert out[1] == "Note: Python skipped: no pytest tests were found"
+    assert _steps(out) == [
+        "[1/4] Indexing project...",
+        "[2/4] Running JavaScript tests (vitest) with per-test coverage...",
+        "[3/4] Importing JavaScript per-test coverage...",
+        "[4/4] Generating report...",
+    ]
+    assert not any("pytest" in c for cmd in fake_runs.commands for c in cmd)
+    assert len(fake_runs.vitest) == 1
+
+
+@pytest.mark.parametrize("name", ["py_only", "py_src_layout"])
+def test_python_projects_print_exactly_the_python_detect_line(coverage_project, fake_runs, capsys, name):
+    assert run_pipeline(str(coverage_project(name))) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == "Detected: Python (pytest)"
+    assert not any("skipped" in ln for ln in out)
+    assert len(_steps(out)) == 4
+
+
+def test_mixed_still_runs_both(coverage_project, fake_runs, node_present, capsys):
+    run_pipeline(str(_mixed(coverage_project)))
+
+    out = _lines(capsys)
+    assert out[0] == f"Detected: Python (pytest), JavaScript (vitest {_vitest_version()})"
+    assert "Note: Python skipped: no pytest tests were found" not in out
+    assert len(_steps(out)) == 6
+
+
+def test_nothing_found_fixture_is_python_with_the_whole_project_fallback(coverage_project, fake_runs, capsys):
+    assert run_pipeline(str(coverage_project("nothing_found"))) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == "Detected: Python (pytest)"
+    assert coverage_run.WHOLE_PROJECT_NOTE in out
+
+
+def test_neither_language_detected_is_an_error_with_a_fix_line(tmp_path, fake_runs, capsys):
+    (tmp_path / "README.md").write_text("hello\n")
+
+    rc = run_pipeline(str(tmp_path))
+
+    captured = capsys.readouterr()
+    assert rc == EXIT_ERROR
+    assert captured.out.splitlines() == ["Detected: no Python or JavaScript tests"]
+    assert captured.err.splitlines() == [
+        "Error: nothing to run: no Python files and no runnable JavaScript tests were found. "
+        "Fix: add Python tests (test_*.py) or a Vitest project (npm install --save-dev vitest)"
+    ]
+    assert fake_runs.commands == []
+
+
+def test_js_project_whose_tools_are_missing_and_no_python_is_an_error_with_that_fix(coverage_project, fake_runs, capsys):
+    rc = run_pipeline(str(coverage_project("node_missing")))
+
+    captured = capsys.readouterr()
+    assert rc == EXIT_ERROR
+    assert captured.out.splitlines()[0].startswith("Detected: JavaScript (vitest) - not runnable:")
+    assert captured.err.startswith("Error: nothing to run:") and "Fix: " in captured.err
+    assert fake_runs.commands == []
+
+
+def test_automatic_javascript_only_run_fails_when_vitest_fails(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", lambda *a, **k: js_runner.JsRunResult(reason="boom"))
+
+    assert run_pipeline(str(coverage_project("js_only", link_node_modules=True))) == EXIT_ERROR
+
+
+def test_pytest_exit_5_is_not_an_error_when_javascript_carries_the_run(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    original = coverage_run.subprocess.run
+
+    def pytest_collects_nothing(cmd, **kwargs):
+        done = original(cmd, **kwargs)
+        return SimpleNamespace(returncode=5) if "pytest" in cmd else done
+
+    monkeypatch.setattr(coverage_run.subprocess, "run", pytest_collects_nothing)
+
+    assert run_pipeline(str(_mixed(coverage_project))) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert "Note: pytest collected no tests; continuing with JavaScript only" in out
+    assert "Imported per-test covered-by relationships" not in "\n".join(out)
+    assert any("HTML report is built from Python" in ln for ln in out)
+
+
+def test_pytest_exit_5_stays_an_error_for_python_only(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    original = coverage_run.subprocess.run
+    monkeypatch.setattr(
+        coverage_run.subprocess, "run",
+        lambda cmd, **kw: SimpleNamespace(returncode=5) if "pytest" in cmd else original(cmd, **kw),
+    )
+
+    assert run_pipeline(str(coverage_project("py_only"))) == EXIT_ERROR
+    assert run_pipeline(str(_mixed(coverage_project)), no_js=True) == EXIT_ERROR
+
+    assert capsys.readouterr().err.count("pytest exited with code 5") == 2
+
+
+def test_explicit_js_only_keeps_its_detect_line_without_the_python_note(coverage_project, fake_runs, node_present, capsys):
+    run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True)
+
+    assert "Note: Python skipped: no pytest tests were found" not in _lines(capsys)
+
+
+@pytest.mark.parametrize("files,expected", [
+    ({}, False), ({"README.md": ""}, False), ({"pytest.ini": ""}, True), ({"conftest.py": ""}, True),
+    ({"a.py": ""}, True), ({"src/deep/mod.py": ""}, True), ({"node_modules/x/y.py": ""}, False),
+    ({".venv/lib/z.py": ""}, False), ({"pyproject.toml": "[tool.pytest.ini_options]\n"}, True),
+    ({"pyproject.toml": "[project]\nname='x'\n"}, False), ({"setup.cfg": "[tool:pytest]\n"}, True),
+    ({"tox.ini": "[pytest]\n"}, True),
+])
+def test_python_intent_detection(tmp_path, files, expected):
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+
+    assert coverage_run.detect_python_tests(tmp_path) is expected

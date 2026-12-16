@@ -94,6 +94,7 @@ def test_src_layout_is_discovered(tmp_path):
 
 
 def test_nothing_found_falls_back_to_whole_project_with_rc(tmp_path, fake_pipeline, capsys):
+    (tmp_path / "script.py").write_text("x = 1\n")
     (tmp_path / "pyproject.toml").write_text(
         '[tool.coverage.run]\nsource = ["x"]\npatch = ["subprocess"]\nparallel = true\n'
         'sigterm = true\nrelative_files = true\ndata_file = "/tmp/elsewhere"\n'
@@ -247,6 +248,7 @@ def test_index_is_opened_read_only(tmp_path):
 
 
 def test_planted_rc_symlink_aborts_whole_project_run(tmp_path, fake_pipeline, capsys):
+    (tmp_path / "script.py").write_text("x = 1\n")
     _write_index(tmp_path, ["script.py"])
     victim = tmp_path / "victim"
     victim.write_text("keep")
@@ -260,6 +262,7 @@ def test_planted_rc_symlink_aborts_whole_project_run(tmp_path, fake_pipeline, ca
 
 
 def test_unsafe_user_config_aborts_whole_project_run(tmp_path, fake_pipeline, capsys):
+    (tmp_path / "script.py").write_text("x = 1\n")
     (tmp_path / "pyproject.toml").write_text(
         "[tool.coverage.run]\nomit = [" + ",".join(f'"d{i}/*"' for i in range(257)) + "]\n"
     )
@@ -361,6 +364,7 @@ def test_pipeline_survives_a_coverage_dir_in_root(tmp_path, fake_pipeline):
 def test_symlinked_via_dir_aborts_before_indexing(tmp_path, tmp_path_factory, fake_pipeline, capsys):
     project = tmp_path / "p"
     project.mkdir()
+    (project / "script.py").write_text("x = 1\n")
     target = tmp_path_factory.mktemp("target")
     (target / "test_runs.json").write_text("keep")
     (project / ".via").symlink_to(target)

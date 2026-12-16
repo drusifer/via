@@ -229,6 +229,7 @@ class PipelineContext:
     js_roots: list[str] = field(default_factory=list)
     js_whole_project: bool = False
     js_result: js_runner.JsRunResult | None = None
+    python_ran: bool = True  # False when pytest collected nothing and JavaScript carries the run
 
 
 def _run_child(cmd: list[str], **kwargs):
@@ -267,6 +268,10 @@ def _step_pytest(ctx: PipelineContext) -> int:
         *ctx.pytest_args,
     ]
     pytest_rc = _run_child(pytest_cmd, cwd=str(ctx.root), env=ctx.child_env).returncode
+    if pytest_rc == 5 and ctx.run_js:  # collected nothing, but JavaScript has tests: not an error
+        print("Note: pytest collected no tests; continuing with JavaScript only")
+        ctx.python_ran = False
+        return EXIT_SUCCESS
     if pytest_rc not in (0, 1):  # 1 == some tests failed; anything else is a run problem
         print(f"Error: pytest exited with code {pytest_rc}", file=sys.stderr)
         return EXIT_ERROR
@@ -306,6 +311,8 @@ def _step_vitest(ctx: PipelineContext) -> int:
 
 
 def _step_import(ctx: PipelineContext) -> int:
+    if not ctx.python_ran:
+        return EXIT_SUCCESS
     return import_contexts(str(ctx.root), str(ctx.root / ".coverage"))
 
 
@@ -321,9 +328,9 @@ def _step_import_js(ctx: PipelineContext) -> int:
 
 
 def _step_report(ctx: PipelineContext) -> int:
-    if ctx.run_js and ctx.run_python:
+    if ctx.run_js and ctx.run_python and ctx.python_ran:
         print("Note: the HTML report does not include JavaScript results yet (Python only).")
-    if not ctx.run_python:
+    if not ctx.run_python or not ctx.python_ran:
         print("Note: the HTML report is built from Python branch coverage today; "
               "a JavaScript-only report arrives with the unified report.")
         return EXIT_SUCCESS
@@ -380,18 +387,82 @@ def _forced_js_error(plan: js_runner.JsPlan) -> str:
     )
 
 
-def _decide_javascript(root: Path, no_js: bool, forced: bool, run_python: bool) -> tuple[bool, js_runner.JsPlan | None]:
-    """Detect JavaScript, print the `Detected:` line and degradation notices; return (run_js, plan)."""
+_PYTEST_CONFIG_MARKERS = (
+    ("pytest.ini", None), ("conftest.py", None), ("pyproject.toml", "[tool.pytest"),
+    ("setup.cfg", "[tool:pytest]"), ("tox.ini", "[pytest]"),
+)
+_PY_SCAN_SKIP = frozenset({"node_modules", "venv", ".venv", "env", "site-packages", "dist", "build", "__pycache__"})
+_PY_SCAN_LIMIT = 20000
+
+
+def detect_python_tests(root: Path) -> bool:
+    """True when the project shows Python intent: a pytest config, a root conftest.py or any `.py` file.
+
+    (Any `.py`, not only `test_*.py`: pytest may collect other names through `python_files`. A JS project
+    with a stray script then still runs pytest, whose "no tests" exit is handled in `_step_pytest`.)
+
+    Reads at most a few small config files and walks at most `_PY_SCAN_LIMIT` directory entries (hidden and
+    vendored directories skipped); nothing is executed.
+    """
+    for name, marker in _PYTEST_CONFIG_MARKERS:
+        path = root / name
+        if not path.is_file():
+            continue
+        if marker is None:
+            return True
+        try:
+            if marker in path.read_text(encoding="utf-8", errors="replace")[:1_000_000]:
+                return True
+        except OSError:
+            continue
+    seen = 0
+    for _, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _PY_SCAN_SKIP and not d.startswith(".")]
+        seen += len(files) + len(dirs)
+        if any(f.endswith('.py') for f in files):
+            return True
+        if seen > _PY_SCAN_LIMIT:
+            break
+    return False
+
+
+NO_PYTHON_NOTE = "Note: Python skipped: no pytest tests were found"
+
+
+def _nothing_to_run(plan: js_runner.JsPlan) -> str:
+    fix = plan.not_runnable.fix if plan.not_runnable else (
+        "add Python tests (test_*.py) or a Vitest project (npm install --save-dev vitest)"
+    )
+    return f"Error: nothing to run: no Python files and no runnable JavaScript tests were found. Fix: {fix}"
+
+
+def _decide_javascript(
+    root: Path, no_js: bool, forced: bool, python_found: bool,
+) -> tuple[bool, js_runner.JsPlan | None, bool] | None:
+    """Detect both languages, print the `Detected:` line and notices.
+
+    Returns (run_js, plan, run_python), or None when there is nothing to run (the error is printed).
+    Without `--no-js`/`--no-python`, a project with Vitest but no pytest tests runs JavaScript only.
+    """
     plan = js_runner.plan_javascript(root)
+    run_python = not forced
     if no_js:
-        print(js_runner.detected_line(run_python, None))
+        print(js_runner.detected_line(True, None))
         if plan.detection.vitest_intent:
             print(js_runner.not_run_line("disabled by --no-js"))
-        return False, plan
+        return False, plan, True
     if forced and not plan.runnable:
         print(f"Error: {_forced_js_error(plan)}", file=sys.stderr)
-        return False, plan
+        return None
+    if not forced and not python_found:
+        if not plan.runnable:
+            print(js_runner.detected_line(False, plan) if plan.detection.framework else "Detected: no Python or JavaScript tests")
+            print(_nothing_to_run(plan), file=sys.stderr)
+            return None
+        run_python = False
     print(js_runner.detected_line(run_python, plan))
+    if not run_python and not forced:
+        print(NO_PYTHON_NOTE)
     if plan.detection.others:
         print(
             f"Note: more than one JavaScript project found; using {safe_display(plan.detection.rel_dir)}, "
@@ -399,7 +470,7 @@ def _decide_javascript(root: Path, no_js: bool, forced: bool, run_python: bool) 
         )
     if plan.not_runnable:
         print(js_runner.skipped_line(plan.not_runnable, python=run_python))
-    return plan.runnable, plan
+    return plan.runnable, plan, run_python
 
 
 def _ignored_option_notes(no_js, no_python, sources, js_sources, js_args, js_timeout, pytest_args) -> list[str]:
@@ -451,29 +522,28 @@ def run_pipeline(
     extra_js_args = _check_options(no_js, no_python, js_args)
     if extra_js_args is None:
         return EXIT_ERROR
-    run_python = not no_python
     for note in _ignored_option_notes(no_js, no_python, sources, js_sources, js_args, js_timeout, pytest_args):
         print(note)
-    if run_python and not _pytest_cov_available():
-        print("Error: pytest-cov is required. Install it with: pip install 'via-index[coverage]'", file=sys.stderr)
-        return EXIT_ERROR
-
-    requested = _parse_requested_sources(sources, str(root)) if run_python else [AUTO_SOURCE]
+    requested = _parse_requested_sources(sources, str(root)) if not no_python else [AUTO_SOURCE]
     if requested is None:
         return EXIT_USAGE
     requested_js = _parse_requested_js_sources(js_sources, str(root)) if not no_js else [AUTO_SOURCE]
     if requested_js is None:
         return EXIT_USAGE
 
-    run_js, plan = _decide_javascript(root, no_js, forced=no_python, run_python=run_python)
-    if no_python and not run_js:
+    decision = _decide_javascript(root, no_js, forced=no_python, python_found=no_js or no_python or detect_python_tests(root))
+    if decision is None:
+        return EXIT_ERROR
+    run_js, plan, run_python = decision
+    if run_python and not _pytest_cov_available():
+        print("Error: pytest-cov is required. Install it with: pip install 'via-index[coverage]'", file=sys.stderr)
         return EXIT_ERROR
     if not _prepare_workspace(root):
         return EXIT_ERROR
 
     ctx = PipelineContext(
         root, output_path, requested, slow_threshold, list(pytest_args),
-        run_python=run_python, run_js=run_js, forced_js=no_python, js_plan=plan,
+        run_python=run_python, run_js=run_js, forced_js=not run_python, js_plan=plan,
         requested_js_sources=requested_js, js_args=extra_js_args, js_timeout=js_timeout,
         slow_threshold_js=slow_threshold_js,
     )
