@@ -75,3 +75,36 @@ def test_reindex_from_timer_thread_succeeds(env):
 
     assert len(after) >= 1, "After should be in DB — threading bug if 0"
     assert len(before) == 0, "Before should be replaced"
+
+
+def test_debounce_timers_firing_together_do_not_share_a_transaction(env, caplog):
+    """Timers for different files can fire in the same instant; their re-indexes must be serialised.
+
+    Regression: 'cannot start a transaction within a transaction' dropped one file's symbols
+    (seen as a ~1 in 5 flake of the live-watcher UAT).
+    """
+    from via.core.types import MatchOp, SymbolType
+
+    tmp_path, store, indexing_service = env
+    watch = WatchService(indexing_service, store, str(tmp_path), debounce_seconds=0.05)
+    files = []
+    for i in range(24):
+        path = tmp_path / f"m{i}.py"
+        path.write_text(f"class C{i}: pass\n")
+        files.append(path)
+    start = threading.Barrier(len(files))
+
+    def fire(path):
+        start.wait()
+        watch._execute(str(path), "modified")
+
+    with caplog.at_level("ERROR"):
+        threads = [threading.Thread(target=fire, args=(p,)) for p in files]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == []
+    for i in range(len(files)):
+        assert len(list(store.match(SymbolType.CLASS, MatchOp.GLOB, f"C{i}"))) == 1

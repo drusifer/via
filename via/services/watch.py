@@ -88,6 +88,8 @@ class WatchService:
         self._stop_event = threading.Event()
         self._pending: Dict[str, Tuple[str, threading.Timer]] = {}
         self._lock = threading.Lock()
+        # One SQLite connection is shared by every debounce timer thread: run one re-index at a time.
+        self._work_lock = threading.Lock()
 
         # Build path filter for exclusion checks (gitignore + custom patterns)
         extra = exclude_patterns or []
@@ -197,10 +199,12 @@ class WatchService:
             self._pending.pop(path, None)
 
         try:
-            if action == 'deleted':
-                self._remove_file(path)
-            else:
-                self._reindex_file(path)
+            with self._work_lock:
+                if action == 'deleted':
+                    self._remove_file(path)
+                else:
+                    self._reindex_file(path)
+            if action != 'deleted':
                 self._notify_reindex_listeners(1)
         except Exception as e:
             logger.error("Error processing %s: %s", safe_display(path), safe_display(e))

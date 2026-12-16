@@ -201,9 +201,14 @@ class TestUAT62_FileModification:
 
     def test_modify_updates_db_symbols(self, modified):
         """AC: after re-index, new symbols are queryable."""
-        with _open_db(modified["db_path"], modified["tmp_dir"]) as store:
-            new_results = list(store.match(SymbolType.CLASS, MatchOp.GLOB, "NewClass"))
-            old_results = list(store.match(SymbolType.CLASS, MatchOp.GLOB, "OldClass"))
+        deadline = time.monotonic() + 5.0  # poll the database, not the log line, for the expected state
+        while True:
+            with _open_db(modified["db_path"], modified["tmp_dir"]) as store:
+                new_results = list(store.match(SymbolType.CLASS, MatchOp.GLOB, "NewClass"))
+                old_results = list(store.match(SymbolType.CLASS, MatchOp.GLOB, "OldClass"))
+            if (new_results and not old_results) or time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
         assert len(new_results) >= 1, "NewClass should be in DB after re-index"
         assert len(old_results) == 0, "OldClass should be gone after re-index"
 
