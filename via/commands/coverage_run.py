@@ -26,7 +26,6 @@ from .coverage_report import DEFAULT_REPORT_PATH, DEFAULT_SLOW_THRESHOLD, genera
 from . import js_runner
 from .source_roots import (
     INDEX_ROW_LIMIT,
-    discover_source_packages_ex,
     MAX_ROOTS,
     WHOLE_PROJECT,
     InvalidSourceRoot,
@@ -35,6 +34,7 @@ from .source_roots import (
     resolve_js_roots,
     validate_source_root,
 )
+from .source_roots import discover_source_packages, discover_source_packages_ex  # noqa: F401  (re-exported for callers)
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display, safe_display_list
 from via.core.safe_write import UnsafePathError, ensure_via_dir
