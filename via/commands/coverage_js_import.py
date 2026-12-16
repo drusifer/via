@@ -4,7 +4,7 @@ TLDR:
     `import_js_contexts` reads the worker artifacts Vitest wrote under
     `.via/js/cov/` (plus `results.json`) and turns them into `covered-by`
     edges and `test_runs` rows through the language-agnostic
-    `_link_covered_symbols` linker. Everything under `.via/` is written by the
+    `link_covered_symbols` linker. Everything under `.via/` is written by the
     project under test, so it is untrusted: every file goes through the C8
     hardened loader and a strict schema, every coverage path through the C9a
     validator, and every source root is re-validated here (C21) instead of
@@ -15,8 +15,10 @@ TLDR:
 
 import os
 import re
+import sqlite3
 import stat
 import time
+from array import array
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set
@@ -26,6 +28,7 @@ from via.core.safe_display import safe_display
 from via.core.untrusted_json import (
     UntrustedJsonError,
     is_clean_string,
+    is_encodable,
     is_finite_nonnegative,
     is_int_in,
     load_untrusted_json,
@@ -37,6 +40,7 @@ from . import coverage as _coverage
 from .js_runner import COV_DIR_NAME, RESULTS_NAME, ROOTS_NAME
 from .source_roots import (
     JS_NON_SOURCE_DIRS,
+    JS_SOURCE_SUFFIXES,
     MAX_ROOTS,
     WHOLE_PROJECT,
     InvalidSourceRoot,
@@ -54,6 +58,8 @@ MAX_TESTS_PER_FILE = 200_000
 MAX_TEST_ID = 1024
 MAX_FILES_PER_TEST = 5000
 MAX_LINES_PER_TEST = 200_000
+MAX_TOTAL_TESTS = 1_000_000  # across all worker files; the bundle is rejected beyond it
+MAX_TOTAL_LINES = 20_000_000  # line numbers across all worker files (held as 4-byte arrays)
 MAX_LINE_NUMBER = 10_000_000
 MAX_PATH_LENGTH = 4096
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
@@ -65,7 +71,7 @@ MAX_JSON_DEPTH = 8
 WORKER_NAME = re.compile(r'[0-9]+-[0-9a-f]+\.json')
 TEST_FILE = re.compile(r'\.(test|spec)\.[cm]?[jt]sx?$')
 ALWAYS_EXCLUDED = frozenset({'node_modules', '.via', '.git'})
-SOURCE_SUFFIXES = frozenset({'.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts'})
+SOURCE_SUFFIXES = JS_SOURCE_SUFFIXES
 WORKER_STATUSES = frozenset({'pass', 'fail', 'skip', 'todo'})
 _DRIVE_LETTER = re.compile(r'^[A-Za-z]:')
 _RESULT_STATUS = {
@@ -74,7 +80,11 @@ _RESULT_STATUS = {
 
 
 class BundleRejected(Exception):
-    """The whole artifact bundle is unusable; the message is a printable reason."""
+    """The whole artifact bundle is unusable; `reason` is printable and `fix` an optional next step."""
+
+    def __init__(self, reason: str, fix: Optional[str] = None):
+        super().__init__(reason)
+        self.fix = fix
 
 
 @dataclass
@@ -86,7 +96,7 @@ class TestRecord:
     test_id: str
     status: str
     duration: float
-    lines: Dict[str, Set[int]] = field(default_factory=dict)
+    lines: Dict[str, 'array[int]'] = field(default_factory=dict)  # sorted unique line numbers, 4 bytes each
 
 
 @dataclass
@@ -100,18 +110,27 @@ class ImportRoots:
 
 # --- C9a: coverage-path validation ---------------------------------------------------------------
 
+def _character_problem(value: str) -> Optional[str]:
+    if '\x00' in value:
+        return 'NUL in path'
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return 'control character in path'
+    if not is_encodable(value):
+        return 'undecodable character in path'
+    if '\\' in value:
+        return 'backslash in path'
+    return None
+
+
 def check_coverage_path(value: object) -> Optional[str]:
     """Pure check run before any filesystem access; returns a rejection reason or None when acceptable."""
     if not isinstance(value, str) or not value:
         return 'empty or non-string path'
     if len(value) > MAX_PATH_LENGTH:
         return 'path too long'
-    if '\x00' in value:
-        return 'NUL in path'
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
-        return 'control character in path'
-    if '\\' in value:
-        return 'backslash in path'
+    problem = _character_problem(value)
+    if problem:
+        return problem
     if value.startswith('/'):
         return 'absolute path'
     if _DRIVE_LETTER.match(value):
@@ -192,6 +211,9 @@ def _string_list(document: object, max_items: int = MAX_ROOTS) -> Optional[list]
     return document if all(isinstance(v, str) for v in document) else None
 
 
+ROOTS_FIX = 'give existing project directories, e.g. VIA_JS_ROOTS=\'["src"]\', or run `via coverage run` to capture again'
+
+
 def resolve_import_roots(
     root: str,
     explicit_roots: Optional[List[str]] = None,
@@ -203,43 +225,50 @@ def resolve_import_roots(
 
     Precedence: the run's own roots (`explicit_roots`, taken from the run
     context), then `VIA_JS_ROOTS`, then `.via/js/roots.json`'s `coverage_include`
-    patterns (parsed by the whitelist in `parse_include_patterns`). A root that
-    fails validation is dropped and counted. `whole_project` (or a lone `.`)
-    means no restriction beyond the standard exclusions.
+    patterns (parsed by the whitelist in `parse_include_patterns`). `whole_project`
+    (or a lone `.`) means no restriction beyond the standard exclusions. Invalid
+    roots among valid ones are dropped and counted; roots that were GIVEN but of
+    which none is usable fail closed (BundleRejected, nothing is replaced), for
+    all three sources. An unreadable `roots.json` is not a hint at all and is
+    ignored with a Note.
     """
     env = os.environ if env is None else env
     result = ImportRoots()
     if whole_project:
         return result
-    if explicit_roots is not None:
-        values = list(explicit_roots)[:MAX_ROOTS]
+    if explicit_roots:
+        values, origin = list(explicit_roots)[:MAX_ROOTS], 'the run context'
         result.dropped += max(0, len(explicit_roots) - MAX_ROOTS)
     elif env.get(ENV_ROOTS):
-        try:
-            parsed = parse_untrusted_json(env[ENV_ROOTS][:MAX_ROOTS_BYTES], max_depth=ROOTS_DEPTH)
-        except UntrustedJsonError:
-            parsed = None
-        values = _string_list(parsed)
-        if values is None:
-            result.dropped += 1
-            result.notes.append(f'{ENV_ROOTS} ignored: not a list of at most {MAX_ROOTS} strings')
-            return result
+        values, origin = _env_roots(env[ENV_ROOTS]), ENV_ROOTS
     else:
-        values = _roots_json_patterns(root, result)
-        if values is None:
+        patterns = _roots_json_patterns(root, result)
+        if not patterns:
             return result
-        roots, notes = parse_include_patterns(values, root, base=rel_dir)
+        roots, notes = parse_include_patterns(patterns, root, base=rel_dir)
         result.notes.extend(notes)
-        result.roots = roots or None
+        if not roots:
+            raise BundleRejected(f'no usable source root in .via/js/roots.json ({len(patterns)} pattern(s) given)', ROOTS_FIX)
+        result.roots = roots
         return result
     if values == [WHOLE_PROJECT]:
         return result
     roots, dropped = _validate_roots(values, root, whole_ok=False)
     result.dropped += dropped
-    result.roots = roots  # fail closed: roots were given and none is valid -> no file is accepted
-    if values and not roots:
-        result.notes.append('no valid source roots were given; no coverage path is accepted')
+    if not roots:
+        raise BundleRejected(f'no usable source root in {origin} ({len(values)} given)', ROOTS_FIX)
+    result.roots = roots
     return result
+
+
+def _env_roots(raw: str) -> list:
+    try:
+        values = _string_list(parse_untrusted_json(raw[:MAX_ROOTS_BYTES], max_depth=ROOTS_DEPTH))
+    except UntrustedJsonError:
+        values = None
+    if not values:
+        raise BundleRejected(f'{ENV_ROOTS} is not a non-empty list of at most {MAX_ROOTS} strings', ROOTS_FIX)
+    return values
 
 
 def _roots_json_patterns(root: str, result: ImportRoots) -> Optional[list]:
@@ -253,25 +282,26 @@ def _roots_json_patterns(root: str, result: ImportRoots) -> Optional[list]:
         result.notes.append(f'{ROOTS_NAME} ignored: {exc}')
         return None
     patterns = document.get('coverage_include') if isinstance(document, dict) else None
+    if patterns is None:
+        return None
     values = _string_list(patterns)
-    if values is None:
-        if patterns is not None:
-            result.dropped += 1
-            result.notes.append(f'{ROOTS_NAME} ignored: coverage_include is not a list of strings')
-        return None
-    if any(not is_clean_string(v, MAX_ROOT_STRING) for v in values):
-        result.dropped += 1
-        result.notes.append(f'{ROOTS_NAME} ignored: invalid entry')
-        return None
+    if values is None or any(not is_clean_string(v, MAX_ROOT_STRING) for v in values):
+        raise BundleRejected(f'no usable source root in .via/js/{ROOTS_NAME}: coverage_include is malformed', ROOTS_FIX)
     return values
+
+
+def is_javascript_test_id(test_id: str) -> bool:
+    """`<project-relative JS/TS test file>::<title>`; ids of this shape can never be a pytest node id (S-K)."""
+    path, separator, _ = test_id.partition('::')
+    return bool(separator) and check_coverage_path(path) is None and Path(path).suffix.lower() in SOURCE_SUFFIXES
 
 
 # --- C8: worker files ----------------------------------------------------------------------------
 
-def _validate_lines(value: object) -> Dict[str, Set[int]]:
+def _validate_lines(value: object) -> Dict[str, 'array[int]']:
     if not isinstance(value, dict) or len(value) > MAX_FILES_PER_TEST:
         raise UntrustedJsonError('lines is not an object of at most 5000 files')
-    lines: Dict[str, Set[int]] = {}
+    lines: Dict[str, 'array[int]'] = {}
     total = 0
     for path, numbers in value.items():
         if not isinstance(numbers, list):
@@ -281,7 +311,7 @@ def _validate_lines(value: object) -> Dict[str, Set[int]]:
             raise UntrustedJsonError('more than 200000 lines for one test')
         if not all(is_int_in(n, 1, MAX_LINE_NUMBER) for n in numbers):
             raise UntrustedJsonError('line number out of range or not an integer')
-        lines[path] = set(numbers)
+        lines[path] = array('I', sorted(set(numbers)))
     return lines
 
 
@@ -297,7 +327,7 @@ def _validate_worker_document(document: object) -> List[TestRecord]:
         if not isinstance(entry, dict):
             raise UntrustedJsonError('test entry is not an object')
         test_id = entry.get('test_id')
-        if not is_clean_string(test_id, MAX_TEST_ID):
+        if not is_clean_string(test_id, MAX_TEST_ID) or not is_javascript_test_id(test_id):
             raise UntrustedJsonError('invalid test id')
         if test_id in seen:
             raise UntrustedJsonError('duplicate test id')
@@ -344,6 +374,7 @@ def _list_worker_files(cov_dir: Path) -> List[os.DirEntry]:
 def load_worker_files(cov_dir: Path) -> Capture:
     """Load and validate every `<pid>-<hex>.json` (C8, C12); invalid files are skipped and reported."""
     capture = Capture()
+    total_lines = 0
     for entry in _list_worker_files(cov_dir):
         try:
             records = _validate_worker_document(load_untrusted_json(entry.path, MAX_WORKER_BYTES, MAX_JSON_DEPTH))
@@ -355,6 +386,11 @@ def load_worker_files(cov_dir: Path) -> Capture:
             capture.ignored.append('duplicate test id across worker files')
             continue
         capture.records.update((r.test_id, r) for r in records)
+        total_lines += sum(len(numbers) for r in records for numbers in r.lines.values())
+        if len(capture.records) > MAX_TOTAL_TESTS:
+            raise BundleRejected(f'more than {MAX_TOTAL_TESTS} tests in the worker files')
+        if total_lines > MAX_TOTAL_LINES:
+            raise BundleRejected(f'more than {MAX_TOTAL_LINES} line numbers in the worker files')
     return capture
 
 
@@ -398,7 +434,7 @@ def _result_record(rel: str, item: object, counts: Dict[str, int]) -> Optional[T
     counts[base] = counts.get(base, 0) + 1  # same `#n` rule as the capture side
     test_id = base if counts[base] == 1 else f'{base}#{counts[base]}'
     status = _RESULT_STATUS.get(item.get('status')) if isinstance(item.get('status'), str) else None
-    if status is None or not is_clean_string(test_id, MAX_TEST_ID):
+    if status is None or not is_clean_string(test_id, MAX_TEST_ID) or not is_javascript_test_id(test_id):
         return None
     duration_ms = item.get('duration')
     seconds = duration_ms / 1000.0 if is_finite_nonnegative(duration_ms) else 0.0
@@ -432,15 +468,19 @@ def _footer(capture: Capture, roots: ImportRoots, paths_ignored: int, results_re
     return lines
 
 
+def _merge_lines(first: 'array[int]', second: 'array[int]') -> 'array[int]':
+    return array('I', sorted(set(first) | set(second)))
+
+
 def _resolve_paths(
     capture: Capture, root_real: str, roots: Optional[List[str]]
-) -> tuple[Dict[str, Dict[str, Set[int]]], int]:
+) -> tuple[Dict[str, Dict[str, 'array[int]']], int]:
     """Validate every coverage path once; return `{test_id: {absolute path: lines}}` and the ignored count."""
     resolved: Dict[str, Optional[str]] = {}
     ignored: Set[str] = set()
-    by_test: Dict[str, Dict[str, Set[int]]] = {}
+    by_test: Dict[str, Dict[str, 'array[int]']] = {}
     for record in capture.records.values():
-        files: Dict[str, Set[int]] = {}
+        files: Dict[str, 'array[int]'] = {}
         for raw, lines in record.lines.items():
             if raw not in resolved:
                 resolved[raw] = None
@@ -451,7 +491,7 @@ def _resolve_paths(
                     ignored.add(raw)
             absolute = resolved[raw]
             if absolute is not None and lines:
-                files.setdefault(absolute, set()).update(lines)
+                files[absolute] = _merge_lines(files[absolute], lines) if absolute in files else lines
         if files:
             by_test[record.test_id] = files
     return by_test, len(ignored)
@@ -499,38 +539,48 @@ def import_js_contexts(
         roots = resolve_import_roots(root_real, explicit_roots, whole_project, rel_dir)
         covered_by_test, paths_ignored = _resolve_paths(capture, root_real, roots.roots)
         if not capture.records:
-            reason = 'no valid worker file' if capture.ignored else 'the capture holds no tests'
+            reason = (
+                f"no valid worker file ({'; '.join(sorted(set(capture.ignored)))})"
+                if capture.ignored else 'the capture holds no tests'
+            )
             raise BundleRejected(reason)
     except BundleRejected as exc:
         print(f'Error: JavaScript import rejected, the index is unchanged: {safe_display(str(exc), limit=300)}')
-        for line in _footer(Capture(), ImportRoots(), 0, None):
-            print(line)
+        if exc.fix:
+            print(f'Fix: {safe_display(exc.fix, limit=300)}')
         return EXIT_ERROR
     footer = _footer(capture, roots, paths_ignored, results_reason)
 
-    registry = _coverage._build_registry()
+    registry = _coverage.build_registry()
     stamp = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
-    with DatabaseStore(str(db_path), root_real) as store:
-        store.initialize_schema()
-        _coverage._warn_if_shrunk(store, LANGUAGE, len(covered_by_test))
-        store.begin_transaction()
-        try:
-            store.delete_test_symbols(LANGUAGE)
-            store.clear_test_runs(LANGUAGE)
-            imported = _coverage._link_covered_symbols(store, registry, covered_by_test, LANGUAGE)
-            for record in capture.records.values():
-                store.upsert_test_run(
-                    record.test_id, 'skip' if record.status == 'todo' else record.status,
-                    record.duration, stamp, language=LANGUAGE,
+    try:
+        with DatabaseStore(str(db_path), root_real) as store:
+            store.initialize_schema()
+            _coverage.warn_if_shrunk(store, LANGUAGE, len(covered_by_test))
+            try:
+                store.begin_transaction()
+                store.delete_test_symbols(LANGUAGE)
+                store.clear_test_runs(LANGUAGE)
+                imported = _coverage.link_covered_symbols(store, registry, covered_by_test, LANGUAGE)
+                written = sum(
+                    store.upsert_test_run(
+                        record.test_id, 'skip' if record.status == 'todo' else record.status,
+                        record.duration, stamp, language=LANGUAGE,
+                    )
+                    for record in capture.records.values()
                 )
-            store.commit_transaction()
-        except BaseException:
-            store.rollback_transaction()
-            raise
+                store.commit_transaction()
+            except BaseException:
+                store.rollback_transaction()
+                raise
+    except (sqlite3.Error, UnicodeError) as exc:
+        return _coverage.report_import_failure('JavaScript', exc)
+    if written < len(capture.records):
+        footer.append(f'{len(capture.records) - written} test id(s) ignored: already recorded for another language')
     print(
         f'Imported JavaScript per-test covered-by relationships: {imported} across {len(covered_by_test)} tests'
     )
-    print(f'Imported JavaScript test run metadata: {len(capture.records)} tests')
+    print(f'Imported JavaScript test run metadata: {written} tests')
     for line in footer:
         print(line)
     return EXIT_SUCCESS

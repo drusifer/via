@@ -447,7 +447,7 @@ def test_a_failure_while_writing_rolls_the_whole_import_back(project, monkeypatc
     def boom(*args, **kwargs):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(cov, "_link_covered_symbols", boom)
+    monkeypatch.setattr(cov, "link_covered_symbols", boom)
     with pytest.raises(RuntimeError):
         import_js_contexts(str(project))
 
@@ -587,14 +587,14 @@ def _edge_files(project):
 @pytest.mark.parametrize("roots", [
     ["../x"], ["/etc"], ["a\\b"], ["src/../../x"], ["C:/x"], ["src\x00"], ["node_modules"], [""], [5], ["nope"],
 ])
-def test_tampered_context_roots_are_dropped_and_fail_closed(project, capsys, roots):
+def test_tampered_context_roots_with_no_valid_root_reject_the_import(project, capsys, roots):
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
 
-    import_js_contexts(str(project), explicit_roots=roots)
+    assert import_js_contexts(str(project), explicit_roots=roots) == EXIT_ERROR
 
     out = capsys.readouterr().out
-    assert "1 source root(s) ignored: invalid" in out
-    assert edges(project) == []  # roots were requested and none is valid: nothing is accepted
+    assert "no usable source root in the run context" in out
+    assert edges(project) == []
 
 
 def test_a_symlinked_root_leading_outside_is_dropped(project, tmp_path_factory):
@@ -603,7 +603,8 @@ def test_a_symlinked_root_leading_outside_is_dropped(project, tmp_path_factory):
 
     result = resolve_import_roots(str(project), explicit_roots=["escape", "src"])
 
-    assert result.roots == ["src"] and result.dropped == 1
+    assert result.roots == ["src"]
+    assert result.dropped == 1
 
 
 def test_a_lone_dot_means_the_whole_project(project):
@@ -613,7 +614,8 @@ def test_a_lone_dot_means_the_whole_project(project):
 
 def test_valid_and_invalid_roots_mix(project):
     result = resolve_import_roots(str(project), explicit_roots=["src", "../x", "tests"])
-    assert result.roots == ["src", "tests"] and result.dropped == 1
+    assert result.roots == ["src", "tests"]
+    assert result.dropped == 1
 
 
 def _roots_json(project, document):
@@ -627,6 +629,23 @@ def test_roots_json_coverage_include_becomes_roots(project):
 
 
 @pytest.mark.parametrize("document", [
+    {"a": {"b": {"c": {"coverage_include": ["src/**"]}}}},
+    "not json",
+    '{"coverage_include": ["src/**"]',
+    '{"coverage_include": NaN}',
+    [],
+])
+def test_an_unreadable_or_hintless_roots_json_is_not_a_hint(project, document):
+    _roots_json(project, document)
+    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
+
+    assert resolve_import_roots(str(project)).roots is None
+
+    assert import_js_contexts(str(project)) == EXIT_SUCCESS
+    assert edges(project) == [("t.test.js::a", "add")]
+
+
+@pytest.mark.parametrize("document", [
     {"coverage_include": ["../**"]},
     {"coverage_include": ["/etc/**"]},
     {"coverage_include": ["{a,b}/**"]},
@@ -636,51 +655,56 @@ def test_roots_json_coverage_include_becomes_roots(project):
     {"coverage_include": "src/**"},
     {"coverage_include": [["src/**"]]},
     {"coverage_include": ["src/**"] * 65},
-    {"a": {"b": {"c": {"coverage_include": ["src/**"]}}}},
-    "not json",
-    '{"coverage_include": ["src/**"]',
-    '{"coverage_include": NaN}',
-    [],
 ])
-def test_hostile_roots_json_never_widens_or_breaks_the_import(project, document):
+def test_a_roots_json_whose_roots_are_all_unusable_fails_closed(project, document):
     _roots_json(project, document)
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
 
-    result = resolve_import_roots(str(project))
-    assert result.roots is None  # unusable tier: falls through to "no restriction beyond the exclusions"
+    with pytest.raises(jsimp.BundleRejected, match="no usable source root"):
+        resolve_import_roots(str(project))
 
-    assert import_js_contexts(str(project)) == EXIT_SUCCESS
-    assert edges(project) == [("t.test.js::a", "add")]
+    assert import_js_contexts(str(project)) == EXIT_ERROR
+    assert edges(project) == []
 
 
-def test_oversize_deep_and_symlinked_roots_json_are_ignored_and_counted(project, monkeypatch, tmp_path):
+def test_an_oversize_roots_json_is_ignored_with_a_note(project, monkeypatch):
     _roots_json(project, {"coverage_include": ["src/**"]})
     monkeypatch.setattr(jsimp, "MAX_ROOTS_BYTES", 10)
+
     result = resolve_import_roots(str(project))
-    assert result.roots is None and result.dropped == 1 and "roots.json ignored" in result.notes[0]
 
-    monkeypatch.undo()
+    assert result.roots is None
+    assert result.dropped == 1
+    assert "roots.json ignored" in result.notes[0]
+
+
+def test_a_too_deep_roots_json_is_ignored(project):
     _roots_json(project, "[" * 10 + "]" * 10)
-    assert resolve_import_roots(str(project)).dropped == 1
 
-    path = project / ".via" / "js" / "roots.json"
-    path.unlink()
+    result = resolve_import_roots(str(project))
+
+    assert result.roots is None
+    assert result.dropped == 1
+
+
+def test_a_symlinked_roots_json_is_ignored(project, tmp_path):
     outside = tmp_path.parent / "roots_outside.json"
     outside.write_text('{"coverage_include": ["src/**"]}')
-    path.symlink_to(outside)
+    (project / ".via" / "js" / "roots.json").symlink_to(outside)
+
     result = resolve_import_roots(str(project))
-    assert result.roots is None and result.dropped == 1
+
+    assert result.roots is None
+    assert result.dropped == 1
 
 
 @pytest.mark.parametrize("value", [
     '["../x"]', '["/etc"]', '["a\\\\b"]', '"src"', '{"a": 1}', "not json", '[5]', '["src", 5]', "[" * 100,
-    json.dumps(["src"] * 65), '["' + "a" * 2000 + '"]', '[NaN]',
+    json.dumps(["src"] * 65), '["' + "a" * 2000 + '"]', '[NaN]', "[]",
 ])
-def test_hostile_via_js_roots_are_rejected_or_dropped(project, value):
-    result = resolve_import_roots(str(project), env={"VIA_JS_ROOTS": value})
-
-    assert result.roots in (None, [])
-    assert result.dropped >= 1
+def test_hostile_via_js_roots_are_rejected(project, value):
+    with pytest.raises(jsimp.BundleRejected):
+        resolve_import_roots(str(project), env={"VIA_JS_ROOTS": value})
 
 
 def test_valid_via_js_roots_are_used_and_the_run_context_wins(project):
@@ -689,11 +713,11 @@ def test_valid_via_js_roots_are_used_and_the_run_context_wins(project):
     assert resolve_import_roots(str(project), explicit_roots=["tests"], env={"VIA_JS_ROOTS": '["src"]'}).roots == ["tests"]
 
 
-def test_symlinked_via_js_roots_directory_outside_is_dropped(project, tmp_path_factory):
+def test_symlinked_via_js_roots_directory_outside_is_rejected(project, tmp_path_factory):
     outside = tmp_path_factory.mktemp("outside_roots")
     (project / "out").symlink_to(outside, target_is_directory=True)
-    result = resolve_import_roots(str(project), env={"VIA_JS_ROOTS": '["out"]'})
-    assert result.roots == [] and result.dropped == 1
+    with pytest.raises(jsimp.BundleRejected, match="no usable source root"):
+        resolve_import_roots(str(project), env={"VIA_JS_ROOTS": '["out"]'})
 
 
 # --- Python test_runs.json shares the loader -------------------------------------------------------
@@ -702,12 +726,7 @@ PYTHON_BAD_RUNS = {
     "not json": "nope",
     "NaN": '{"a::b": {"status": "pass", "duration_seconds": NaN, "last_run_at": "t"}}',
     "list": "[]",
-    "bad status": '{"a::b": {"status": "weird", "duration_seconds": 1, "last_run_at": "t"}}',
-    "missing duration": '{"a::b": {"status": "pass", "last_run_at": "t"}}',
-    "negative": '{"a::b": {"status": "pass", "duration_seconds": -1, "last_run_at": "t"}}',
-    "entry not object": '{"a::b": 5}',
     "deep": "[" * 10_000,
-    "NUL id": '{"a\\u0000b": {"status": "pass", "duration_seconds": 1, "last_run_at": "t"}}',
 }
 
 
@@ -764,7 +783,8 @@ def test_cli_import_contexts_language_javascript(project):
 
 def test_cli_default_language_is_still_python(project):
     result = run_via(project, "coverage", "import-contexts", ".coverage")
-    assert result.returncode == EXIT_ERROR and "Coverage data file not found" in result.stdout
+    assert result.returncode == EXIT_ERROR
+    assert "Coverage data file not found" in result.stdout
 
 
 def test_cli_rejects_unknown_language(project):
@@ -813,8 +833,10 @@ def test_real_mixed_run_keeps_python_data_intact(coverage_project, tmp_path, cap
 
     assert rc == EXIT_SUCCESS
     py_runs, js_runs = runs(project, "python"), runs(project, "javascript")
-    assert py_runs and len(js_runs) == 11
-    assert all(".py::" in t for t in py_runs) and not any(".py::" in t for t in js_runs)
+    assert py_runs
+    assert len(js_runs) == 11
+    assert all(".py::" in t for t in py_runs)
+    assert not any(".py::" in t for t in js_runs)
     all_edges = edges(project)
     assert {t for t, _ in all_edges if ".py::" in t}  # python edges present
     js_edges = {(t, s) for t, s in all_edges if ".py::" not in t}
@@ -822,7 +844,8 @@ def test_real_mixed_run_keeps_python_data_intact(coverage_project, tmp_path, cap
     assert {s for _, s in js_edges} == {"add", "clamp", "Greeting", "h"}
     with db(project) as conn:
         langs = dict(conn.execute("SELECT language, COUNT(*) FROM symbols WHERE symbol_type = 'test' GROUP BY language"))
-    assert langs.get("python", 0) > 0 and langs.get("javascript", 0) > 0
+    assert langs.get("python", 0) > 0
+    assert langs.get("javascript", 0) > 0
 
     # a second, JavaScript-less run (python only) must not touch the JavaScript rows
     js_before = runs(project, "javascript")

@@ -80,7 +80,7 @@ Every term below maps directly to its verified implementation in the `via/` pack
 
 | Business Term | Kind | Definition in this context | Code Mapping |
 |---|---|---|---|
-| **Test Symbol** | Entity | Synthetic symbol (`symbol_type='test'`, `file_path='<test>'`) representing one pytest node ID, serving as the target anchor for per-test `covered-by` edges. | `via/commands/coverage.py:_link_covered_symbols`, `TEST_SYMBOL_FILE_PATH` |
+| **Test Symbol** | Entity | Synthetic symbol (`symbol_type='test'`, `file_path='<test>'`) representing one pytest node ID, serving as the target anchor for per-test `covered-by` edges. | `via/commands/coverage.py:link_covered_symbols`, `TEST_SYMBOL_FILE_PATH` |
 | **Test Run** | Entity | Latest execution outcome (`status`, `duration_seconds`, `last_run_at`) for a single canonical `test_id`, upsert-only with no historical log. | `via/db/schema.py:test_runs`, `via/db/store.py:DatabaseStore.upsert_test_run` |
 | **Coverage Intensity** | Value Object | Percentage score for a production symbol equal to `covering_test_count * 100` (fan-in of distinct tests covering the symbol), aggregated upward across package/module/class ancestors as the mean of all leaf descendants. | `via/web/api/coverage.py:build_coverage_hierarchy`, `get_coverage_hierarchy` |
 | **Peer-Group Outlier** | Policy | Flag (`is_outlier`) marking a symbol whose `covering_test_count` exceeds `z > 2.0` via leave-one-out statistics against peers sharing `(symbol_type, is_constructor_like)`, evaluated only when peer group size `>= 10`. | `via/web/api/coverage.py:_compute_outliers`, `_CONSTRUCTOR_LIKE_NAMES`, `_OUTLIER_Z_THRESHOLD`, `_MIN_PEER_GROUP_SIZE` |

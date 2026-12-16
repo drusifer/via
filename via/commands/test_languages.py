@@ -12,6 +12,8 @@ TLDR:
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Set, Tuple, Type
 
+from .js_body_ranges import SAFETY_NET_NOTE
+
 __test__ = False  # not a pytest collection target despite the Test* names
 
 
@@ -23,6 +25,8 @@ class TestLanguageAdapter(ABC):
     language: str  # 'python' | 'javascript'
     name: str  # short display name used in messages, e.g. 'JavaScript'
     label: str  # report label, e.g. 'JavaScript (vitest)'
+    # What the language's symbol coverage cannot see; the report shows it next to that language's numbers.
+    safety_net_note: Optional[Dict[str, Any]] = None
 
     @abstractmethod
     def test_ast_info(
@@ -73,6 +77,7 @@ class JavaScriptAdapter(TestLanguageAdapter):
     language = 'javascript'
     name = 'JavaScript'
     label = 'JavaScript (vitest)'
+    safety_net_note = SAFETY_NET_NOTE
 
     def _pending(self):
         raise NotImplementedError("JavaScript test analysis is not implemented yet (Sprint 29 Phases 3/4)")

@@ -2,7 +2,8 @@
 
 import pytest
 
-from via.commands.coverage import _body_ranges, _js_body_ranges, _python_body_ranges
+from via.commands.coverage import _body_ranges, _python_body_ranges
+from via.commands.js_body_ranges import js_body_ranges as _js_body_ranges
 
 JS = """\
 'use strict';
@@ -88,8 +89,8 @@ def test_arrow_expression_body_uses_the_expression_lines(ranges):
     assert ranges[("arrowExpr", "function", None)] == (23, 23)
 
 
-def test_function_expression_assigned_at_module_level(ranges):
-    assert ranges[("fnExpr", "function", None)] == (26, 26)
+def test_function_expression_assigned_to_a_const_is_not_a_symbol(ranges):
+    assert ("fnExpr", "function", None) not in ranges
 
 
 def test_empty_body_has_no_range_and_falls_back_to_the_parser_span(ranges):
@@ -111,8 +112,10 @@ def test_callbacks_class_fields_and_const_globals_are_not_symbols(ranges):
 
 def test_header_directive_and_closing_brace_lines_are_outside_every_range(ranges):
     headers = {4, 8, 10, 12, 14, 15, 20, 22, 25, 27, 29, 32, 34, 36, 38, 40, 42, 44, 46, 52, 54}
-    for start, end in ranges.values():
-        assert not headers & set(range(start, end + 1)), (start, end)
+    covered = {line for start, end in ranges.values() for line in range(start, end + 1)}
+
+    assert covered
+    assert not headers & covered
 
 
 def test_ts_with_types_and_overloads(tmp_path):
@@ -173,7 +176,7 @@ def test_unsupported_missing_and_oversized_files_are_empty(tmp_path, monkeypatch
     assert _js_body_ranges(tmp_path / "missing.js") == {}
     big = tmp_path / "big.js"
     big.write_text("function f() { return 1; }\n")
-    monkeypatch.setattr("via.commands.coverage._JS_BODY_MAX_BYTES", 5)
+    monkeypatch.setattr("via.commands.js_body_ranges.MAX_SOURCE_BYTES", 5)
     assert _js_body_ranges(big) == {}
 
 

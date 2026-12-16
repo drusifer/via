@@ -2047,8 +2047,11 @@ class DatabaseStore:
         duration_seconds: float,
         last_run_at: str,
         language: str = 'python',
-    ) -> None:
-        """Record the latest run outcome for a test, replacing any prior row.
+    ) -> bool:
+        """Record the latest run outcome for a test, replacing any prior row of the same language.
+
+        A row owned by another language is never overwritten (test ids are
+        unique across languages): the call is a no-op and returns False.
 
         Args:
             test_id: Canonical test id (e.g. 'tests/unit/test_x.py::test_y')
@@ -2056,18 +2059,22 @@ class DatabaseStore:
             duration_seconds: Wall-clock duration of the test run
             last_run_at: ISO8601 timestamp of the run
             language: Owning language ('python' or 'javascript')
+
+        Returns:
+            True when a row was inserted or updated, False when the id belongs to another language.
         """
-        self.conn.execute(
+        cursor = self.conn.execute(
             """INSERT INTO test_runs (test_id, status, duration_seconds, last_run_at, language)
                VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(test_id) DO UPDATE SET
                    status = excluded.status,
                    duration_seconds = excluded.duration_seconds,
-                   last_run_at = excluded.last_run_at,
-                   language = excluded.language""",
+                   last_run_at = excluded.last_run_at
+               WHERE test_runs.language = excluded.language""",
             (test_id, status, duration_seconds, last_run_at, language),
         )
         self._commit_if_needed()
+        return cursor.rowcount > 0
 
     @require_connection
     def clear_test_runs(self, language: Optional[str] = None) -> None:
@@ -2246,6 +2253,7 @@ class DatabaseStore:
             FROM test_runs tr
             LEFT JOIN symbols test_sym
                    ON test_sym.symbol_name = tr.test_id AND test_sym.symbol_type = 'test'
+                  AND COALESCE(test_sym.language, 'python') = tr.language
             LEFT JOIN symbol_references sr
                    ON sr.to_symbol_id = test_sym.id AND sr.reference_type = 'covered-by'
             WHERE tr.language = ?

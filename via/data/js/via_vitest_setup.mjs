@@ -207,7 +207,40 @@ function coveredLines(functions, info) {
     const line = info.decoded ? originalLine(info.decoded, i, column) : i + 1;
     if (line > 0) lines.add(line);
   }
+  addMidLineFunctions(functions, info, lines);
   return [...lines].sort((a, b) => a - b);
+}
+
+// A function that starts after the first non-blank character of its line (`const f = x => x + 1;`) is invisible
+// to the first-character rule above, so its starting line counts when the function ran in this test.
+function lineIndexOf(starts, off) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= off) lo = mid; else hi = mid - 1;
+  }
+  return lo;
+}
+
+// Vite's SSR transform appends one getter thunk per export (`() => { try { return add } catch {} }`) to the
+// module's first lines; those are not user code and run whenever a test reads the export.
+const EXPORT_GETTER = /^\(\) => \{ try \{ return [\w$.]+ \} catch \{\} \}/;
+
+function addMidLineFunctions(functions, info, lines) {
+  for (const fn of functions) {
+    const range = fn.ranges[0];
+    if (!range || range.count <= 0) continue;
+    const i = lineIndexOf(info.lineStarts, range.startOffset);
+    const base = i === 0 ? info.wrap : 0;
+    let first = info.lineStarts[i] + base;
+    while (first < info.source.length && (info.source[first] === ' ' || info.source[first] === '\t')) first++;
+    if (range.startOffset <= first) continue; // the first-character rule already decided this line
+    if (EXPORT_GETTER.test(info.source.slice(range.startOffset, range.startOffset + 80))) continue;
+    const column = range.startOffset - info.lineStarts[i] - base;
+    const line = info.decoded ? originalLine(info.decoded, i, column) : i + 1;
+    if (line > 0) lines.add(line);
+  }
 }
 
 function writeAtomic(name, data) {

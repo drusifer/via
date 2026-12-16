@@ -30,7 +30,7 @@ def pytest_runtest_logreport(report):
     entry['duration'] += report.duration
 
     if report.when == 'call':
-        entry['status'] = _STATUS_BY_OUTCOME.get(report.outcome, report.outcome)
+        entry['status'] = _STATUS_BY_OUTCOME.get(report.outcome, 'error')  # plugin outcomes such as `rerun` are not a result
     elif report.when in ('setup', 'teardown') and report.outcome == 'failed':
         # A setup/teardown failure means the test body may never have run —
         # record 'error' unless a 'call' phase already reported a real result.

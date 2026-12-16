@@ -383,3 +383,54 @@ def test_records_read_through_the_inspector_fallback_equal_the_fast_path(tmp_pat
 
     assert {tid: rec["lines"] for tid, rec in read_records(slow_root).items()} == fast
     assert fast == {"tests/t.test.js::uses both": {"src/a/x.js": [1, 2, 3], "src/b/y.js": [1, 2, 3]}}
+
+
+# --- expression-bodied arrows (Trin D1) ----------------------------------------------------------
+
+ARROWS = (
+    "export const one = (n) => n * 2;\n"          # 1
+    "export const multi = (n) =>\n"                # 2
+    "  n + 1;\n"                                   # 3
+    "export const block = (n) => {\n"              # 4
+    "  return n;\n"                                # 5
+    "};\n"                                         # 6
+    "export const never = (n) => n;\n"             # 7
+    "export const $ = id => id + 1;\n"             # 8
+)
+
+
+def _arrow_project(tmp_path):
+    root = _tiny_project(tmp_path, extra_files={
+        "src/c.js": ARROWS,
+        "tests/arrows.test.js": (
+            "import { it } from 'vitest';\nimport { one, multi, block, $ } from '../src/c.js';\n"
+            "it('one', () => { one(1); });\n"
+            "it('multi', () => { multi(1); });\n"
+            "it('block', () => { block(1); });\n"
+            "it('dollar', () => { $(1); });\n"
+            "it('nothing', () => {});\n"
+        ),
+    })
+    assert capture(root).ok
+    return {tid.split("::")[1]: rec["lines"].get("src/c.js", []) for tid, rec in read_records(root).items()
+            if tid.startswith("tests/arrows")}
+
+
+def test_a_called_single_line_expression_arrow_records_its_line(tmp_path):
+    lines = _arrow_project(tmp_path)
+
+    assert 1 in lines["one"]
+    assert 8 in lines["dollar"]
+
+
+def test_a_called_multi_line_expression_arrow_records_its_expression_line(tmp_path):
+    assert 3 in _arrow_project(tmp_path)["multi"]
+
+
+def test_uncalled_arrows_and_unrelated_tests_record_nothing(tmp_path):
+    lines = _arrow_project(tmp_path)
+
+    assert lines["nothing"] == []
+    assert 7 not in lines["one"]
+    assert 1 not in lines["multi"]
+    assert 5 in lines["block"]

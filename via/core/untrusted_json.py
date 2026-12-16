@@ -131,12 +131,22 @@ def load_untrusted_json(path, max_bytes: int, max_depth: int = DEFAULT_MAX_DEPTH
 
 # --- field validators ---------------------------------------------------------------------------
 
+def is_encodable(value: str) -> bool:
+    """True when *value* survives UTF-8 encoding (no lone surrogates), as SQLite binds and JSON output need."""
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def is_clean_string(value: Any, max_length: int) -> bool:
-    """A non-empty `str` of at most *max_length* characters without control characters or NUL."""
+    """A non-empty `str` of at most *max_length* characters: no control characters, NUL or lone surrogates."""
     return (
         isinstance(value, str)
         and 0 < len(value) <= max_length
         and not any(ch in _CONTROL for ch in value)
+        and is_encodable(value)
     )
 
 

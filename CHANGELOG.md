@@ -8,6 +8,11 @@ All notable changes to **via** are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- `.via/test_runs.json` is now read through a hardened loader: a symlinked or non-regular file is refused (warning, no run history imported), invalid JSON or `NaN` warns instead of crashing, and individual bad entries are skipped and counted instead of discarding the file. The pytest plugin records any outcome other than passed/failed/skipped as `error`.
+- JavaScript per-test import (`via coverage import-contexts --language javascript`): never crashes on a locked or read-only index (clean error, nothing changed); a bad `VIA_JS_ROOTS`/`roots.json` fails closed with a non-zero exit instead of replacing the JS edges with none.
+
 ## [0.2.0] — 2026-11-25
 
 ### Added

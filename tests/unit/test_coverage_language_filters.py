@@ -81,7 +81,8 @@ def test_symbol_coverage_counts_filter_by_language(mixed):
 def test_the_python_safety_net_ignores_javascript_symbols(mixed):
     store, _ = mixed
     net = _compute_symbol_safety_net(store)
-    assert net['total_symbols'] == 2 and net['covered_symbols'] == 1
+    assert net['total_symbols'] == 2
+    assert net['covered_symbols'] == 1
     assert [u['symbol'] for u in net['uncovered_top']] == ['app/mod.py:py_uncovered']
 
 
@@ -128,8 +129,14 @@ def test_loader_refuses_links_specials_directories_and_oversize(tmp_path):
 
 
 def test_field_validators():
-    assert is_clean_string("abc", 3) and not is_clean_string("abcd", 3) and not is_clean_string("", 3)
+    assert is_clean_string("abc", 3)
+    assert not is_clean_string("abcd", 3)
+    assert not is_clean_string("", 3)
     assert not any(is_clean_string(v, 10) for v in ("a\x00", "a\n", "a\x1b", "a\x7f", 5, None, b"a"))
-    assert is_int_in(5, 1, 5) and not is_int_in(True, 0, 5) and not is_int_in(6, 1, 5) and not is_int_in(2.0, 1, 5)
-    assert is_finite_nonnegative(0) and is_finite_nonnegative(1.5)
+    assert is_int_in(5, 1, 5)
+    assert not is_int_in(True, 0, 5)
+    assert not is_int_in(6, 1, 5)
+    assert not is_int_in(2.0, 1, 5)
+    assert is_finite_nonnegative(0)
+    assert is_finite_nonnegative(1.5)
     assert not any(is_finite_nonnegative(v) for v in (-1, float('nan'), float('inf'), True, "1", None))

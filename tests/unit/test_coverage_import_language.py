@@ -121,7 +121,7 @@ def _run_import(tmp_path, monkeypatch, tests, language, capsys):
             _test_symbol(store, t, language)
         return len(by_test)
 
-    monkeypatch.setattr(cov, "_link_covered_symbols", fake_link)
+    monkeypatch.setattr(cov, "link_covered_symbols", fake_link)
     rc = cov.import_contexts(str(tmp_path), str(tmp_path / ".coverage"), language=language)
     return rc, capsys.readouterr().out
 

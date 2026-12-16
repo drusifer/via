@@ -39,6 +39,9 @@ NON_SOURCE_DIRS = frozenset({
 _DOTTED_NAME = re.compile(r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$')
 
 
+# Extensions of JS/TS source the importer reads and the body-range tightening understands.
+JS_SOURCE_SUFFIXES = frozenset({'.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts'})
+
 INDEX_ROW_LIMIT = 200000
 
 
