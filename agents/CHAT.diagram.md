@@ -126,4 +126,6 @@ sequenceDiagram
     Note right of Neo: "Review fixes done,<br/>uncommitted: S1<br/>(scandir+fullmatch<br/>cleanup), S2/S3<br/>(safe_display on all<br/>paths, Cs/Co/Cn, exact<br/>limit), S4<br/>(ensure_via_di…"
     Switch->>Morpheus: "handoff"
     Note right of Switch: "Task 0.3 re-gate<br/>CLEARED:<br/>S1,S2,S3,S4,S6,S7<br/>verified by probe,<br/>bandit/js/pip-audit/npm<br/>clean, gitleaks 1 pre-<br/>existing<br/>.continue/agents/conf…"
+    Tank->>Trin: "handoff"
+    Note right of Tank: "Task 0.4 done: green<br/>baseline (pytest 1567<br/>pass/2 skip, vitest 129,<br/>security + security-<br/>scan-js clean, ruff<br/>clean), 4 local commits<br/>16b3c10…"
 ```
