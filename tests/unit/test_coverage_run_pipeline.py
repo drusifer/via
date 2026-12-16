@@ -294,7 +294,7 @@ def test_step_numbering_is_computed_from_the_step_list(tmp_path, fake_pipeline, 
     _make_pkg(tmp_path)
     _write_index(tmp_path, ["mypkg/__init__.py"])
     extra = ("Extra step...", lambda ctx: 0)
-    monkeypatch.setattr(coverage_run, "pipeline_steps", lambda: [*pipeline_steps(), extra])
+    monkeypatch.setattr(coverage_run, "pipeline_steps", lambda *a, **k: [*pipeline_steps(*a, **k), extra])
 
     assert run_pipeline(str(tmp_path)) == 0
 

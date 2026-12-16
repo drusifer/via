@@ -332,19 +332,52 @@ class CoverageCommandHandler(CommandHandlerABC):
             "-o", "--output", default=DEFAULT_REPORT_PATH,
             help=f"Output HTML file path (default: {DEFAULT_REPORT_PATH})",
         )
-        from .coverage_run import SOURCE_HELP  # lazy: coverage_run imports this module
+        from .coverage_run import (  # lazy: coverage_run imports this module
+            DEFAULT_SLOW_THRESHOLD_JS,
+            JS_SOURCE_HELP,
+            RUN_EPILOG,
+            SOURCE_HELP,
+        )
+
+        coverage_run.epilog = RUN_EPILOG
+        coverage_run.formatter_class = argparse.RawDescriptionHelpFormatter
 
         coverage_run.add_argument(
             "--source", action="append", default=None, metavar="PKG",
             help=SOURCE_HELP,
         )
         coverage_run.add_argument(
+            "--js-source", action="append", default=None, metavar="DIR",
+            help=JS_SOURCE_HELP,
+        )
+        coverage_run.add_argument(
             "--slow-threshold", type=float, default=DEFAULT_SLOW_THRESHOLD,
-            help=f"Duration threshold in seconds for slow tests (default: {DEFAULT_SLOW_THRESHOLD})",
+            help=f"Duration threshold in seconds for slow Python tests (default: {DEFAULT_SLOW_THRESHOLD})",
+        )
+        coverage_run.add_argument(
+            "--slow-threshold-js", type=float, default=DEFAULT_SLOW_THRESHOLD_JS,
+            help=f"Duration threshold in seconds for slow JavaScript tests (default: {DEFAULT_SLOW_THRESHOLD_JS})",
+        )
+        coverage_run.add_argument(
+            "--no-js", "--python-only", dest="no_js", action="store_true",
+            help="Skip JavaScript (vitest) even when it is detected",
+        )
+        coverage_run.add_argument(
+            "--no-python", "--js-only", dest="no_python", action="store_true",
+            help="Skip Python (pytest); a missing JavaScript tool is then an error",
+        )
+        coverage_run.add_argument(
+            "--js-arg", action="append", default=None, metavar="ARG",
+            help="Extra argument for `vitest run` (repeatable, e.g. --js-arg tests/js/utils.test.js; "
+                 "values starting with `-` need the `=` form: --js-arg=--bail)",
+        )
+        coverage_run.add_argument(
+            "--js-timeout", type=float, default=None, metavar="SECONDS",
+            help="Stop vitest after this many seconds (default: 600, or the VIA_JS_TIMEOUT environment variable)",
         )
         coverage_run.add_argument(
             "pytest_args", nargs=argparse.REMAINDER,
-            help="Arguments after `--` are passed to pytest (e.g. -- tests/ -x)",
+            help="Arguments after `--` are passed to pytest only, verbatim (e.g. -- tests/ -x)",
         )
         coverage_import = coverage_sub.add_parser(
             "import-contexts",
@@ -387,6 +420,12 @@ class CoverageCommandHandler(CommandHandlerABC):
                 sources=args.source,
                 slow_threshold=args.slow_threshold,
                 pytest_args=extra,
+                no_js=args.no_js,
+                no_python=args.no_python,
+                js_sources=args.js_source,
+                slow_threshold_js=args.slow_threshold_js,
+                js_args=args.js_arg or [],
+                js_timeout=args.js_timeout,
             )
         if cmd == 'import-contexts':
             return import_contexts(str(Path('.').resolve()), args.path)

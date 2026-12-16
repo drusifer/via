@@ -1,17 +1,20 @@
-"""`via coverage run`: index -> pytest with per-test coverage -> import -> report (Sprint 29).
+"""`via coverage run`: index -> pytest and/or vitest with per-test coverage -> import -> report (Sprint 29).
 
 TLDR:
     The self-contained replacement for the `make test-coverage` recipe. Also
-    owns Python source-root resolution (ADR-29-10): `--source` defaults to
-    `auto`, found from the via index (read-only, bounded, untrusted); an
-    explicit `--source` overrides and `--source .` measures the whole project
-    through a generated `.via/coveragerc`. The pipeline is a list of numbered
-    steps so later phases can add (e.g. JavaScript) steps.
+    owns source-root resolution (ADR-29-10): `--source` / `--js-source` default
+    to `auto`, found from the via index (read-only, bounded, untrusted); an
+    explicit value overrides and `.` measures the whole project (Python: via a
+    generated `.via/coveragerc`). The pipeline is a list of numbered steps
+    computed from the languages in play; Vitest runs automatically when found
+    (see `js_runner`) and `--no-js` opts out.
 """
 
+import json
 import os
 import re
 import sqlite3
+import stat
 import subprocess  # nosec B404 - fixed argv lists with sys.executable, no shell
 import sys
 from dataclasses import dataclass, field
@@ -21,11 +24,16 @@ from typing import Callable, Iterable
 from .coverage import TEST_RUNS_JSON_NAME, import_contexts
 from .coverage_rc import RCFILE_ENV, UnsafeCoverageConfig, check_rcfile_env, write_fallback_rc
 from .coverage_report import DEFAULT_REPORT_PATH, DEFAULT_SLOW_THRESHOLD, generate_coverage_report
+from . import js_runner
 from .source_roots import (
     MAX_ROOTS,
     NON_SOURCE_DIRS,
     WHOLE_PROJECT,
+    DiscoveryResult,
     InvalidSourceRoot,
+    JsRootsResolution,
+    parse_include_patterns,
+    resolve_js_roots,
     validate_source_root,
 )
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
@@ -39,20 +47,20 @@ WHOLE_PROJECT_NOTE = (
     "Note: no Python sources auto-detected; measuring the whole project "
     "(use --source/--js-source to choose)"
 )
+DEFAULT_SLOW_THRESHOLD_JS = 0.1
+RUN_EPILOG = (
+    "`via coverage run` now runs Vitest automatically when it finds it (opt out with --no-js).\n"
+    "Arguments after `--` go to pytest only; use --js-arg for vitest."
+)
+JS_SOURCE_HELP = (
+    "JS/TS roots to measure (repeatable; default auto: vitest coverage.include, tsconfig include, "
+    "then the index; `.` measures the whole JS project). Affects JavaScript only"
+)
 SOURCE_HELP = (
     "Python roots to measure (repeatable). `--source auto` (the default) auto-detects both "
     "Python and JS roots; `--source PKG` affects Python only and `--js-source DIR` JS only; "
     "use `--source . --js-source .` to measure the whole project"
 )
-
-
-@dataclass
-class DiscoveryResult:
-    """Outcome of index-based Python source discovery."""
-
-    roots: list[str] = field(default_factory=list)
-    dropped: int = 0
-    truncated: bool = False
 
 
 def _read_package_dirs(db_path: Path) -> tuple[set[str], int, bool]:
@@ -207,6 +215,58 @@ def _whole_project_rc_args(root: Path, env: dict[str, str]) -> list[str] | None:
     return ["--cov-config", str(generated_rc)]
 
 
+def _parse_requested_js_sources(sources: Iterable[str] | None, root: str) -> list[str] | None:
+    """Normalise and validate `--js-source`; print the error and return None when it is unusable (C19/C21/C25)."""
+    given = list(sources) if sources else [AUTO_SOURCE]
+    if AUTO_SOURCE in given:
+        if any(value != AUTO_SOURCE for value in given):
+            print("Error: --js-source auto cannot be combined with other --js-source values", file=sys.stderr)
+            return None
+        return [AUTO_SOURCE]
+    try:
+        if len(given) > MAX_ROOTS:
+            raise InvalidSourceRoot(f"more than {MAX_ROOTS} --js-source values")
+        whole_project = given == [WHOLE_PROJECT]
+        return [
+            validate_source_root(value, root, allow_whole_project=whole_project, language='javascript')
+            for value in given
+        ]
+    except InvalidSourceRoot as exc:
+        print(f"Error: invalid --js-source value(s) ({safe_display_list(given)}): {exc}", file=sys.stderr)
+        return None
+
+
+def _print_js_sources(resolution: JsRootsResolution) -> None:
+    for note in resolution.notes:
+        print(note)
+    if resolution.tag == '--js-source':
+        print(f"JS sources (--js-source): {safe_display_list(resolution.roots)}")
+    elif resolution.tag:
+        print(f"Auto-detected JS sources: {safe_display_list(resolution.roots)} (from {resolution.tag})")
+
+
+def _resolve_js_sources(root: Path, requested: list[str], rel_dir: str = '') -> JsRootsResolution:
+    """Resolve JS roots after indexing (everything except vitest's own `coverage.include`) and print them."""
+    explicit = None if requested == [AUTO_SOURCE] else requested
+    resolution = resolve_js_roots(str(root), explicit, js_dir=rel_dir)
+    _print_js_sources(resolution)
+    return resolution
+
+
+def _coverage_include_from_run(root: Path) -> object:
+    """Raw `coverage.include` strings the wrapper recorded during the run (parsed here, in Python, C22)."""
+    path = root / ".via" / "js" / js_runner.ROOTS_NAME
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    include = data.get("coverage_include") if isinstance(data, dict) else None
+    return include if isinstance(include, list) and all(isinstance(v, str) for v in include) else None
+
+
 _STALE_COVERAGE_FILE = re.compile(r'\.coverage(\..+)?')
 
 
@@ -239,21 +299,43 @@ class PipelineContext:
     cov_config_args: list[str] = field(default_factory=list)
     child_env: dict[str, str] = field(default_factory=dict)
     whole_project: bool = False
+    run_python: bool = True
+    run_js: bool = False
+    forced_js: bool = False
+    js_plan: js_runner.JsPlan | None = None
+    requested_js_sources: list[str] = field(default_factory=lambda: [AUTO_SOURCE])
+    js_args: list[str] = field(default_factory=list)
+    js_timeout: float | None = None
+    slow_threshold_js: float = DEFAULT_SLOW_THRESHOLD_JS
+    js_roots: list[str] = field(default_factory=list)
+    js_whole_project: bool = False
+    js_result: js_runner.JsRunResult | None = None
+
+
+def _run_child(cmd: list[str], **kwargs):
+    """Run a child process after flushing our own buffered output, so the order seen on a pipe is deterministic."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    # argv list, sys.executable, no shell
+    return subprocess.run(cmd, **kwargs)  # nosec B603
 
 
 def _step_index(ctx: PipelineContext) -> int:
     index_cmd = [sys.executable, "-m", "via", "index", "."]
-    # argv list, sys.executable, no shell
-    if subprocess.run(index_cmd, cwd=str(ctx.root)).returncode != 0:  # nosec B603
+    if _run_child(index_cmd, cwd=str(ctx.root)).returncode != 0:
         print("Error: indexing failed", file=sys.stderr)
         return EXIT_ERROR
-    ctx.cov_sources, ctx.whole_project = _resolve_sources(ctx.root, ctx.requested_sources)
-    ctx.child_env = _child_env(ctx.root)
-    if ctx.whole_project:
-        args = _whole_project_rc_args(ctx.root, ctx.child_env)
-        if args is None:
-            return EXIT_ERROR
-        ctx.cov_config_args = args
+    if ctx.run_python:
+        ctx.cov_sources, ctx.whole_project = _resolve_sources(ctx.root, ctx.requested_sources)
+        ctx.child_env = _child_env(ctx.root)
+        if ctx.whole_project:
+            args = _whole_project_rc_args(ctx.root, ctx.child_env)
+            if args is None:
+                return EXIT_ERROR
+            ctx.cov_config_args = args
+    if ctx.run_js:
+        resolution = _resolve_js_sources(ctx.root, ctx.requested_js_sources, ctx.js_plan.detection.rel_dir)
+        ctx.js_roots, ctx.js_whole_project = resolution.roots, resolution.whole_project
     return EXIT_SUCCESS
 
 
@@ -265,8 +347,7 @@ def _step_pytest(ctx: PipelineContext) -> int:
         "--cov-branch", "--cov-context=test",
         *ctx.pytest_args,
     ]
-    # argv list, sys.executable, validated roots, no shell
-    pytest_rc = subprocess.run(pytest_cmd, cwd=str(ctx.root), env=ctx.child_env).returncode  # nosec B603
+    pytest_rc = _run_child(pytest_cmd, cwd=str(ctx.root), env=ctx.child_env).returncode
     if pytest_rc not in (0, 1):  # 1 == some tests failed; anything else is a run problem
         print(f"Error: pytest exited with code {pytest_rc}", file=sys.stderr)
         return EXIT_ERROR
@@ -275,11 +356,54 @@ def _step_pytest(ctx: PipelineContext) -> int:
     return EXIT_SUCCESS
 
 
+def _step_vitest(ctx: PipelineContext) -> int:
+    explicit = None if ctx.requested_js_sources == [AUTO_SOURCE] else ctx.requested_js_sources
+    pruning = None if ctx.js_whole_project else (ctx.js_roots if explicit else None)
+    result = js_runner.run_vitest(
+        ctx.root, ctx.js_plan, ctx.js_args, explicit_roots=pruning, timeout=ctx.js_timeout,
+    )
+    ctx.js_result = result
+    if not result.ok:
+        if ctx.forced_js:
+            print(f"Error: JavaScript run failed: {safe_display(result.reason)}", file=sys.stderr)
+            return EXIT_ERROR
+        print(js_runner.not_run_line(result.reason))
+        return EXIT_SUCCESS
+    if result.exit_code == 1:
+        print("Note: some JavaScript tests failed; analysing the results anyway.")
+    if explicit is None:
+        # vitest's own coverage.include outranks tsconfig/index but is only known once its config has loaded
+        roots, notes = parse_include_patterns(
+            _coverage_include_from_run(ctx.root), str(ctx.root), base=ctx.js_plan.detection.rel_dir,
+        )
+        if roots:
+            for note in notes:
+                print(note)
+            ctx.js_roots, ctx.js_whole_project = roots, False
+            print(f"Auto-detected JS sources: {safe_display_list(roots)} (from vitest coverage.include)")
+    return EXIT_SUCCESS
+
+
 def _step_import(ctx: PipelineContext) -> int:
     return import_contexts(str(ctx.root), str(ctx.root / ".coverage"))
 
 
+def _step_import_js(ctx: PipelineContext) -> int:
+    result = ctx.js_result
+    if result is None or not result.ok:
+        return EXIT_SUCCESS
+    print(
+        f"Captured per-test coverage for {result.tests_ran} JavaScript test(s) in {result.worker_files} worker file(s); "
+        "importing them into the index is not available yet."
+    )
+    return EXIT_SUCCESS
+
+
 def _step_report(ctx: PipelineContext) -> int:
+    if not ctx.run_python:
+        print("Note: the HTML report is built from Python branch coverage today; "
+              "a JavaScript-only report arrives with the unified report.")
+        return EXIT_SUCCESS
     return generate_coverage_report(
         str(ctx.root),
         output_path=ctx.output_path,
@@ -291,14 +415,22 @@ def _step_report(ctx: PipelineContext) -> int:
 Step = tuple[str, Callable[[PipelineContext], int]]
 
 
-def pipeline_steps() -> list[Step]:
-    """The ordered, titled steps of `via coverage run` (numbering is computed from this list)."""
-    return [
-        ("Indexing project...", _step_index),
-        ("Running tests with per-test coverage...", _step_pytest),
-        ("Importing per-test coverage...", _step_import),
-        ("Generating report...", _step_report),
-    ]
+def pipeline_steps(run_python: bool = True, run_js: bool = False) -> list[Step]:
+    """The ordered, titled steps of `via coverage run` for the languages in play (numbering is computed from this list)."""
+    mixed = run_python and run_js
+    steps: list[Step] = [("Indexing project...", _step_index)]
+    if run_python:
+        steps.append(("Running tests with per-test coverage...", _step_pytest))
+    if run_js:
+        steps.append(("Running JavaScript tests (vitest) with per-test coverage...", _step_vitest))
+    if run_python:
+        steps.append((
+            "Importing Python per-test coverage..." if mixed else "Importing per-test coverage...", _step_import,
+        ))
+    if run_js:
+        steps.append(("Importing JavaScript per-test coverage...", _step_import_js))
+    steps.append(("Generating report...", _step_report))
+    return steps
 
 
 def _prepare_workspace(root: Path) -> bool:
@@ -313,35 +445,99 @@ def _prepare_workspace(root: Path) -> bool:
     return True
 
 
+def _forced_js_error(plan: js_runner.JsPlan) -> str:
+    """Why a forced `--js-only` run cannot start."""
+    if plan.not_runnable:
+        return f"JavaScript cannot run: {plan.not_runnable.cause}. Fix: {plan.not_runnable.fix}"
+    if plan.detection.unsupported:
+        return f"JavaScript cannot run: {plan.detection.unsupported} is not supported (only vitest is)"
+    return (
+        "JavaScript cannot run: no vitest found (package.json does not list vitest "
+        "and there is no vitest.config.*). Fix: npm install --save-dev vitest"
+    )
+
+
+def _decide_javascript(root: Path, no_js: bool, forced: bool, run_python: bool) -> tuple[bool, js_runner.JsPlan | None]:
+    """Detect JavaScript, print the `Detected:` line and degradation notices; return (run_js, plan)."""
+    plan = js_runner.plan_javascript(root)
+    if no_js:
+        print(js_runner.detected_line(run_python, None))
+        if plan.detection.vitest_intent:
+            print(js_runner.not_run_line("disabled by --no-js"))
+        return False, plan
+    if forced and not plan.runnable:
+        print(f"Error: {_forced_js_error(plan)}", file=sys.stderr)
+        return False, plan
+    print(js_runner.detected_line(run_python, plan))
+    if plan.detection.others:
+        print(
+            f"Note: more than one JavaScript project found; using {safe_display(plan.detection.rel_dir)}, "
+            f"not {safe_display(', '.join(plan.detection.others))}"
+        )
+    if plan.not_runnable:
+        print(js_runner.skipped_line(plan.not_runnable, python=run_python))
+    return plan.runnable, plan
+
+
 def run_pipeline(
     project_root: str,
     output_path: str = DEFAULT_REPORT_PATH,
     sources: Iterable[str] | None = None,
     slow_threshold: float = DEFAULT_SLOW_THRESHOLD,
     pytest_args: Iterable[str] = (),
+    *,
+    no_js: bool = False,
+    no_python: bool = False,
+    js_sources: Iterable[str] | None = None,
+    slow_threshold_js: float = DEFAULT_SLOW_THRESHOLD_JS,
+    js_args: Iterable[str] = (),
+    js_timeout: float | None = None,
 ) -> int:
-    """Run the whole per-test coverage analysis: index, pytest, import, report.
+    """Run the whole per-test coverage analysis: index, pytest and/or vitest, import, report.
 
     Test failures do not abort the pipeline (a failing test is still data);
-    pytest usage errors or "no tests collected" do. Sources default to `auto`
-    (top-level packages found in the index); an explicit `--source` overrides
-    and `--source .` measures the whole project.
+    pytest usage errors or "no tests collected" do. Sources default to `auto`;
+    an explicit `--source` / `--js-source` overrides (each affects one language
+    only) and `.` measures the whole project. JavaScript runs automatically
+    when Vitest is detected and runnable; `--no-js` opts out and `--js-only`
+    makes a missing tool an error instead of a skip.
     """
     root = Path(project_root).resolve()
-    if not _pytest_cov_available():
+    if no_js and no_python:
+        print("Error: --no-js and --no-python skip every language; nothing to run", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        extra_js_args = js_runner.validate_js_args(js_args)
+    except js_runner.InvalidJsArg as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    run_python = not no_python
+    if run_python and not _pytest_cov_available():
         print("Error: pytest-cov is required. Install it with: pip install 'via-index[coverage]'", file=sys.stderr)
         return EXIT_ERROR
 
-    requested = _parse_requested_sources(sources, str(root))
+    requested = _parse_requested_sources(sources, str(root)) if run_python else [AUTO_SOURCE]
     if requested is None:
         return EXIT_USAGE
+    requested_js = _parse_requested_js_sources(js_sources, str(root)) if not no_js else [AUTO_SOURCE]
+    if requested_js is None:
+        return EXIT_USAGE
+
+    run_js, plan = _decide_javascript(root, no_js, forced=no_python, run_python=run_python)
+    if no_python and not run_js:
+        return EXIT_ERROR
     if not _prepare_workspace(root):
         return EXIT_ERROR
 
-    ctx = PipelineContext(root, output_path, requested, slow_threshold, list(pytest_args))
-    steps = pipeline_steps()
+    ctx = PipelineContext(
+        root, output_path, requested, slow_threshold, list(pytest_args),
+        run_python=run_python, run_js=run_js, forced_js=no_python, js_plan=plan,
+        requested_js_sources=requested_js, js_args=extra_js_args, js_timeout=js_timeout,
+        slow_threshold_js=slow_threshold_js,
+    )
+    steps = pipeline_steps() if (run_python and not run_js) else pipeline_steps(run_python=run_python, run_js=run_js)
     for number, (title, run_step) in enumerate(steps, start=1):
-        print(f"[{number}/{len(steps)}] {title}")
+        print(f"[{number}/{len(steps)}] {title}", flush=True)
         rc = run_step(ctx)
         if rc != EXIT_SUCCESS:
             return rc

@@ -1,0 +1,547 @@
+"""`via coverage run` language matrix: py_only, js_only, mixed, node_missing (Task 2.3; R1, R8, R10, C2, T-NOEXEC)."""
+
+import io
+import json
+import os
+import re
+import shutil
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from tests.coverage_projects import NODE_AVAILABLE, link_vitest_modules, path_without_node
+from tests.via_runner import run_via
+from via.commands import coverage_run, js_runner
+from via.commands.coverage_run import JS_SOURCE_HELP, SOURCE_HELP, run_pipeline
+from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+
+needs_node = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
+
+
+@pytest.fixture
+def fake_runs(monkeypatch):
+    """Stub index/pytest/import/report and vitest; return the recorded child commands and vitest calls."""
+    commands, vitest_calls = [], []
+
+    def fake_run(cmd, **kwargs):
+        commands.append(list(cmd))
+        if "index" in cmd:  # the real (in-process) indexer: discovery reads its index
+            return SimpleNamespace(returncode=run_via(kwargs["cwd"], "index", ".").returncode)
+        return SimpleNamespace(returncode=0)
+
+    def fake_vitest(root, plan, js_args=(), explicit_roots=None, timeout=None):
+        vitest_calls.append(SimpleNamespace(args=list(js_args), roots=explicit_roots, timeout=timeout))
+        return js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=3, worker_files=1)
+
+    monkeypatch.setattr(coverage_run.subprocess, "run", fake_run)
+    monkeypatch.setattr(coverage_run, "import_contexts", lambda *a, **k: 0)
+    monkeypatch.setattr(coverage_run, "generate_coverage_report", lambda *a, **k: 0)
+    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", fake_vitest)
+    monkeypatch.delenv("COVERAGE_RCFILE", raising=False)
+    return SimpleNamespace(commands=commands, vitest=vitest_calls)
+
+
+@pytest.fixture
+def node_present(monkeypatch):
+    """Make resolution deterministic: node 'exists' and reports a fixed version."""
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: "/usr/bin/node")
+    monkeypatch.setattr(js_runner, "_node_version", lambda node: "v24.0.0")
+
+
+def _lines(capsys):
+    return capsys.readouterr().out.splitlines()
+
+
+def _steps(lines):
+    return [ln for ln in lines if re.match(r"^\[\d+/\d+\]", ln)]
+
+
+def _mixed(coverage_project, linked=True):
+    project = coverage_project("mixed")
+    if linked:
+        link_vitest_modules(project / "web")
+    return project
+
+
+# --- py_only: no regression (R8) ----------------------------------------------------------------
+
+def test_python_only_project_prints_one_detect_line_one_source_line_and_four_steps(coverage_project, fake_runs, capsys):
+    project = coverage_project("py_only")
+
+    assert run_pipeline(str(project)) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert [ln for ln in out if ln.startswith("Detected:")] == ["Detected: Python (pytest)"]
+    assert [ln for ln in out if "sources" in ln] == ["Auto-detected Python sources: calc"]
+    assert _steps(out) == [
+        "[1/4] Indexing project...",
+        "[2/4] Running tests with per-test coverage...",
+        "[3/4] Importing per-test coverage...",
+        "[4/4] Generating report...",
+    ]
+    assert not any(re.search(r"javascript|vitest|\bJS\b|node", ln, re.I) for ln in out)
+    assert not any("vitest" in " ".join(c) for c in fake_runs.commands)
+
+
+def test_python_only_detect_line_precedes_the_first_step(coverage_project, fake_runs, capsys):
+    run_pipeline(str(coverage_project("py_only")))
+
+    out = _lines(capsys)
+    assert out.index("Detected: Python (pytest)") < out.index("[1/4] Indexing project...")
+
+
+def test_explicit_dot_still_reproduces_the_whole_project_baseline(coverage_project, fake_runs, capsys):
+    project = coverage_project("py_only")
+
+    assert run_pipeline(str(project), sources=["."]) == EXIT_SUCCESS
+
+    pytest_cmd = next(c for c in fake_runs.commands if "pytest" in c)
+    assert "--cov=." in pytest_cmd and "--cov-config" in pytest_cmd
+    assert "Python sources (--source): ." in _lines(capsys)
+
+
+def test_real_python_only_run_report_has_no_javascript_artifacts(coverage_project, tmp_path):
+    project = coverage_project("py_only")
+    out = tmp_path / "report.html"
+
+    assert run_pipeline(str(project), output_path=str(out), pytest_args=["tests/", "-q"]) == EXIT_SUCCESS
+
+    html = out.read_text(encoding="utf-8")
+    assert "JavaScript: not run" not in html
+    assert "n/a (JS)" not in html
+    assert "aria-pressed" not in html or "JS (" not in html  # no language filter on a Python-only project
+
+
+# --- mixed and js_only -------------------------------------------------------------------------
+
+def test_mixed_project_runs_both_languages_with_six_steps(coverage_project, fake_runs, node_present, capsys):
+    project = _mixed(coverage_project)
+
+    assert run_pipeline(str(project)) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == "Detected: Python (pytest), JavaScript (vitest 5.1.1)" or out[0].startswith(
+        "Detected: Python (pytest), JavaScript (vitest"
+    )
+    assert _steps(out) == [
+        "[1/6] Indexing project...",
+        "[2/6] Running tests with per-test coverage...",
+        "[3/6] Running JavaScript tests (vitest) with per-test coverage...",
+        "[4/6] Importing Python per-test coverage...",
+        "[5/6] Importing JavaScript per-test coverage...",
+        "[6/6] Generating report...",
+    ]
+    sources = [ln for ln in out if "sources" in ln.lower()]
+    assert sources[0] == "Auto-detected Python sources: calc"
+    assert sources[1].startswith("Auto-detected JS sources: web")
+    assert len(fake_runs.vitest) == 1
+
+
+def test_js_only_runs_vitest_without_pytest(coverage_project, fake_runs, node_present, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+
+    assert run_pipeline(str(project), no_python=True) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0].startswith("Detected: JavaScript (vitest")
+    assert "Python" not in out[0]
+    assert _steps(out) == [
+        "[1/4] Indexing project...",
+        "[2/4] Running JavaScript tests (vitest) with per-test coverage...",
+        "[3/4] Importing JavaScript per-test coverage...",
+        "[4/4] Generating report...",
+    ]
+    assert not any("pytest" in c for cmd in fake_runs.commands for c in cmd)
+    assert not any(ln.startswith("Auto-detected Python") for ln in out)
+
+
+def test_js_args_timeout_and_explicit_roots_reach_the_runner(coverage_project, fake_runs, node_present):
+    project = coverage_project("js_only", link_node_modules=True)
+    (project / "src").mkdir(exist_ok=True)
+
+    run_pipeline(str(project), no_python=True, js_sources=["src"], js_args=["--bail", "tests/math.test.ts"], js_timeout=42)
+
+    call = fake_runs.vitest[0]
+    assert call.args == ["--bail", "tests/math.test.ts"]
+    assert call.roots == ["src"] and call.timeout == 42
+
+
+def test_auto_roots_are_not_pruned_in_the_setup_file(coverage_project, fake_runs, node_present):
+    run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True)
+
+    assert fake_runs.vitest[0].roots is None
+
+
+def test_explicit_js_source_line_and_dot_opt_out(coverage_project, fake_runs, node_present, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+
+    run_pipeline(str(project), no_python=True, js_sources=["."])
+
+    out = _lines(capsys)
+    assert "JS sources (--js-source): ." in out
+    assert not any("Auto-detected JS" in ln or "no JS sources" in ln for ln in out)
+    assert fake_runs.vitest[0].roots is None  # whole project: nothing to prune
+
+
+def test_nothing_found_prints_the_literal_js_note_and_measures_the_whole_project(tmp_path, fake_runs, node_present, capsys):
+    (tmp_path / "package.json").write_text(json.dumps({"devDependencies": {"vitest": "^5"}}))
+    (tmp_path / "script.py").write_text("x = 1\n")
+    link_vitest_modules(tmp_path)
+
+    assert run_pipeline(str(tmp_path), no_python=True) == EXIT_SUCCESS
+
+    assert (
+        "Note: no JS sources auto-detected; measuring the whole project (use --source/--js-source to choose)"
+        in _lines(capsys)
+    )
+
+
+def test_vitest_failure_in_a_mixed_run_degrades_and_python_continues(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    monkeypatch.setattr(
+        coverage_run.js_runner, "run_vitest",
+        lambda *a, **k: js_runner.JsRunResult(reason="vitest timed out after 600s and was stopped"),
+    )
+
+    assert run_pipeline(str(_mixed(coverage_project))) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert "JavaScript: not run (vitest timed out after 600s and was stopped)" in out
+    assert not any(ln.startswith("Captured per-test coverage") for ln in out)
+
+
+def test_forced_js_run_failure_is_an_error(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", lambda *a, **k: js_runner.JsRunResult(reason="boom"))
+
+    assert run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True) == EXIT_ERROR
+
+    assert "JavaScript run failed: boom" in capsys.readouterr().err
+
+
+def test_coverage_include_from_the_run_overrides_the_pre_run_roots(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+    (project / "lib").mkdir()
+
+    def vitest_writing_hint(root, plan, *a, **k):
+        (root / ".via" / "js").mkdir(parents=True, exist_ok=True)
+        (root / ".via" / "js" / "roots.json").write_text(json.dumps({"coverage_include": ["lib/**"]}))
+        return js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=1, worker_files=1)
+
+    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", vitest_writing_hint)
+
+    run_pipeline(str(project), no_python=True)
+
+    assert "Auto-detected JS sources: lib (from vitest coverage.include)" in _lines(capsys)
+
+
+# --- degradation messages (R1) -----------------------------------------------------------------
+
+def test_vitest_without_node_modules_is_the_r1_case(coverage_project, fake_runs, monkeypatch, capsys):
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: "/usr/bin/node")
+    project = _mixed(coverage_project, linked=False)
+
+    assert run_pipeline(str(project)) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == (
+        "Detected: Python (pytest), JavaScript (vitest) - not runnable: "
+        "vitest is not installed (node_modules/.bin/vitest not found)"
+    )
+    assert out[1] == (
+        "JavaScript skipped: vitest is not installed (node_modules/.bin/vitest not found). "
+        "Fix: npm install. Continuing Python-only."
+    )
+    assert _steps(out)[0] == "[1/4] Indexing project..."
+    assert fake_runs.vitest == []
+
+
+def test_node_missing_skips_javascript_and_continues_python_only(coverage_project, fake_runs, monkeypatch, capsys):
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: None)
+    project = _mixed(coverage_project)
+
+    assert run_pipeline(str(project)) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == "Detected: Python (pytest), JavaScript (vitest) - not runnable: node was not found on PATH"
+    assert out[1].startswith("JavaScript skipped: node was not found on PATH. Fix: ")
+    assert out[1].endswith("Continuing Python-only.")
+    assert len(_steps(out)) == 4
+
+
+def test_forced_js_only_with_missing_tools_exits_non_zero_before_any_step(coverage_project, fake_runs, monkeypatch, capsys):
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: None)
+    project = coverage_project("node_missing")
+
+    rc = run_pipeline(str(project), no_python=True)
+
+    captured = capsys.readouterr()
+    assert rc == EXIT_ERROR
+    assert "JavaScript cannot run: node was not found on PATH. Fix:" in captured.err
+    assert _steps(captured.out.splitlines()) == []
+    assert fake_runs.commands == []
+
+
+def test_forced_js_only_without_vitest_intent_is_an_error(coverage_project, fake_runs, capsys):
+    rc = run_pipeline(str(coverage_project("py_only")), no_python=True)
+
+    assert rc == EXIT_ERROR
+    assert "no vitest found" in capsys.readouterr().err
+
+
+def test_node_missing_fixture_degrades_without_spawning_anything(coverage_project, monkeypatch, capsys):
+    monkeypatch.setenv("PATH", path_without_node())
+    monkeypatch.setattr(js_runner.subprocess, "Popen", lambda *a, **k: pytest.fail("nothing may be spawned"))
+    monkeypatch.setattr(js_runner.subprocess, "run", lambda *a, **k: pytest.fail("nothing may be spawned"))
+
+    plan = js_runner.plan_javascript(coverage_project("node_missing"))
+
+    assert plan.detection.vitest_intent and not plan.runnable
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("framework", ["jest", "mocha"])
+def test_unsupported_framework_is_skipped_and_forced_run_errors(tmp_path, fake_runs, capsys, framework):
+    (tmp_path / "package.json").write_text(json.dumps({"devDependencies": {framework: "1"}}))
+
+    assert run_pipeline(str(tmp_path)) == EXIT_SUCCESS
+    out = _lines(capsys)
+    assert out[0] == f"Detected: Python (pytest), JavaScript ({framework}) - unsupported, skipping"
+    assert len(_steps(out)) == 4
+
+    assert run_pipeline(str(tmp_path), no_python=True) == EXIT_ERROR
+    assert f"{framework} is not supported" in capsys.readouterr().err
+
+
+def test_no_js_on_a_javascript_project_says_so_and_never_runs_vitest(coverage_project, fake_runs, node_present, capsys):
+    assert run_pipeline(str(_mixed(coverage_project)), no_js=True) == EXIT_SUCCESS
+
+    out = _lines(capsys)
+    assert out[0] == "Detected: Python (pytest)"
+    assert "JavaScript: not run (disabled by --no-js)" in out
+    assert len(_steps(out)) == 4 and fake_runs.vitest == []
+
+
+def test_no_js_on_a_python_project_prints_nothing_about_javascript(coverage_project, fake_runs, capsys):
+    run_pipeline(str(coverage_project("py_only")), no_js=True)
+
+    assert not any("JavaScript" in ln for ln in _lines(capsys))
+
+
+def test_multiple_javascript_projects_pick_one_and_say_so(tmp_path, fake_runs, node_present, capsys):
+    for name in ("alpha", "beta"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "package.json").write_text(json.dumps({"devDependencies": {"vitest": "^5"}}))
+    link_vitest_modules(tmp_path / "alpha")
+
+    run_pipeline(str(tmp_path), no_python=True)
+
+    assert any(ln.startswith("Note: more than one JavaScript project found; using alpha, not beta") for ln in _lines(capsys))
+
+
+# --- flag errors (C2, C19, C21, C25) -----------------------------------------------------------
+
+def test_no_js_with_no_python_is_an_error_and_nothing_runs(coverage_project, fake_runs, capsys):
+    assert run_pipeline(str(coverage_project("mixed")), no_js=True, no_python=True) == EXIT_ERROR
+
+    assert "nothing to run" in capsys.readouterr().err
+    assert fake_runs.commands == []
+
+
+@pytest.mark.parametrize("arg", ["--config=x.js", "-c", "--root=/etc", "--reporter=json", "--pool=threads", "--coverage", "--watch"])
+def test_denied_js_arg_is_an_error_and_nothing_runs(coverage_project, fake_runs, node_present, capsys, arg):
+    assert run_pipeline(str(_mixed(coverage_project)), js_args=[arg]) == EXIT_ERROR
+
+    assert "would override via's own configuration" in capsys.readouterr().err
+    assert fake_runs.commands == [] and fake_runs.vitest == []
+
+
+@pytest.mark.parametrize("value", ["../x", "/etc", "a,b", "-evil", "a b", "x=y", "C:/x", "nope"])
+def test_hostile_js_source_is_rejected_before_anything_runs(coverage_project, fake_runs, capsys, value):
+    assert run_pipeline(str(coverage_project("js_only", link_node_modules=True)), js_sources=[value]) == 2
+
+    assert "invalid --js-source" in capsys.readouterr().err
+    assert fake_runs.commands == []
+
+
+def test_hostile_js_source_is_printed_escaped(coverage_project, fake_runs, capsys):
+    assert run_pipeline(str(coverage_project("js_only", link_node_modules=True)), js_sources=["a\x1b[31m\r\u202e"]) == 2
+
+    err = capsys.readouterr().err
+    assert "\x1b" not in err and "\r" not in err and "\u202e" not in err
+    assert "\\x1b" in err and "\\u202e" in err
+
+
+def test_symlink_out_js_source_is_rejected(coverage_project, tmp_path_factory, fake_runs):
+    project = coverage_project("js_only", link_node_modules=True)
+    os.symlink(tmp_path_factory.mktemp("outside"), project / "escape")
+
+    assert run_pipeline(str(project), js_sources=["escape"]) == 2
+
+
+def test_js_source_auto_cannot_be_mixed_and_dot_cannot_be_mixed(coverage_project, fake_runs, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+
+    assert run_pipeline(str(project), js_sources=["auto", "src"]) == 2
+    assert run_pipeline(str(project), js_sources=[".", "src"]) == 2
+
+
+def test_js_source_does_not_affect_python_and_source_does_not_affect_js(coverage_project, fake_runs, node_present):
+    project = _mixed(coverage_project)
+    (project / "web" / "src").mkdir(exist_ok=True)
+
+    run_pipeline(str(project), sources=["calc"], js_sources=["web/src"])
+
+    pytest_cmd = next(c for c in fake_runs.commands if "pytest" in c)
+    assert "--cov=calc" in pytest_cmd and not any("web" in a for a in pytest_cmd)
+    assert fake_runs.vitest[0].roots == ["web/src"]
+
+
+def test_python_source_values_are_ignored_for_a_js_only_run(coverage_project, fake_runs, node_present):
+    assert run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True, sources=["../x"]) == EXIT_SUCCESS
+
+
+# --- CLI wiring and --help ---------------------------------------------------------------------
+
+def _run_parser():
+    from via.__main__ import _create_parser
+
+    return _create_parser()
+
+
+@pytest.mark.parametrize("flags,expected", [
+    ([], {"no_js": False, "no_python": False}),
+    (["--no-js"], {"no_js": True, "no_python": False}),
+    (["--python-only"], {"no_js": True, "no_python": False}),
+    (["--no-python"], {"no_js": False, "no_python": True}),
+    (["--js-only"], {"no_js": False, "no_python": True}),
+])
+def test_language_flags_and_aliases_parse(flags, expected):
+    args = _run_parser().parse_args(["coverage", "run", *flags])
+
+    assert {"no_js": args.no_js, "no_python": args.no_python} == expected
+
+
+def test_new_options_parse_with_defaults_and_equals_form():
+    args = _run_parser().parse_args([
+        "coverage", "run", "--js-source", "src", "--js-source=lib", "--slow-threshold-js", "0.25",
+        "--js-arg", "tests/a.test.js", "--js-arg=--bail", "--js-timeout", "30", "--", "tests/", "-x",
+    ])
+
+    assert args.js_source == ["src", "lib"] and args.slow_threshold_js == 0.25
+    assert args.js_arg == ["tests/a.test.js", "--bail"] and args.js_timeout == 30
+    assert args.pytest_args == ["--", "tests/", "-x"]
+    defaults = _run_parser().parse_args(["coverage", "run"])
+    assert defaults.slow_threshold_js == 0.1 and defaults.js_source is None and defaults.js_arg is None
+
+
+def test_handler_forwards_every_new_option(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(coverage_run, "run_pipeline", lambda root, **kw: seen.update(kw) or 0)
+    monkeypatch.chdir(tmp_path)
+    args = _run_parser().parse_args(["coverage", "run", "--js-only", "--js-source", "src", "--js-arg=--bail", "--slow-threshold-js", "0.3"])
+
+    from via.commands.coverage import CoverageCommandHandler
+
+    assert CoverageCommandHandler().run(args) == 0
+    assert seen["no_python"] is True and seen["no_js"] is False
+    assert seen["js_sources"] == ["src"] and seen["js_args"] == ["--bail"] and seen["slow_threshold_js"] == 0.3
+
+
+def _help_text(capsys):
+    with pytest.raises(SystemExit):
+        _run_parser().parse_args(["coverage", "run", "--help"])
+    return capsys.readouterr().out
+
+
+def test_help_states_the_source_rule_verbatim_and_the_defaults(capsys):
+    text = " ".join(_help_text(capsys).split())
+
+    assert " ".join(SOURCE_HELP.split()) in text
+    assert " ".join(JS_SOURCE_HELP.split()) in text
+    assert "--no-js, --python-only" in text and "--no-python, --js-only" in text
+    assert "now runs Vitest automatically" in text and "opt out with --no-js" in text
+    assert "--js-arg=--bail" in text
+    assert "passed to pytest only, verbatim" in text
+    assert "--slow-threshold-js" in text and "--js-timeout" in text
+    assert text.count("use `--source . --js-source .` to measure the whole project") == 1
+
+
+# --- output ordering on a pipe (Phase 1 leftover) ----------------------------------------------
+
+def test_parse_warnings_from_the_index_child_follow_the_step_header_on_a_pipe(coverage_project, monkeypatch):
+    """Parent output is block-buffered on a pipe; the header must be flushed before the child writes."""
+    read_fd, write_fd = os.pipe()
+    pipe_out = io.TextIOWrapper(io.BufferedWriter(io.FileIO(write_fd, "w", closefd=False), 65536), line_buffering=False)
+
+    def child(cmd, **kwargs):
+        if "index" in cmd:
+            os.write(write_fd, b"Parse warnings: 1 file(s)\n  src/x.ts: syntax error near line 3\n")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(coverage_run.subprocess, "run", child)
+    monkeypatch.setattr(coverage_run, "import_contexts", lambda *a, **k: 0)
+    monkeypatch.setattr(coverage_run, "generate_coverage_report", lambda *a, **k: 0)
+    monkeypatch.setattr(sys, "stdout", pipe_out)
+    try:
+        run_pipeline(str(coverage_project("py_only")))
+        pipe_out.flush()
+    finally:
+        monkeypatch.undo()
+        os.close(write_fd)
+    text = os.read(read_fd, 1 << 20).decode()
+    os.close(read_fd)
+
+    lines = text.splitlines()
+    assert lines.index("[1/4] Indexing project...") < lines.index("Parse warnings: 1 file(s)")
+    assert lines.index("Parse warnings: 1 file(s)") < lines.index(coverage_run.WHOLE_PROJECT_NOTE)
+
+
+# --- real end-to-end runs ---------------------------------------------------------------------
+
+@needs_node
+def test_real_mixed_run_captures_javascript_and_keeps_python(coverage_project, tmp_path, capsys):
+    project = _mixed(coverage_project)
+    out = tmp_path / "mixed.html"
+
+    rc = run_pipeline(str(project), output_path=str(out), pytest_args=["tests/", "-q"])
+
+    text = capsys.readouterr().out
+    assert rc == EXIT_SUCCESS
+    assert len(_steps(text.splitlines())) == 6
+    assert "Captured per-test coverage for 11 JavaScript test(s)" in text
+    assert "Note: some JavaScript tests failed" in text
+    assert list((project / ".via" / "js" / "cov").glob("*.json"))
+    assert out.exists()
+
+
+@needs_node
+def test_real_js_only_run_exits_zero_despite_a_failing_js_test(coverage_project, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+
+    assert run_pipeline(str(project), no_python=True) == EXIT_SUCCESS
+
+    text = capsys.readouterr().out
+    assert "Captured per-test coverage for 11 JavaScript test(s)" in text
+
+
+@needs_node
+def test_real_run_with_node_scrubbed_from_path_skips_javascript_and_exits_zero(coverage_project, monkeypatch, tmp_path, capsys):
+    project = _mixed(coverage_project)
+    monkeypatch.setenv("PATH", path_without_node())
+
+    rc = run_pipeline(str(project), output_path=str(tmp_path / "r.html"), pytest_args=["tests/", "-q"])
+
+    text = capsys.readouterr().out
+    assert rc == EXIT_SUCCESS
+    assert "JavaScript skipped: node was not found on PATH. Fix:" in text
+    assert "Continuing Python-only." in text
+    assert (tmp_path / "r.html").exists()
+
+
+def test_make_test_coverage_recipe_needs_no_node():
+    makefile = open(os.path.join(os.path.dirname(__file__), "..", "..", "Makefile"), encoding="utf-8").read()
+    recipe = re.search(r"^test-coverage:.*\n((?:\t.*\n)+)", makefile, re.M).group(1)
+
+    assert "via coverage run" in recipe
+    assert not re.search(r"\b(node|npm|npx|vitest)\b", recipe)
+    assert shutil.which("make") is not None or True
