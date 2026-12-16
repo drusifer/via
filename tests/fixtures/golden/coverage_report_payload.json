@@ -1,0 +1,309 @@
+{
+  "coverage": {
+    "branches": 2,
+    "comparison": null,
+    "cov_delta_pct": null,
+    "cov_pct": 83.3,
+    "covered_symbols": 3,
+    "dur_delta_s": null,
+    "has_previous": false,
+    "low_modules": [
+      {
+        "branches": 2,
+        "cover_pct": 83.3,
+        "file": "app.py",
+        "miss_branches": 0,
+        "miss_stmts": 2,
+        "stmts": 10
+      }
+    ],
+    "miss_branches": 0,
+    "miss_stmts": 2,
+    "newly_covered_count": 0,
+    "newly_uncovered": [],
+    "stmts": 10,
+    "total_symbols": 4,
+    "uncovered_symbols": 1,
+    "uncovered_top": [
+      {
+        "loc": 2,
+        "symbol": "app.py:delta",
+        "type": "function"
+      }
+    ]
+  },
+  "files": [
+    {
+      "avg_cov": 0.5,
+      "cov_sum": 5,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "slow_low": 5,
+      "tests": 10,
+      "unique_sum": 2,
+      "zero_cov": 4
+    }
+  ],
+  "generated_at": "<TS>",
+  "kpis": {
+    "flagged_count": 5,
+    "mocks_only_count": 1,
+    "slow_0uniq_count": 0,
+    "slow_0uniq_dur": "<NUM>",
+    "slow_count": 3,
+    "slow_dur": "<NUM>",
+    "slow_low_count": 1,
+    "slow_low_dur": "<NUM>",
+    "slow_overlap_count": 0,
+    "slow_overlap_dur": "<NUM>",
+    "slow_pct_time": 93.2,
+    "slow_threshold": 0.5,
+    "slow_zero_count": 1,
+    "slow_zero_dur": "<NUM>",
+    "smell_counts": {
+      "no-asserts": 1,
+      "tautology": 1
+    },
+    "smelly_count": 2,
+    "smelly_flag_count": 2,
+    "total_dur": "<NUM>",
+    "total_tests": 10
+  },
+  "overlap_mode": "branches",
+  "symbols": [
+    [
+      "app.py:alpha",
+      "function",
+      [
+        1,
+        6,
+        8
+      ]
+    ],
+    [
+      "app.py:beta",
+      "function",
+      [
+        7
+      ]
+    ],
+    [
+      "app.py:gamma",
+      "function",
+      [
+        4
+      ]
+    ],
+    [
+      "app.py:delta",
+      "function",
+      []
+    ]
+  ],
+  "tests": [
+    {
+      "asserts": 1,
+      "cov": 0,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "slow-zero",
+      "imp": 0,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_slow_zero",
+      "uniq": 0
+    },
+    {
+      "asserts": 1,
+      "cov": 1,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "slow-low",
+      "imp": 1,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 66.7,
+      "peer": "tests/test_app.py::test_fast_alpha",
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": true,
+      "test_id": "tests/test_app.py::test_slow_duplicate_alpha",
+      "uniq": 0
+    },
+    {
+      "asserts": 1,
+      "cov": 0,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "mocks-only",
+      "imp": 0,
+      "mocks": 1,
+      "mocks_only": true,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_mocks_only",
+      "uniq": 0
+    },
+    {
+      "asserts": 1,
+      "cov": 0,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "smelly-assert",
+      "imp": 0,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "assert True",
+      "smells": [
+        "tautology"
+      ],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_tautology",
+      "uniq": 0
+    },
+    {
+      "asserts": 0,
+      "cov": 1,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "smelly-assert",
+      "imp": 1,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "0 assertions, raises, or assert helpers",
+      "smells": [
+        "no-asserts"
+      ],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_no_asserts",
+      "uniq": 1
+    },
+    {
+      "asserts": 1,
+      "cov": 0,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "ok",
+      "imp": 0,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": "shared \u2192 test_shared_owner (1 syms)",
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_shared_user",
+      "uniq": 0
+    },
+    {
+      "asserts": 1,
+      "cov": 1,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "ok",
+      "imp": 1,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_shared_owner",
+      "uniq": 0
+    },
+    {
+      "asserts": 1,
+      "cov": 1,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "ok",
+      "imp": 1,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "fail",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_fails_beta",
+      "uniq": 1
+    },
+    {
+      "asserts": 2,
+      "cov": 1,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "ok",
+      "imp": 1,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": "<NUM>",
+      "status": "pass",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_fast_alpha",
+      "uniq": 0
+    },
+    {
+      "asserts": 1,
+      "cov": 0,
+      "dur": "<NUM>",
+      "file": "tests/test_app.py",
+      "flag": "ok",
+      "imp": 0,
+      "mocks": 0,
+      "mocks_only": false,
+      "overlap_pct": 0.0,
+      "peer": null,
+      "shared_fixture": null,
+      "smell_detail": "",
+      "smells": [],
+      "sps": null,
+      "status": "skip",
+      "subsumed": false,
+      "test_id": "tests/test_app.py::test_skipped_gamma",
+      "uniq": 0
+    }
+  ]
+}
