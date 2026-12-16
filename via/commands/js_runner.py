@@ -13,6 +13,7 @@ TLDR:
 """
 
 import json
+import math
 import os
 import re
 import shutil
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import Iterable
 
 from via.core.safe_display import safe_display
+from .source_roots import JS_NON_SOURCE_DIRS, NON_SOURCE_DIRS
 from via.core.safe_write import UnsafePathError, ensure_via_subdir, write_via_file
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "js"
@@ -33,6 +35,9 @@ WRAPPER_NAME = "vitest.via.config.mjs"
 RESULTS_NAME = "results.json"
 ROOTS_NAME = "roots.json"
 COV_DIR_NAME = "cov"
+CONFIG_NAME = "config.json"
+MIN_VITEST_MAJOR = 4  # the source-map lookup in the setup file relies on Vitest 4+ internals
+SWEEP_ENV = "VIA_JS_OUT"
 DEFAULT_TIMEOUT_SECONDS = 600.0
 MAX_TIMEOUT_SECONDS = 24 * 3600.0
 TIMEOUT_ENV = "VIA_JS_TIMEOUT"
@@ -122,6 +127,7 @@ class JsRunResult:
     tests_ran: int = 0
     worker_files: int = 0
     versions: dict[str, str] = field(default_factory=dict)
+    unmapped_files: int = 0
 
 
 # --- Detection and resolution --------------------------------------------------------------------
@@ -157,9 +163,8 @@ def _config_inside_root(root: Path, names: Iterable[str], root_real: str) -> str
     return None
 
 
-_SKIP_DIRS = frozenset({
-    "node_modules", "dist", "build", "coverage", "tests", "test", "docs", "venv", "env", "__pycache__",
-})
+# One exclusion list for the whole feature: source_roots owns it (shared with the setup file via config.json).
+_SKIP_DIRS = JS_NON_SOURCE_DIRS | NON_SOURCE_DIRS
 MAX_SUBDIRS = 200
 
 
@@ -235,9 +240,19 @@ def _node_version(node: str) -> str | None:
     return _clean_version(done.stdout.strip()) if done.returncode == 0 else None
 
 
-def resolve_tooling(js_dir: str | Path) -> JsTooling | NotRunnable:
-    """Resolve `node` and the JS project's own `node_modules/.bin/vitest` (C1); never installs or fetches anything."""
+def _major(version: str | None) -> int | None:
+    match = re.match(r"(\d+)\.", version or "")
+    return int(match.group(1)) if match else None
+
+
+def resolve_tooling(js_dir: str | Path, project_root: str | Path | None = None) -> JsTooling | NotRunnable:
+    """Resolve `node` and the JS project's own `node_modules/.bin/vitest` (C1); never installs or fetches anything.
+
+    The binary's real path must sit inside the project root (and inside its `node_modules`): a
+    symlinked or hoisted `node_modules` that leaves the project is refused for now.
+    """
     root = Path(js_dir)
+    root_real = os.path.realpath(project_root if project_root is not None else js_dir)
     node = shutil.which("node")
     if node is None:
         return NotRunnable("node was not found on PATH", "install Node.js (https://nodejs.org), then run: npm install")
@@ -248,9 +263,20 @@ def resolve_tooling(js_dir: str | Path) -> JsTooling | NotRunnable:
         return missing
     modules_real = os.path.realpath(modules)
     real = os.path.realpath(link)
-    if os.path.commonpath([real, modules_real]) != modules_real or not os.path.isfile(real):
-        return NotRunnable("node_modules/.bin/vitest does not resolve inside node_modules", "npm install")
-    return JsTooling(node, real, _vitest_version(modules_real), _node_version(node))
+    inside = lambda path, base: os.path.commonpath([path, base]) == base  # noqa: E731
+    if not (inside(real, root_real) and inside(real, modules_real)) or not os.path.isfile(real):
+        return NotRunnable(
+            "node_modules/.bin/vitest does not resolve inside the project",
+            "npm install inside the project (symlinked, hoisted and monorepo node_modules layouts are not supported yet)",
+        )
+    version = _vitest_version(modules_real)
+    major = _major(version)
+    if major is not None and major < MIN_VITEST_MAJOR:
+        return NotRunnable(
+            f"vitest {version} is too old (per-test capture needs {MIN_VITEST_MAJOR} or newer)",
+            "npm install --save-dev vitest@latest",
+        )
+    return JsTooling(node, real, version, _node_version(node))
 
 
 def plan_javascript(project_root: str | Path) -> JsPlan:
@@ -258,7 +284,7 @@ def plan_javascript(project_root: str | Path) -> JsPlan:
     detection = detect_javascript(project_root)
     if not detection.vitest_intent:
         return JsPlan(detection)
-    resolved = resolve_tooling(detection.js_dir or project_root)
+    resolved = resolve_tooling(detection.js_dir or project_root, project_root)
     if isinstance(resolved, NotRunnable):
         return JsPlan(detection, not_runnable=resolved)
     return JsPlan(detection, tooling=resolved)
@@ -300,13 +326,22 @@ def _normalise_flag(token: str) -> tuple[bool, str]:
     long_flag = token.startswith("--")
     name = token[2:] if long_flag else token[1:]
     name = name.split("=", 1)[0]
-    if long_flag and name.startswith("no-"):
-        name = name[3:]
+    if long_flag:
+        name = name.split(".", 1)[0]  # `--outputFile.json=x` is still --outputFile
+        if name.startswith("no-"):
+            name = name[3:]
     return long_flag, name.replace("-", "").replace("_", "").lower()
 
 
 def validate_js_args(values: Iterable[str] | None) -> list[str]:
-    """Check `--js-arg` values; raise `InvalidJsArg` for anything that could replace via's configuration."""
+    """Check `--js-arg` values; raise `InvalidJsArg` for anything that could replace via's configuration.
+
+    Deliberately a deny-list, not an allow-list: vitest's option set changes between releases, so an
+    allow-list would either block legitimate filters and run options or go stale. The list covers the
+    flags that move config, root, reporters, pools, setup or coverage, in long form (any dash/case style,
+    `--no-` prefix, dotted `--flag.sub=`) and in short form (a single-dash cluster containing `c`, `r` or
+    `w`, such as `-uc`, is rejected whole). `--js-arg` is for test filters and run options only.
+    """
     args = list(values or [])
     if len(args) > MAX_JS_ARGS:
         raise InvalidJsArg(f"more than {MAX_JS_ARGS} --js-arg values")
@@ -320,22 +355,28 @@ def validate_js_args(values: Iterable[str] | None) -> list[str]:
         long_flag, name = _normalise_flag(value)
         if long_flag and (name in _DENIED_LONG or name.startswith("coverage")):
             raise InvalidJsArg(f"--js-arg {safe_display(value)} would override via's own configuration")
-        if not long_flag and name[:1] in _DENIED_SHORT:
+        if not long_flag and any(letter in _DENIED_SHORT for letter in name.split("=", 1)[0]):
             raise InvalidJsArg(f"--js-arg {safe_display(value)} would override via's own configuration")
     return args
 
 
 # --- Workspace and run ---------------------------------------------------------------------------
 
+def clamp_timeout(value: object) -> float | None:
+    """A finite timeout in [1 s, 24 h], or None when *value* is not a usable number (nan, inf, <= 0, text)."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    return min(max(seconds, 1.0), MAX_TIMEOUT_SECONDS)
+
+
 def _timeout_seconds(explicit: float | None) -> float:
     if explicit is not None:
-        return min(max(float(explicit), 1.0), MAX_TIMEOUT_SECONDS)
-    raw = os.environ.get(TIMEOUT_ENV, "")
-    try:
-        value = float(raw)
-    except ValueError:
-        return DEFAULT_TIMEOUT_SECONDS
-    return min(value, MAX_TIMEOUT_SECONDS) if value > 0 else DEFAULT_TIMEOUT_SECONDS
+        return clamp_timeout(explicit) or DEFAULT_TIMEOUT_SECONDS
+    return clamp_timeout(os.environ.get(TIMEOUT_ENV, "")) or DEFAULT_TIMEOUT_SECONDS
 
 
 def _remove_generated(path: Path) -> None:
@@ -349,6 +390,11 @@ def _remove_generated(path: Path) -> None:
     os.unlink(path)
 
 
+def config_json() -> str:
+    """Settings the static setup file reads: the single exclusion list lives in source_roots."""
+    return json.dumps({"excluded_segments": sorted(JS_NON_SOURCE_DIRS)})
+
+
 def prepare_workspace(root: Path) -> Path:
     """Create a clean `.via/js` (C6/C12): fresh setup + wrapper, emptied `cov/`, no stale results."""
     js_dir = ensure_via_subdir(root, ("js",))
@@ -357,8 +403,9 @@ def prepare_workspace(root: Path) -> Path:
         for entry in entries:
             if entry.is_file(follow_symlinks=False):
                 os.unlink(entry.path)
-    for name in (RESULTS_NAME, ROOTS_NAME):
+    for name in (RESULTS_NAME, ROOTS_NAME, CONFIG_NAME):
         _remove_generated(js_dir / name)
+    write_via_file(root, ("js", CONFIG_NAME), config_json())
     for name in (SETUP_NAME, WRAPPER_NAME):
         write_via_file(root, ("js", name), (DATA_DIR / name).read_bytes())
     return js_dir
@@ -381,6 +428,7 @@ def build_env(js_dir: Path, explicit_roots: list[str] | None, user_config: str |
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
+    """SIGKILL the child's process group (it leads its own session); tolerate an already-empty group."""
     try:
         if hasattr(os, "killpg"):
             os.killpg(proc.pid, signal.SIGKILL)
@@ -394,6 +442,32 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
+def sweep_descendants(js_dir: Path) -> int:
+    """Kill leftover processes of this run that escaped the group (a test that `setsid`/`detached`).
+
+    Linux only: every descendant inherits `VIA_JS_OUT=<this run's .via/js>`, so scan /proc for it. Returns the number
+    killed. Best effort: unreadable entries are skipped, never an error.
+    """
+    needle = f"{SWEEP_ENV}={js_dir}".encode() + b"\0"
+    killed = 0
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return 0
+    for name in entries:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{name}/environ", "rb") as handle:
+                data = handle.read(1 << 20)
+            if needle in data:
+                os.kill(int(name), signal.SIGKILL)
+                killed += 1
+        except OSError:
+            continue
+    return killed
+
+
 def count_worker_files(js_dir: Path) -> int:
     """Number of well-formed worker artifacts (`<pid>-<hex>.json`, regular files only; `.tmp` ignored)."""
     cov = js_dir / COV_DIR_NAME
@@ -402,6 +476,35 @@ def count_worker_files(js_dir: Path) -> int:
     except OSError:
         return 0
     return sum(1 for e in entries if _WORKER_FILE.fullmatch(e.name) and e.is_file(follow_symlinks=False))
+
+
+def count_unmapped_files(js_dir: Path) -> int:
+    """Files whose lines could not be mapped back to source (workers record `unmapped_files`)."""
+    cov = js_dir / COV_DIR_NAME
+    total = 0
+    try:
+        entries = list(os.scandir(cov))
+    except OSError:
+        return 0
+    for entry in entries:
+        if not (_WORKER_FILE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False)):
+            continue
+        try:
+            if entry.stat(follow_symlinks=False).st_size > MAX_RESULTS_BYTES:
+                continue
+            value = json.loads(Path(entry.path).read_text(encoding="utf-8")).get("unmapped_files", 0)
+        except (OSError, ValueError, RecursionError, AttributeError):
+            continue
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            total += value
+    return total
+
+
+def unmapped_warning(count: int) -> str:
+    return (
+        f"Warning: JavaScript line numbers could not be mapped to source for {count} file(s) "
+        "(unsupported vitest version?); per-test coverage for them may point at the wrong lines"
+    )
 
 
 def tests_reported(js_dir: Path) -> int:
@@ -447,10 +550,14 @@ def run_vitest(
         code = proc.wait(timeout=limit)
     except subprocess.TimeoutExpired:
         _kill_group(proc)
+        sweep_descendants(js_dir)
         return JsRunResult(reason=f"vitest timed out after {limit:g}s and was stopped", versions=versions)
     except BaseException:
         _kill_group(proc)
+        sweep_descendants(js_dir)
         raise
+    _kill_group(proc)  # background children a test left behind
+    sweep_descendants(js_dir)
     result = JsRunResult(exit_code=code, versions=versions)
     if code not in (0, 1):
         result.reason = f"vitest exited with code {code}"
@@ -463,5 +570,6 @@ def run_vitest(
     if result.tests_ran and not result.worker_files:
         result.reason = "capture produced no data (tests ran but no per-test coverage was recorded)"
         return result
+    result.unmapped_files = count_unmapped_files(js_dir)
     result.ok = True
     return result

@@ -18,9 +18,6 @@ from via.commands.js_runner import plan_javascript, run_vitest
 
 pytestmark = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
 
-SETUP_SHA256 = "2cc5590a605a5a4612c9923dce677b07eb53fbaccdae7077d0777ed419f071e7"
-WRAPPER_SHA256 = "8247866605451b1e6c1055c2b29dde26b4e01b9d105a1c5acff09ff56c7b5e39"
-
 
 def read_records(root):
     """All per-test records written by the workers, keyed by test id."""
@@ -251,9 +248,20 @@ def _data(name):
     return (js_runner.DATA_DIR / name).read_bytes()
 
 
-def test_packaged_setup_and_wrapper_match_their_pinned_hashes():
-    assert hashlib.sha256(_data(js_runner.SETUP_NAME)).hexdigest() == SETUP_SHA256
-    assert hashlib.sha256(_data(js_runner.WRAPPER_NAME)).hexdigest() == WRAPPER_SHA256
+def _pinned():
+    lines = (js_runner.DATA_DIR / "SHA256SUMS").read_text().splitlines()
+    return {name: digest for digest, name in (line.split("  ", 1) for line in lines)}
+
+
+def test_packaged_js_matches_the_pinned_digests():
+    """The packaged JS runs with project privileges, so any change must show up as a reviewed digest change."""
+    pinned = _pinned()
+    actual = {n: hashlib.sha256(_data(n)).hexdigest() for n in (js_runner.SETUP_NAME, js_runner.WRAPPER_NAME)}
+
+    assert actual == pinned, (
+        "packaged .mjs changed; after review run `make js-pins` (new digests: "
+        + ", ".join(f"{d}  {n}" for n, d in sorted(actual.items())) + ")"
+    )
 
 
 @pytest.mark.parametrize("name", [js_runner.SETUP_NAME, js_runner.WRAPPER_NAME])
@@ -263,24 +271,6 @@ def test_packaged_js_has_no_process_network_or_eval_capability(name):
     for forbidden in ("child_process", "node:net", "node:http", "node:https", "node:dgram", "fetch(", "eval(", "new Function"):
         assert forbidden not in text, forbidden
     assert not re.search(r"from\s+['\"](net|http|https|child_process)['\"]", text)
-
-
-def test_setup_file_writes_only_through_its_cov_directory_helper():
-    text = _data(js_runner.SETUP_NAME).decode()
-
-    for call in ("openSync(", "writeSync(", "renameSync(", "writeFileSync(", "appendFileSync(", "mkdirSync(", "unlinkSync("):
-        for match in re.finditer(re.escape(call), text):
-            enclosing = text[: match.start()].rfind("function ")
-            assert text[enclosing: enclosing + 20].startswith("function writeAtomic"), (call, match.start())
-    assert "path.join(COV_DIR, name)" in text and "COV_DIR = OUT ? path.join(OUT, 'cov')" in text
-
-
-def test_wrapper_writes_only_the_roots_hint_inside_via_js_out():
-    text = _data(js_runner.WRAPPER_NAME).decode()
-
-    assert len(re.findall(r"openSync\(", text)) == 1
-    assert "path.join(out, 'roots.json')" in text
-    assert "O_EXCL" in text and "O_NOFOLLOW" in text
 
 
 def test_wrapper_and_setup_contain_no_generated_content():
@@ -297,3 +287,82 @@ def test_setup_and_wrapper_are_declared_as_package_data():
 
     assert "data/js/*.mjs" in patterns
     assert {p.name for p in js_runner.DATA_DIR.glob("*.mjs")} == {js_runner.SETUP_NAME, js_runner.WRAPPER_NAME}
+
+
+# --- behavioural write-surface and exclusion checks ----------------------------------------------
+
+def test_a_run_leaves_only_the_expected_files_under_via_js(js_only):
+    project, _, _ = js_only
+
+    names = sorted(p.name for p in (project / ".via" / "js").iterdir())
+    assert names == sorted(["cov", "config.json", "results.json", js_runner.SETUP_NAME, js_runner.WRAPPER_NAME])
+    assert sorted(p.name for p in (project / ".via").iterdir() if p.name != "js") == []
+    assert not (project / "pwn").exists()
+
+
+def test_config_json_carries_the_single_exclusion_list(js_only):
+    from via.commands.source_roots import JS_NON_SOURCE_DIRS
+
+    project, _, _ = js_only
+
+    config = json.loads((project / ".via" / "js" / "config.json").read_text())
+    assert config == {"excluded_segments": sorted(JS_NON_SOURCE_DIRS)}
+    assert js_runner._SKIP_DIRS >= JS_NON_SOURCE_DIRS
+
+
+@pytest.mark.parametrize("dirname", ["build", "dist", "coverage"])
+def test_explicit_root_overrides_the_excluded_directory_rule(tmp_path, dirname):
+    root = _tiny_project(tmp_path)
+    (root / "src" / dirname).mkdir()
+    (root / "src" / dirname / "z.js").write_text("export function z() {\n  return 3;\n}\n")
+    (root / "tests" / "t.test.js").write_text(
+        "import { it, expect } from 'vitest';\nimport { z } from '../src/%s/z.js';\n"
+        "it('uses z', () => { expect(z()).toBe(3); });\n" % dirname
+    )
+
+    auto = capture(root)
+    auto_files = {p for rec in read_records(root).values() for p in rec["lines"]}
+    explicit = capture(root, explicit_roots=[f"src/{dirname}"])
+    explicit_files = {p for rec in read_records(root).values() for p in rec["lines"]}
+
+    assert auto.ok and explicit.ok
+    assert auto_files == set()  # auto mode keeps the soft rule
+    assert explicit_files == {f"src/{dirname}/z.js"}
+
+
+def test_node_modules_stay_excluded_even_under_an_explicit_root(tmp_path):
+    root = _tiny_project(tmp_path)
+    (root / "src" / "node_modules" / "pkg").mkdir(parents=True)
+    (root / "src" / "node_modules" / "pkg" / "i.js").write_text("export const i = () => {\n  return 1;\n};\n")
+    (root / "tests" / "t.test.js").write_text(
+        "import { it, expect } from 'vitest';\nimport { i } from '../src/node_modules/pkg/i.js';\n"
+        "it('uses i', () => { expect(i()).toBe(1); });\n"
+    )
+
+    result = capture(root, explicit_roots=["src"])
+
+    assert result.ok
+    assert {p for rec in read_records(root).values() for p in rec["lines"]} == set()
+
+
+# --- source-map lookup failure is visible (Morpheus 2.6 #1) --------------------------------------
+
+def test_failed_source_map_lookup_is_counted_and_warned(tmp_path):
+    breaker = (
+        "const em = globalThis.__vitest_worker__.evaluatedModules;\n"
+        "em.getModuleSourceMapById = () => undefined;\n"
+    )
+    config = "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./break-maps.js'] } };\n"
+    root = _tiny_project(tmp_path, config=config, extra_files={"break-maps.js": breaker})
+
+    result = capture(root)
+
+    assert result.ok
+    assert result.unmapped_files == 2  # src/a/x.js and src/b/y.js
+    assert "2 file(s)" in js_runner.unmapped_warning(result.unmapped_files)
+
+
+def test_a_working_lookup_reports_no_unmapped_files(js_only):
+    _, result, _ = js_only
+
+    assert result.unmapped_files == 0

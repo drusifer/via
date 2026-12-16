@@ -37,10 +37,21 @@ def copy_project(name, dest, link_node_modules=False):
 
 
 def link_vitest_modules(project_dir):
-    """Symlink the repo's node_modules into *project_dir* (or its ``web/`` for mixed)."""
-    target = Path(project_dir)
-    (target / "node_modules").symlink_to(REPO_NODE_MODULES, target_is_directory=True)
-    return target / "node_modules"
+    """Give *project_dir* (or its ``web/`` for mixed) a project-local ``node_modules`` that runs the repo's vitest.
+
+    ``via coverage run`` refuses a ``node_modules`` (or ``.bin/vitest``) that resolves outside the project,
+    so a plain symlink to the repo's directory no longer works: ``vitest`` itself is copied (3 MB) and
+    every other package is a symlink into the repo's own ``node_modules``.
+    """
+    target = Path(project_dir) / "node_modules"
+    target.mkdir()
+    for entry in REPO_NODE_MODULES.iterdir():
+        if entry.name not in (".bin", "vitest"):
+            (target / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+    shutil.copytree(REPO_NODE_MODULES / "vitest", target / "vitest", symlinks=True)
+    (target / ".bin").mkdir()
+    (target / ".bin" / "vitest").symlink_to("../vitest/vitest.mjs")
+    return target
 
 
 def path_without_node(path=None):

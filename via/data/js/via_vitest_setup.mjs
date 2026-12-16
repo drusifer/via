@@ -13,7 +13,18 @@ const OUT = process.env.VIA_JS_OUT ? fs.realpathSync(process.env.VIA_JS_OUT) : '
 // as web/) is the base for every recorded path, matching the index's project-relative paths.
 const ROOT = OUT ? fs.realpathSync(path.resolve(OUT, '..', '..')) : fs.realpathSync(process.cwd());
 const COV_DIR = OUT ? path.join(OUT, 'cov') : '';
-const EXCLUDED_SEGMENTS = new Set(['node_modules', '.via', '.git', 'dist', 'build', 'coverage', 'tests', 'test', '__tests__']);
+// Never recorded, even under an explicit --js-source root.
+const ALWAYS_EXCLUDED = new Set(['node_modules', '.via', '.git']);
+// The single exclusion list lives in via (source_roots.JS_NON_SOURCE_DIRS) and arrives in config.json.
+function readExcludedSegments() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(OUT, 'config.json'), 'utf8'));
+    const list = Array.isArray(parsed.excluded_segments) ? parsed.excluded_segments : [];
+    return new Set(list.filter((v) => typeof v === 'string').slice(0, 256));
+  } catch {
+    return new Set();
+  }
+}
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const MAX_LINES_PER_TEST = 200000;
 
@@ -29,6 +40,7 @@ function parseRoots() {
   }
 }
 const ROOTS = parseRoots();
+const EXCLUDED_SEGMENTS = OUT ? readExcludedSegments() : new Set();
 
 const toPosix = (p) => p.split(path.sep).join('/');
 const insideRoot = (real) => real === ROOT || real.startsWith(ROOT + path.sep);
@@ -51,12 +63,12 @@ function relativeSource(url) {
       if (insideRoot(real)) {
         const rel = toPosix(path.relative(ROOT, real));
         const parts = rel.split('/');
-        const excluded =
-          parts.slice(0, -1).some((s) => EXCLUDED_SEGMENTS.has(s) || (s.startsWith('.') && s.length > 1)) ||
-          TEST_FILE.test(rel) ||
-          parts.includes('node_modules');
+        const dirs = parts.slice(0, -1);
         const inRoots = !ROOTS || ROOTS.some((r) => rel === r || rel.startsWith(r.replace(/\/+$/, '') + '/'));
-        if (!excluded && inRoots) result = rel;
+        // An explicit root (VIA_JS_ROOTS) overrides the directory rules (build, dist, tests, hidden dirs).
+        const soft = !ROOTS && dirs.some((s) => EXCLUDED_SEGMENTS.has(s) || (s.startsWith('.') && s.length > 1));
+        const hard = TEST_FILE.test(rel) || parts.some((s) => ALWAYS_EXCLUDED.has(s));
+        if (!hard && !soft && inRoots) result = rel;
       }
     }
   } catch {
@@ -124,6 +136,7 @@ function mapFor(scriptId, url) {
   return null;
 }
 
+const unmappedFiles = new Set(); // transformed modules whose lines could not be mapped back to source
 const scriptInfo = new Map(); // scriptId -> {source, lineStarts, decoded, wrap}
 async function infoFor(scriptId, url) {
   if (scriptInfo.has(scriptId)) return scriptInfo.get(scriptId);
@@ -228,7 +241,7 @@ afterEach(async (ctx) => {
   if (!COV_DIR) return;
   const duration = (performance.now() - started) / 1000;
   const taken = await post('Profiler.takePreciseCoverage');
-  const lines = {};
+  const lines = Object.create(null);
   let total = 0;
   for (const entry of taken.result) {
     const rel = relativeSource(entry.url);
@@ -236,6 +249,7 @@ afterEach(async (ctx) => {
     const info = await infoFor(entry.scriptId, entry.url);
     const covered = coveredLines(entry.functions, info);
     if (!covered.length) continue;
+    if (!info.decoded && info.wrap > 0) unmappedFiles.add(rel);
     const bounded = covered.slice(0, Math.max(0, MAX_LINES_PER_TEST - total));
     total += bounded.length;
     lines[rel] = [...new Set([...(lines[rel] || []), ...bounded])].sort((a, b) => a - b);
@@ -267,5 +281,5 @@ afterAll(async () => {
     }
   }
   try { await post('Profiler.stopPreciseCoverage'); } catch { /* ignore */ }
-  writeAtomic(`${process.pid}-${crypto.randomBytes(6).toString('hex')}.json`, JSON.stringify({ version: 1, tests: out }));
+  writeAtomic(`${process.pid}-${crypto.randomBytes(6).toString('hex')}.json`, JSON.stringify({ version: 1, unmapped_files: unmappedFiles.size, tests: out }));
 });

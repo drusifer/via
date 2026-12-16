@@ -2,7 +2,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: ux-screenshots dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan-js security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
+.PHONY: js-pins ux-screenshots dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan-js security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
 
 # Variables
 PYTHON := python3
@@ -181,6 +181,10 @@ security-scan-python: install-dev ## Audit installed Python dependencies with pi
 security-scan-npm: ## Audit JS dev dependencies (high and above) against package-lock.json
 	@command -v npm >/dev/null || { echo "npm is not installed: install Node.js/npm (https://nodejs.org/)"; exit 1; }
 	npm audit --audit-level=high
+
+js-pins: ## Regenerate via/data/js/SHA256SUMS after editing the packaged .mjs files (reviewed by Switch)
+	python3 -c "import hashlib,pathlib;d=pathlib.Path('via/data/js');open(d/'SHA256SUMS','w').writelines(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\\n' for p in sorted(d.glob('*.mjs')))"
+	@cat via/data/js/SHA256SUMS
 
 security-scan-js: ## SAST for JS/TS/JSX/TSX (ESLint + eslint-plugin-security; fails on errors or zero files)
 	@command -v npm >/dev/null || { echo "npm is not installed: install Node.js/npm (https://nodejs.org/)"; exit 1; }

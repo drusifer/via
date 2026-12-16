@@ -320,7 +320,8 @@ def test_tsconfig_with_more_than_64_includes_falls_through(project):
 
     roots, notes = tsconfig_roots(str(project))
 
-    assert roots == ["src"] or roots == []  # entries beyond 64 are ignored, never expanded
+    assert roots == ["src"]  # only the first 64 entries are read; the rest are never expanded
+    assert notes == []
 
 
 # --- precedence (ADR-29-10) ---------------------------------------------------------------------

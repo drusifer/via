@@ -39,6 +39,18 @@ NON_SOURCE_DIRS = frozenset({
 _DOTTED_NAME = re.compile(r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$')
 
 
+INDEX_ROW_LIMIT = 200000
+
+
+@dataclass
+class DiscoveryResult:
+    """Outcome of index-based source discovery (either language)."""
+
+    roots: list[str] = field(default_factory=list)
+    dropped: int = 0
+    truncated: bool = False
+
+
 class InvalidSourceRoot(ValueError):
     """Raised when a source root is unsafe or unusable; the message never echoes the value."""
 
@@ -116,6 +128,88 @@ def validate_source_root(
     raise InvalidSourceRoot('source root not found in the project')
 
 
+# --- Python discovery (index-based, untrusted rows) ---------------------------------------------
+
+def _read_package_dirs(db_path: Path) -> tuple[set[str], int, bool]:
+    """Stream `__init__.py` paths from the index (read-only, bounded); return (dirs, dropped, truncated)."""
+    uri = db_path.as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    pkg_dirs: set[str] = set()
+    dropped = 0
+    seen = 0
+    try:
+        cursor = conn.execute(
+            "SELECT path FROM files WHERE path LIKE ? ESCAPE '\\' OR path = ? LIMIT ?",
+            ('%/\\_\\_init\\_\\_.py', '__init__.py', INDEX_ROW_LIMIT),
+        )
+        for (path,) in cursor:
+            seen += 1
+            if (
+                not isinstance(path, str) or '\\' in path or '\x00' in path
+                or path.startswith('/') or '..' in path.split('/')
+            ):
+                dropped += 1
+                continue
+            directory, _, name = path.rpartition('/')
+            if name == '__init__.py':
+                pkg_dirs.add(directory)
+    finally:
+        conn.close()
+    return pkg_dirs, dropped, seen >= INDEX_ROW_LIMIT
+
+
+def _top_level_python_roots(pkg_dirs: set[str]) -> list[str]:
+    roots = []
+    for pkg in pkg_dirs:
+        parts = pkg.split('/') if pkg else []
+        if not parts or any(
+            part.startswith('.') or part.endswith('.egg-info') or part in NON_SOURCE_DIRS
+            for part in parts
+        ):
+            continue
+        if pkg.rpartition('/')[0] in pkg_dirs:
+            continue
+        roots.append(pkg)
+    return sorted(roots)
+
+
+def discover_source_packages_ex(project_root: str) -> DiscoveryResult:
+    """Discover top-level Python packages from the via index, treating the index as untrusted.
+
+    A package is a directory containing __init__.py; only roots (whose parent
+    is not itself a package) are returned, since coverage includes subpackages
+    automatically. Test dirs, virtualenvs, hidden dirs and build output are
+    skipped. The index is opened read-only, at most INDEX_ROW_LIMIT rows are
+    read, every candidate passes `validate_source_root` (symlinks out of the
+    project are dropped) and at most MAX_ROOTS roots are returned.
+    """
+    root_real = os.path.realpath(project_root)
+    db_path = Path(root_real) / ".via" / "index.db"
+    if not db_path.is_file() or os.path.commonpath([os.path.realpath(db_path), root_real]) != root_real:
+        return DiscoveryResult()
+    try:
+        pkg_dirs, dropped, truncated = _read_package_dirs(db_path)
+    except sqlite3.Error:
+        return DiscoveryResult()
+    valid: list[str] = []
+    candidates = _top_level_python_roots(pkg_dirs)
+    for position, candidate in enumerate(candidates):
+        if len(valid) >= MAX_ROOTS or position >= MAX_ROOTS * 4:
+            dropped += len(candidates) - position
+            break
+        try:
+            valid.append(validate_source_root(candidate, root_real))
+        except InvalidSourceRoot:
+            dropped += 1
+    return DiscoveryResult(roots=valid, dropped=dropped, truncated=truncated)
+
+
+def discover_source_packages(project_root: str) -> list[str]:
+    """Return top-level Python package dirs (relative paths) found in the via index."""
+    return discover_source_packages_ex(project_root).roots
+
+
+
 # ---------------------------------------------------------------------------
 # JavaScript / TypeScript roots (Task 2.2a, ADR-29-10, C19-C25)
 # ---------------------------------------------------------------------------
@@ -129,7 +223,6 @@ JS_NON_SOURCE_DIRS = frozenset({
     'tests', 'test', '__tests__', 'e2e', '__mocks__', 'node_modules', 'dist', 'build', 'coverage',
     '.git', '.via', 'out', 'target',
 })
-INDEX_ROW_LIMIT = 200000
 MAX_PATTERNS = 64
 MAX_PATTERN_LENGTH = 256
 MAX_TSCONFIG_BYTES = 256 * 1024
@@ -139,15 +232,6 @@ _PATTERN_CHARS = re.compile(r'^[A-Za-z0-9_@.\-/*]+$')
 _EXT_SEGMENT = re.compile(r'^\*\.[A-Za-z0-9]+$')
 _TEST_FILE = re.compile(r'\.(test|spec)\.[^./]+$')
 _CONFIG_FILE = re.compile(r'\.config\.[^./]+$')
-
-
-@dataclass
-class DiscoveryResult:
-    """Outcome of index-based source discovery (either language)."""
-
-    roots: list[str] = field(default_factory=list)
-    dropped: int = 0
-    truncated: bool = False
 
 
 @dataclass

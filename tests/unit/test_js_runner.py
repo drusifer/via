@@ -45,7 +45,19 @@ const mode = process.env.FAKE_MODE || 'ok';
 fs.writeFileSync(path.join(out, 'fake-run.json'), JSON.stringify({
   argv: process.argv.slice(2), cwd: process.cwd(), env: process.env,
 }));
-if (mode === 'sleep') {
+if (mode === 'leave-background' || mode === 'leave-detached' || mode === 'sleep-detached') {
+  const detached = mode !== 'leave-background';
+  const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', detached });
+  child.unref();
+  fs.writeFileSync(path.join(out, 'pids.json'), JSON.stringify({ child: child.pid }));
+  if (mode === 'sleep-detached') {
+    setInterval(() => {}, 1000);
+  } else {
+    fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ numTotalTests: 1 }));
+    fs.writeFileSync(path.join(out, 'cov', '1234-abcdef.json'), JSON.stringify({ version: 1, tests: [] }));
+    process.exit(0);
+  }
+} else if (mode === 'sleep') {
   const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
   fs.writeFileSync(path.join(out, 'pids.json'), JSON.stringify({ self: process.pid, child: child.pid }));
   setInterval(() => {}, 1000);
@@ -211,10 +223,10 @@ def test_vitest_bin_resolving_outside_node_modules_is_refused(tmp_path, monkeypa
     resolved = resolve_tooling(root)
 
     assert isinstance(resolved, NotRunnable)
-    assert "does not resolve inside node_modules" in resolved.cause
+    assert "does not resolve inside the project" in resolved.cause
 
 
-def test_symlinked_node_modules_pointing_elsewhere_is_allowed(tmp_path, monkeypatch):
+def _app_with_node_modules_symlink(tmp_path, monkeypatch):
     shared = _project(tmp_path, name="shared")
     app = tmp_path / "app"
     app.mkdir()
@@ -222,8 +234,56 @@ def test_symlinked_node_modules_pointing_elsewhere_is_allowed(tmp_path, monkeypa
     (app / "node_modules").symlink_to(shared / "node_modules", target_is_directory=True)
     monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: "/usr/bin/node")
     monkeypatch.setattr(js_runner, "_node_version", lambda node: "v1.2.3")
+    return app
 
-    assert isinstance(resolve_tooling(app), JsTooling)
+
+def test_node_modules_symlinked_outside_the_project_is_refused_with_a_layout_fix(tmp_path, monkeypatch, capsys):
+    app = _app_with_node_modules_symlink(tmp_path, monkeypatch)
+
+    resolved = resolve_tooling(app)
+
+    assert isinstance(resolved, NotRunnable)
+    assert resolved.cause == "node_modules/.bin/vitest does not resolve inside the project"
+    assert "hoisted and monorepo node_modules layouts are not supported yet" in resolved.fix
+    line = skipped_line(resolved)
+    assert line.startswith("JavaScript skipped: node_modules/.bin/vitest does not resolve inside the project. Fix: npm install")
+    assert line.endswith("Continuing Python-only.")
+
+
+def test_vitest_bin_symlinked_outside_the_project_is_refused(tmp_path, monkeypatch):
+    app = _project(tmp_path, node_modules=False, name="app")
+    outside = _project(tmp_path, name="elsewhere")
+    (app / "node_modules" / ".bin").mkdir(parents=True)
+    (app / "node_modules" / ".bin" / "vitest").symlink_to(outside / "node_modules" / "vitest" / "vitest.mjs")
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: "/usr/bin/node")
+
+    assert isinstance(resolve_tooling(app), NotRunnable)
+
+
+def test_the_bound_is_the_project_root_not_the_js_subdirectory(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    web = _project(repo, name="web")
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: "/usr/bin/node")
+    monkeypatch.setattr(js_runner, "_node_version", lambda node: "v1.2.3")
+
+    assert isinstance(resolve_tooling(web, repo), JsTooling)
+    assert isinstance(resolve_tooling(web, tmp_path / "unrelated"), NotRunnable)
+
+
+@pytest.mark.parametrize("version,runnable", [("3.2.4", False), ("2.0.0", False), ("4.0.0", True), ("5.1.1", True)])
+def test_old_vitest_is_gated_by_a_minimum_version(tmp_path, monkeypatch, version, runnable):
+    root = _project(tmp_path)
+    (root / "node_modules" / "vitest" / "package.json").write_text(json.dumps({"version": version}))
+    monkeypatch.setattr(js_runner.shutil, "which", lambda name, *a, **k: "/usr/bin/node")
+    monkeypatch.setattr(js_runner, "_node_version", lambda node: "v1.2.3")
+
+    resolved = resolve_tooling(root)
+
+    assert isinstance(resolved, JsTooling) is runnable
+    if not runnable:
+        assert resolved.cause == f"vitest {version} is too old (per-test capture needs 4 or newer)"
+        assert resolved.fix == "npm install --save-dev vitest@latest"
 
 
 def test_module_spawns_only_the_version_probe_and_the_vitest_argv():
@@ -281,6 +341,8 @@ def test_env_adds_only_via_variables_and_drops_stale_ones(tmp_path, monkeypatch)
     "--output-file", "--reporter=verbose", "--reporter", "--setupFiles=x.js", "--pool=threads", "--isolate",
     "--no-isolate", "--coverage", "--coverage.enabled", "--coverage.provider=istanbul", "--watch", "-w",
     "--no-watch", "--ui", "--browser", "--inspect-brk", "--environment=jsdom", "--shard=1/2",
+    "-uc", "-cu", "-wu", "-ur=/etc", "--outputFile.json=/tmp/x", "--poolOptions.forks.execArgv=x",
+    "--config.root=/etc", "--coverage.reporter=json", "--reporter.verbose",
 ])
 def test_denied_js_args_are_rejected(value):
     with pytest.raises(InvalidJsArg):
@@ -289,7 +351,7 @@ def test_denied_js_args_are_rejected(value):
 
 @pytest.mark.parametrize("value", [
     "--bail", "--bail=1", "tests/js/utils.test.js", "-t", "-t=esc", "--testTimeout=5000", "--passWithNoTests",
-    "--retry=2", "utils", "--update", "-u",
+    "--retry=2", "utils", "--update", "-u", "-ut", "--testNamePattern=a.b", "--exclude=build/**",
 ])
 def test_allowed_js_args_pass_through(value):
     assert validate_js_args([value]) == [value]
@@ -417,6 +479,34 @@ def test_timeout_kills_the_whole_process_group(tmp_path, monkeypatch):
             pytest.fail(f"process {pid} survived the timeout")
 
 
+@pytest.mark.parametrize("value", ["nan", "NaN", "inf", "-inf", "infinity", "0", "-5", "-0.0", "", "abc", "1e999", None])
+def test_unusable_timeouts_are_rejected(value):
+    assert js_runner.clamp_timeout(value) is None
+
+
+@pytest.mark.parametrize("value,expected", [("30", 30), ("0.2", 1.0), ("86400", 86400), ("999999999", js_runner.MAX_TIMEOUT_SECONDS)])
+def test_usable_timeouts_are_clamped_into_a_finite_range(value, expected):
+    assert js_runner.clamp_timeout(value) == expected
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1", "0", "abc"])
+def test_timeout_env_with_garbage_falls_back_to_the_default(monkeypatch, value):
+    monkeypatch.setenv("VIA_JS_TIMEOUT", value)
+
+    assert js_runner._timeout_seconds(None) == js_runner.DEFAULT_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "-3", "0", "soon"])
+def test_cli_rejects_unusable_js_timeout_at_parse_time(value, capsys):
+    from via.__main__ import _create_parser
+
+    with pytest.raises(SystemExit) as exit_info:
+        _create_parser().parse_args(["coverage", "run", f"--js-timeout={value}"])
+
+    assert exit_info.value.code == 2
+    assert "invalid timeout" in capsys.readouterr().err
+
+
 def test_timeout_env_is_bounded(monkeypatch):
     monkeypatch.setenv("VIA_JS_TIMEOUT", "30")
     assert js_runner._timeout_seconds(None) == 30
@@ -433,6 +523,49 @@ def test_run_without_tooling_reports_instead_of_raising(tmp_path):
     result = run_vitest(tmp_path, JsPlan(JsDetection()))
 
     assert not result.ok and result.reason
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:
+        return "Z" not in Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return True
+
+
+def _wait_gone(pids, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and any(_alive(p) for p in pids):
+        time.sleep(0.05)
+    return [p for p in pids if _alive(p)]
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["leave-background", "leave-detached"])
+def test_children_left_behind_after_a_normal_exit_are_swept(tmp_path, monkeypatch, mode):
+    root = _project(tmp_path, fake=True)
+    monkeypatch.setenv("FAKE_MODE", mode)
+
+    result = run_vitest(root, _plan(root))
+
+    pids = list(json.loads((root / ".via" / "js" / "pids.json").read_text()).values())
+    assert result.ok
+    assert _wait_gone(pids) == [], "a child process outlived the run"
+
+
+@needs_node
+def test_a_detached_sleeper_does_not_survive_a_timeout(tmp_path, monkeypatch):
+    root = _project(tmp_path, fake=True)
+    monkeypatch.setenv("FAKE_MODE", "sleep-detached")
+
+    result = run_vitest(root, _plan(root), timeout=2)
+
+    pids = list(json.loads((root / ".via" / "js" / "pids.json").read_text()).values())
+    assert "timed out" in result.reason
+    assert _wait_gone(pids) == []
 
 
 # --- workspace (C6, C7, C12) --------------------------------------------------------------------
