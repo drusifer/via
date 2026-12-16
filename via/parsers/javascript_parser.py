@@ -199,10 +199,8 @@ class JavaScriptParser(ParserABC):
 # ---------------------------------------------------------------------------
 
 def _tree_has_error(node) -> bool:
-    """Return True if the tree contains any ERROR or MISSING nodes."""
-    if node.type in ('ERROR', 'MISSING'):
-        return True
-    return any(_tree_has_error(child) for child in node.children)
+    """Return True if the tree contains any ERROR or MISSING nodes (non-recursive, C26)."""
+    return bool(node.has_error)
 
 
 def _first_error_line(root) -> Optional[int]:

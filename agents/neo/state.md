@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update:** Switch S8 + Morpheus nits fixed (iterative body analyzers and `node.has_error`, deep-nesting regression tests; adapter/label/index nits). Declined adding idx_test_runs_language to CREATE_INDEXES (breaks v8 upgrade: indexes run before ALTER); comment added. Fixed flaky test_web_server port-pair test. Awaiting Switch re-gate and Trin UAT 1.5.
 - **Update:** Tasks 1.2 (adapter seam, `via/commands/test_languages.py`, additive payload keys `lang/kpis_by_lang/languages`, golden unchanged) and 1.3 (schema v9, per-language store methods and import_contexts) done and committed locally; awaiting Morpheus Task 1.4 review.
 - **Status:** Sprint 29 Task 1.0 done and committed locally (TSX grammar routing + visible `Parse warnings`).
 - **Assigned to:** Neo

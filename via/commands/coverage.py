@@ -25,6 +25,7 @@ from .coverage_report import (
     DEFAULT_SLOW_THRESHOLD,
     generate_coverage_report,
 )
+from via.commands.test_languages import ADAPTERS
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
@@ -37,7 +38,6 @@ from via.parsers.registry import ParserRegistry
 TEST_SYMBOL_FILE_PATH = '<test>'
 COVERAGE_ARTIFACT_FILE_PATH = '<coverage>'
 TEST_RUNS_JSON_NAME = 'test_runs.json'
-_LANGUAGE_LABELS = {'python': 'Python', 'javascript': 'JavaScript'}
 def _iter_symbol_ranges(parse_result) -> Iterable[tuple[str, str, str | None, int, int]]:
     """Yield (name, type, parent, start, end) tuples from a parse result."""
     for cls in parse_result.classes:
@@ -294,7 +294,7 @@ def import_contexts(project_root: str, data_path: str, language: str = 'python')
                     "isn't intended."
                 )
             else:
-                label = _LANGUAGE_LABELS.get(language, language)
+                label = ADAPTERS[language].name if language in ADAPTERS else language
                 print(
                     f"Warning: {label}: this import covers {new_test_count} tests, "
                     f"{previous_test_count} were previously tracked. Continuing "

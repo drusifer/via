@@ -10,7 +10,7 @@ TLDR:
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Type
 
 __test__ = False  # not a pytest collection target despite the Test* names
 
@@ -20,13 +20,9 @@ class TestLanguageAdapter(ABC):
 
     __test__ = False
 
-    language: str
-    label: str
-    default_slow_threshold: float
-
-    @abstractmethod
-    def parse_test_id(self, test_id: str) -> Optional[Tuple[str, Optional[str], str]]:
-        """Split a test id into (file, class-or-None, test name), or None if foreign."""
+    language: str  # 'python' | 'javascript'
+    name: str  # short display name used in messages, e.g. 'JavaScript'
+    label: str  # report label, e.g. 'JavaScript (vitest)'
 
     @abstractmethod
     def test_ast_info(
@@ -51,12 +47,8 @@ class PythonAdapter(TestLanguageAdapter):
     """pytest / coverage.py implementation; thin wrappers over the existing functions."""
 
     language = 'python'
+    name = 'Python'
     label = 'Python (pytest)'
-    default_slow_threshold = 0.5
-
-    def parse_test_id(self, test_id):
-        from via.web.api.coverage import _parse_test_nodeid
-        return _parse_test_nodeid(test_id)
 
     def test_ast_info(self, test_id, index_root, cache):
         from via.commands.coverage_report import _lookup_test_ast_info
@@ -79,14 +71,11 @@ class JavaScriptAdapter(TestLanguageAdapter):
     """vitest implementation; stubbed until Phases 3 and 4."""
 
     language = 'javascript'
+    name = 'JavaScript'
     label = 'JavaScript (vitest)'
-    default_slow_threshold = 0.1
 
     def _pending(self):
         raise NotImplementedError("JavaScript test analysis is not implemented yet (Sprint 29 Phases 3/4)")
-
-    def parse_test_id(self, test_id):
-        self._pending()
 
     def test_ast_info(self, test_id, index_root, cache):
         self._pending()
@@ -99,3 +88,9 @@ class JavaScriptAdapter(TestLanguageAdapter):
 
     def test_efficiency(self, store):
         self._pending()
+
+
+ADAPTERS: Dict[str, Type[TestLanguageAdapter]] = {
+    PythonAdapter.language: PythonAdapter,
+    JavaScriptAdapter.language: JavaScriptAdapter,
+}

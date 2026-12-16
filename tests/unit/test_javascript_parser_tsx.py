@@ -179,3 +179,40 @@ def test_hostile_filename_escaped_in_index_output(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "\x1b[31m" not in r.stdout
     assert "a\\x1b[31mb.tsx: syntax error near line 1" in r.stdout
+
+
+# ---- C26 / S8: deep trees never raise RecursionError nor drop a file silently ----
+
+def _deep_source(ext, depth):
+    inner = "[" * depth + "1" + "]" * depth
+    jsx = "<div>" * depth + "x" + "</div>" * depth
+    body = jsx if ext in (".jsx", ".tsx") else inner
+    return (f"export function deep() {{ fetch('/a'); return {body}; }}\n"
+            f"export const top = {inner};\n").encode()
+
+
+@pytest.mark.parametrize("depth", [5000, 50000])
+@pytest.mark.parametrize("ext", [".js", ".jsx", ".tsx", ".ts"])
+def test_deep_nesting_does_not_raise_recursion_error(parser, ext, depth):
+    r = parser.parse("deep" + ext, _deep_source(ext, depth))
+    # Either parsed (symbols present) or reported with a parse_error; never an exception.
+    assert r.parse_error is not None or "deep" in {f.name for f in r.functions}
+
+
+@pytest.mark.parametrize("ext", [".js", ".jsx", ".tsx"])
+def test_deep_valid_file_is_parsed_and_not_failed(tmp_path, ext):
+    (tmp_path / ("deep" + ext)).write_bytes(_deep_source(ext, 5000))
+    r = _run_index(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "Failed files:            0" in r.stdout
+    assert "RecursionError" not in r.stdout + r.stderr
+
+
+def test_unparseable_deep_file_is_reported_not_dropped(tmp_path):
+    src = b"const x = " + b"[" * 50000 + b";\n"
+    (tmp_path / "deep.tsx").write_bytes(src)
+    r = _run_index(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "Failed files:            0" in r.stdout
+    assert "Parse warnings: 1 file(s)" in r.stdout
+    assert "  deep.tsx: syntax error near line 1" in r.stdout

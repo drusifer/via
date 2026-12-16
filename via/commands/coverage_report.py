@@ -9,6 +9,7 @@ TLDR:
 """
 
 import ast
+import copy
 import hashlib
 import json
 import os
@@ -23,9 +24,9 @@ import coverage
 from coverage.results import Numbers
 
 from via.commands.source_roots import is_excluded_path
+from via.commands.test_languages import PythonAdapter
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
-from via.commands.test_languages import PythonAdapter
 from via.db.store import DatabaseStore
 from via.web.api.coverage import (
     _drop_redundant_class_rows,
@@ -958,7 +959,7 @@ def build_test_quality_data(
         'symbols': symbol_index,
         # Additive multi-language keys (ADR-29-4); Python-only values until Phase 4.
         'lang': adapter.language,
-        'kpis_by_lang': {adapter.language: kpis},
+        'kpis_by_lang': {adapter.language: copy.deepcopy(kpis)},
         'languages': [{
             'id': adapter.language,
             'label': adapter.label,

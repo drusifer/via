@@ -142,7 +142,8 @@ CREATE_INDEXES = [
     # Line offsets index
     "CREATE INDEX IF NOT EXISTS idx_line_offsets_file ON line_offsets(file_id);",
 
-    # NOTE: idx_symbols_mtime, idx_symbols_language, idx_symbols_subtype are
+    # NOTE: idx_symbols_mtime, idx_symbols_language, idx_symbols_subtype and
+    # idx_test_runs_language (v9) are
     # intentionally absent here — they are created inside the v5/v6 migration
     # blocks in store.initialize_schema() so that the ALTER TABLE always runs first.
 ]

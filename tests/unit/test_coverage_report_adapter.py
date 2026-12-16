@@ -12,9 +12,7 @@ def test_adapter_is_abstract():
 
 def test_python_adapter_wraps_existing_functions():
     a = PythonAdapter()
-    assert (a.language, a.default_slow_threshold) == ('python', 0.5)
-    assert a.parse_test_id('tests/t.py::TestX::test_y') == ('tests/t.py', 'TestX', 'test_y')
-    assert a.parse_test_id('tests/t.py::test_y') == ('tests/t.py', None, 'test_y')
+    assert (a.language, a.name, a.label) == ('python', 'Python', 'Python (pytest)')
 
 
 def test_python_adapter_ast_info_unknown_test_is_empty(tmp_path):
@@ -22,7 +20,6 @@ def test_python_adapter_ast_info_unknown_test_is_empty(tmp_path):
 
 
 @pytest.mark.parametrize('call', [
-    lambda a: a.parse_test_id('x'),
     lambda a: a.test_ast_info('x', '.', {}),
     lambda a: a.overlap_sets('x'),
     lambda a: a.module_coverage('x', '.'),
@@ -30,6 +27,6 @@ def test_python_adapter_ast_info_unknown_test_is_empty(tmp_path):
 ])
 def test_javascript_adapter_is_a_stub(call):
     a = JavaScriptAdapter()
-    assert (a.language, a.default_slow_threshold) == ('javascript', 0.1)
+    assert (a.language, a.name) == ('javascript', 'JavaScript')
     with pytest.raises(NotImplementedError):
         call(a)

@@ -91,8 +91,10 @@ class _BodyAnalyzer(ABC):
     """Walk a JS/TS AST function body, collecting entities without crossing
     nested function boundaries.
 
-    Subclasses implement _walk() with their specific node-matching logic.
-    The shared entry point is collect().
+    The walk is iterative (explicit stack, C26) so pathologically deep trees
+    cannot raise RecursionError. Subclasses implement `_visit`, which records
+    entities for one node and returns the child nodes to continue into, in
+    document order. The shared entry point is collect().
     """
 
     def collect(
@@ -106,11 +108,16 @@ class _BodyAnalyzer(ABC):
     ) -> list:
         """Walk *root_node* and return all collected entities."""
         out: list = []
-        self._walk(root_node, content, caller_name, caller_type, caller_parent, out)
+        stack = [root_node]
+        while stack:
+            node = stack.pop()
+            stack.extend(reversed(
+                self._visit(node, content, caller_name, caller_type, caller_parent, out)
+            ))
         return out
 
     @abstractmethod
-    def _walk(
+    def _visit(
         self,
         node,
         content: bytes,
@@ -118,104 +125,66 @@ class _BodyAnalyzer(ABC):
         caller_type: str,
         caller_parent: Optional[str],
         out: list,
-    ) -> None:
-        """Subclass implements the specific node-matching and recursion logic."""
+    ) -> list:
+        """Record entities for *node*; return the children to visit next."""
+
+
+def _call_entity(node, callee, caller_name, caller_type, caller_parent) -> CallEntity:
+    return CallEntity(
+        caller_name=caller_name,
+        callee_name=callee,
+        line_number=_node_line_start(node),
+        byte_offset=node.start_byte,
+        byte_length=node.end_byte - node.start_byte,
+        caller_type=caller_type,
+        caller_parent=caller_parent,
+    )
+
+
+def _call_args(node) -> list:
+    args = node.child_by_field_name('arguments')
+    return [args] if args else []
 
 
 class _CallBodyAnalyzer(_BodyAnalyzer):
     """Collect all JS/TS function and method call expressions."""
 
-    def _walk(self, node, content, caller_name, caller_type, caller_parent, out):
+    def _visit(self, node, content, caller_name, caller_type, caller_parent, out):
         if node.type == 'call_expression':
             callee = _get_callee_name(node, content)
             if callee:
-                out.append(CallEntity(
-                    caller_name=caller_name,
-                    callee_name=callee,
-                    line_number=_node_line_start(node),
-                    byte_offset=node.start_byte,
-                    byte_length=node.end_byte - node.start_byte,
-                    caller_type=caller_type,
-                    caller_parent=caller_parent,
-                ))
-            # Recurse into arguments for chained calls and callbacks
-            args = node.child_by_field_name('arguments')
-            if args:
-                self._walk(args, content, caller_name, caller_type, caller_parent, out)
-            return
-
-        for child in node.children:
-            if child.type == 'call_expression':
-                callee = _get_callee_name(child, content)
-                if callee:
-                    out.append(CallEntity(
-                        caller_name=caller_name,
-                        callee_name=callee,
-                        line_number=_node_line_start(child),
-                        byte_offset=child.start_byte,
-                        byte_length=child.end_byte - child.start_byte,
-                        caller_type=caller_type,
-                        caller_parent=caller_parent,
-                    ))
-                args = child.child_by_field_name('arguments')
-                if args:
-                    self._walk(args, content, caller_name, caller_type, caller_parent, out)
-            elif child.type not in _FUNCTION_BOUNDARIES:
-                self._walk(child, content, caller_name, caller_type, caller_parent, out)
+                out.append(_call_entity(node, callee, caller_name, caller_type, caller_parent))
+            return _call_args(node)  # chained calls and callbacks live in the arguments
+        return [c for c in node.children
+                if c.type == 'call_expression' or c.type not in _FUNCTION_BOUNDARIES]
 
 
 class _HttpCallBodyAnalyzer(_BodyAnalyzer):
     """Collect HTTP call expressions (fetch, axios, XMLHttpRequest)."""
 
-    def _walk(self, node, content, caller_name, caller_type, caller_parent, out):
+    def _visit(self, node, content, caller_name, caller_type, caller_parent, out):
         if node.type == 'call_expression':
             target = _get_http_target(node, content)
             if target:
-                out.append(CallEntity(
-                    caller_name=caller_name,
-                    callee_name=target,
-                    line_number=_node_line_start(node),
-                    byte_offset=node.start_byte,
-                    byte_length=node.end_byte - node.start_byte,
-                    caller_type=caller_type,
-                    caller_parent=caller_parent,
-                ))
-            args = node.child_by_field_name('arguments')
-            if args:
-                self._walk(args, content, caller_name, caller_type, caller_parent, out)
-            return
-
+                out.append(_call_entity(node, target, caller_name, caller_type, caller_parent))
+            return _call_args(node)
+        nxt = []
         for child in node.children:
-            self._visit_child(child, content, caller_name, caller_type, caller_parent, out)
-
-    def _visit_child(self, child, content, caller_name, caller_type, caller_parent, out):
-        if child.type == 'call_expression':
-            target = _get_http_target(child, content)
-            if target:
-                out.append(CallEntity(
-                    caller_name=caller_name,
-                    callee_name=target,
-                    line_number=_node_line_start(child),
-                    byte_offset=child.start_byte,
-                    byte_length=child.end_byte - child.start_byte,
-                    caller_type=caller_type,
-                    caller_parent=caller_parent,
-                ))
-            args = child.child_by_field_name('arguments')
-            if args:
-                self._walk(args, content, caller_name, caller_type, caller_parent, out)
-        elif child.type == 'new_expression':
-            ctor = child.child_by_field_name('constructor')
-            if ctor and _node_text(ctor, content) == 'XMLHttpRequest':
-                self._walk(child, content, caller_name, caller_type, caller_parent, out)
-        elif child.type not in _FUNCTION_BOUNDARIES:
-            self._walk(child, content, caller_name, caller_type, caller_parent, out)
+            if child.type == 'call_expression':
+                nxt.append(child)
+            elif child.type == 'new_expression':
+                ctor = child.child_by_field_name('constructor')
+                if ctor and _node_text(ctor, content) == 'XMLHttpRequest':
+                    nxt.append(child)
+            elif child.type not in _FUNCTION_BOUNDARIES:
+                nxt.append(child)
+        return nxt
 
 
 class _StringConstantBodyAnalyzer(_BodyAnalyzer):
     """Collect string literal constants within a function or method body."""
 
-    def _walk(self, node, content, caller_name, caller_type, caller_parent, out):
+    def _visit(self, node, content, caller_name, caller_type, caller_parent, out):
         if node.type in ('string', 'template_string'):
             value = _normalize_js_string(_node_text(node, content))
             if value:
@@ -228,20 +197,6 @@ class _StringConstantBodyAnalyzer(_BodyAnalyzer):
                     owner_type=caller_type,
                     owner_parent=caller_parent,
                 ))
-            return
-
-        for child in node.children:
-            if child.type in ('string', 'template_string'):
-                value = _normalize_js_string(_node_text(child, content))
-                if value:
-                    out.append(StringConstantEntity(
-                        value=value,
-                        line_number=_node_line_start(child),
-                        byte_offset=child.start_byte,
-                        byte_length=child.end_byte - child.start_byte,
-                        owner_name=caller_name,
-                        owner_type=caller_type,
-                        owner_parent=caller_parent,
-                    ))
-            elif child.type not in _FUNCTION_BOUNDARIES:
-                self._walk(child, content, caller_name, caller_type, caller_parent, out)
+            return []
+        return [c for c in node.children
+                if c.type in ('string', 'template_string') or c.type not in _FUNCTION_BOUNDARIES]

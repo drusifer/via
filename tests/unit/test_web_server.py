@@ -38,6 +38,19 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+def _free_port_pair() -> int:
+    """Return p such that both p and p+1 are free (parallel tests race for ephemeral ports)."""
+    for _ in range(50):
+        p = _free_port()
+        try:
+            with socket.socket() as s:
+                s.bind(("", p + 1))
+        except OSError:
+            continue
+        return p
+    raise RuntimeError("no adjacent free ports")
+
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -88,7 +101,7 @@ class TestWebServerPortSelection:
 
     def test_auto_selects_next_free_port_when_first_busy(self):
         # Bind port p ourselves so WebServer must fall through to p+1
-        p = _free_port()
+        p = _free_port_pair()
         blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         blocker.bind(("", p))
