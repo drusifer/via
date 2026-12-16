@@ -80,6 +80,8 @@ exclude = ["agents*", "tests*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Fixture projects are test data run by their own tooling, never collected by the repo suite.
+norecursedirs = ["tests/fixtures/coverage_projects", "node_modules", ".git", ".venv", "*.egg-info"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

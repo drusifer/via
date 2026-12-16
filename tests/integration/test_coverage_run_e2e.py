@@ -128,12 +128,20 @@ def test_coverage_run_step_one_repeats_parse_warnings(tmp_path):
     _make_project(tmp_path)
     (tmp_path / "bad.tsx").write_text("export function ok() { return 1; }\nconst x = (;\n")
     out = tmp_path / "report.html"
-    for _ in range(2):  # the second run is incremental: the warning must survive it
-        result = _real_subprocess_run(
+
+    def run_once():
+        return _real_subprocess_run(
             [sys.executable, "-m", "via", "coverage", "run", "-o", str(out), "--source", "app",
              "--", "-q", "-p", "no:cacheprovider"],
             capture_output=True, text=True, timeout=240, cwd=str(tmp_path),
         )
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "Parse warnings: 1 file(s)" in result.stdout
-        assert "  bad.tsx: syntax error near line 2" in result.stdout
+
+    first = run_once()
+    second = run_once()  # incremental: the warning must survive it
+
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "Parse warnings: 1 file(s)" in first.stdout
+    assert "  bad.tsx: syntax error near line 2" in first.stdout
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "Parse warnings: 1 file(s)" in second.stdout
+    assert "  bad.tsx: syntax error near line 2" in second.stdout

@@ -4,20 +4,20 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
-- **Recent decisions:** Sprint 29 Phase 0 UAT (Task 0.5) PASS.
-- **Key findings:** `via coverage run` on this repo: Auto-detected Python sources: via; 1569 tests in report. Scratch scenarios (fallback Note literal, --source ., explicit pkg, auto+x exit 2, failing test still reports, symlinked .via refused, sibling-dir .coverage kept, hostile names escaped/dropped) all pass. make test 1568 pass/1 skip; npm test 129; make test-e2e 28; make security and security-scan-js clean.
-- **Important notes:** Minor: e2e leaves untracked screenshot dir for hostile-values test; test_result_is_printable_with_a_strict_codec flagged no-asserts (implicit encode).
+- **Recent decisions:** Sprint 29 Task 2.0 done: eight fixture projects under tests/fixtures/coverage_projects (py_only, js_only, mixed, node_missing + py_src_layout, js_src_layout, monorepo, nothing_found); helpers tests/coverage_projects.py, fixture `coverage_project` in tests/conftest.py.
+- **Key findings:** vitest 5 uses `oxc.jsx` (classic, local h()) for .tsx; node_modules symlinked per tmp copy; 20 fixture tests in 8 s; make test 1657 pass/1 skip.
+- **Important notes:** pyproject norecursedirs added so repo pytest ignores fixture projects. Conditional-only smell in parse-warnings e2e test fixed.
 
 ## Current Task
 - **Status:** Complete
 - **Assigned to:** Trin
-- **Description:** Sprint 29 Task 1.1 golden characterization tests (tests/unit/test_coverage_report_golden.py, golden in tests/fixtures/golden/; update with VIA_UPDATE_GOLDEN=1). 7 tests green, 0.13s.
+- **Description:** Sprint 29 Task 2.0 fixtures.
 - **Progress:** 100%
 - **Blockers:** None
 
 ## Next Steps
-- **Immediate next action:** Announce '1.1 green - 1.2 may start' once Neo's Task 1.0 is committed.
-- **Waiting on:** Neo commit of Task 1.0
+- **Immediate next action:** Neo uses fixtures for Tasks 2.1-2.3; Trin verifies Phase 2 afterwards.
+- **Waiting on:** Neo
 
 ---
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-16*
