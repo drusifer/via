@@ -745,17 +745,55 @@ def test_python_intent_detection(tmp_path, files, expected):
 
 # --- large-suite note (ADR-29-1 amendment A1) -----------------------------------------------------
 
-@pytest.mark.parametrize("count,noted", [(0, False), (499, False), (500, False), (501, True), (5000, True)])
-def test_large_js_suites_get_a_one_line_capture_cost_note(coverage_project, fake_runs, node_present, monkeypatch, capsys, count, noted):
+def _note(tests):
+    return (
+        f"Note: JS capture adds about {tests * 0.007:.0f} s for {tests} tests (about 7 ms per test on jsdom suites). "
+        "Use --no-js to skip JavaScript or --js-arg to narrow the run."
+    )
+
+
+def _run_with_count(coverage_project, monkeypatch, count, previous=None):
+    project = coverage_project("js_only", link_node_modules=True)
+    if previous is not None:
+        (project / ".via").mkdir(exist_ok=True)
+        (project / ".via" / "js").mkdir(exist_ok=True)
+        (project / ".via" / "js" / "results.json").write_text(json.dumps({"numTotalTests": previous}))
     monkeypatch.setattr(
         coverage_run.js_runner, "run_vitest",
         lambda *a, **k: js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=count, worker_files=1),
     )
+    run_pipeline(str(project))
 
-    run_pipeline(str(coverage_project("js_only", link_node_modules=True)))
 
-    notes = [ln for ln in _lines(capsys) if "per-test capture adds" in ln]
-    assert notes == (["Note: per-test capture adds about 7 ms per test on jsdom suites; JS capture may take longer on this project."] if noted else [])
+def test_the_literal_for_501_tests(coverage_project, fake_runs, node_present, monkeypatch, capsys):
+    _run_with_count(coverage_project, monkeypatch, 501)
+
+    assert [ln for ln in _lines(capsys) if "JS capture adds" in ln] == [
+        "Note: JS capture adds about 4 s for 501 tests (about 7 ms per test on jsdom suites). "
+        "Use --no-js to skip JavaScript or --js-arg to narrow the run."
+    ]
+
+
+@pytest.mark.parametrize("count,noted", [(0, False), (499, False), (500, False), (501, True), (5000, True)])
+def test_note_threshold_after_the_run(coverage_project, fake_runs, node_present, monkeypatch, capsys, count, noted):
+    _run_with_count(coverage_project, monkeypatch, count)
+
+    assert [ln for ln in _lines(capsys) if "JS capture adds" in ln] == ([_note(count)] if noted else [])
+
+
+@pytest.mark.parametrize("previous,noted", [(500, False), (501, True)])
+def test_note_is_printed_before_the_capture_step_when_a_previous_run_is_known(
+    coverage_project, fake_runs, node_present, monkeypatch, capsys, previous, noted
+):
+    _run_with_count(coverage_project, monkeypatch, previous, previous=previous)
+
+    out = _lines(capsys)
+    notes = [i for i, ln in enumerate(out) if "JS capture adds" in ln]
+    assert len(notes) == (1 if noted else 0)  # exactly once: not repeated after the run
+    if noted:
+        assert out[notes[0]] == _note(previous)
+        assert notes[0] < out.index(next(ln for ln in out if "Running JavaScript tests" in ln)) + 3
+        assert out.index(next(ln for ln in out if "Running JavaScript tests" in ln)) < notes[0]
 
 
 def test_the_threshold_is_a_named_constant():

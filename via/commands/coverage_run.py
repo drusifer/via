@@ -229,6 +229,7 @@ class PipelineContext:
     js_roots: list[str] = field(default_factory=list)
     js_whole_project: bool = False
     js_result: js_runner.JsRunResult | None = None
+    large_suite_noted: bool = False
     python_ran: bool = True  # False when pytest collected nothing and JavaScript carries the run
 
 
@@ -280,9 +281,19 @@ def _step_pytest(ctx: PipelineContext) -> int:
     return EXIT_SUCCESS
 
 
+def _print_large_suite_note(ctx: "PipelineContext", tests: int) -> None:
+    """Print the big-suite capture-cost Note at most once per run."""
+    note = js_runner.large_suite_note(tests)
+    if note and not ctx.large_suite_noted:
+        print(safe_display(note, limit=400))
+        ctx.large_suite_noted = True
+
+
 def _step_vitest(ctx: PipelineContext) -> int:
     explicit = None if ctx.requested_js_sources == [AUTO_SOURCE] else ctx.requested_js_sources
     pruning = None if ctx.js_whole_project else (ctx.js_roots if explicit else None)
+    # The test count is only known from a previous run's report; later runs warn before capturing.
+    _print_large_suite_note(ctx, js_runner.tests_reported(ctx.root / ".via" / "js"))
     result = js_runner.run_vitest(
         ctx.root, ctx.js_plan, ctx.js_args, explicit_roots=pruning, timeout=ctx.js_timeout,
     )
@@ -293,9 +304,7 @@ def _step_vitest(ctx: PipelineContext) -> int:
             return EXIT_ERROR
         print(js_runner.not_run_line(result.reason))
         return EXIT_SUCCESS
-    note = js_runner.large_suite_note(result.tests_ran)
-    if note:
-        print(note)
+    _print_large_suite_note(ctx, result.tests_ran)  # first run of a big suite: nothing was known beforehand
     if result.unmapped_files:
         print(js_runner.unmapped_warning(result.unmapped_files))
     if result.exit_code == 1:

@@ -503,11 +503,18 @@ def count_unmapped_files(js_dir: Path) -> int:
 LARGE_SUITE_TESTS = 500  # above this many tests the per-test capture cost is worth a heads-up
 
 
-def large_suite_note(tests_ran: int) -> str | None:
-    """A one-line heads-up for big suites (capture costs roughly 7 ms per test on jsdom), else None."""
-    if tests_ran <= LARGE_SUITE_TESTS:
+def large_suite_note(tests: int) -> str | None:
+    """A one-line heads-up for big suites (capture costs roughly 7 ms per test on jsdom), else None.
+
+    `--js-arg` can narrow a run: test-file paths and `-t <name>` filters are allowed arguments.
+    """
+    if tests <= LARGE_SUITE_TESTS:
         return None
-    return "Note: per-test capture adds about 7 ms per test on jsdom suites; JS capture may take longer on this project."
+    seconds = f"{tests * 0.007:.0f}"
+    return (
+        f"Note: JS capture adds about {seconds} s for {tests} tests (about 7 ms per test on jsdom suites). "
+        "Use --no-js to skip JavaScript or --js-arg to narrow the run."
+    )
 
 
 def unmapped_warning(count: int) -> str:
