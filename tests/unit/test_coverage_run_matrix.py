@@ -108,9 +108,12 @@ def test_real_python_only_run_report_has_no_javascript_artifacts(coverage_projec
     assert run_pipeline(str(project), output_path=str(out), pytest_args=["tests/", "-q"]) == EXIT_SUCCESS
 
     html = out.read_text(encoding="utf-8")
-    assert "JavaScript: not run" not in html
-    assert "n/a (JS)" not in html
-    assert "JS (" not in html  # no JS language-filter button on a Python-only project
+    # The front end's fixed strings are always in the page; what a Python-only project must not have is JS data,
+    # which is what drives the banner, the JS cards and the filter (rendering is covered in tests/js/report.test.js).
+    data = json.loads(re.search(r"const DATA = (.*?);\n", html, re.S).group(1))
+    assert [e["id"] for e in data["languages"]] == ["python"]
+    assert {t["lang"] for t in data["tests"]} == {"python"}
+    assert list(data["kpis_by_lang"]) == ["python"]
 
 
 # --- mixed and js_only -------------------------------------------------------------------------
