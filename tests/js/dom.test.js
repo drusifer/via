@@ -435,6 +435,9 @@ describe('runQuery', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     }));
+    expect(typeof JSON.parse(mockFetch.mock.calls[0][1].body)).toBe('object');
+    expect(document.getElementById('result-count').textContent).toBe('0 results (1ms)');
+    expect(document.getElementById('empty-state').style.display).toBe('block');
     vi.unstubAllGlobals();
   });
 

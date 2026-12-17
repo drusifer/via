@@ -255,6 +255,8 @@ describe('loadCoverageView', () => {
 
     expect(mockFetch).toHaveBeenCalledWith('/api/coverage/hierarchy');
     expect(mockFetch).toHaveBeenCalledWith('/api/coverage/test-efficiency');
+    expect(document.getElementById('coverage-efficiency-empty').style.display).toBe('block');
+    expect(document.querySelectorAll('#coverage-efficiency-tbody tr').length).toBe(0);
     vi.unstubAllGlobals();
   });
 
@@ -416,9 +418,13 @@ describe('coverage renderers with hostile values', () => {
 
   it('efficiency table does not throw on non-numeric numeric fields', async () => {
     const { renderEfficiencyTable } = await getModule();
-    expect(() => renderEfficiencyTable([
+    renderEfficiencyTable([
       { test_id: 't', status: 'pass', duration_seconds: 'abc', symbols_per_second: {} },
-    ])).not.toThrow();
+    ]);
+    const tds = document.querySelectorAll('#coverage-efficiency-tbody td');
+    expect(tds[0].textContent).toBe('t');
+    expect(tds[2].textContent).toBe('—'); // non-numeric duration
+    expect(tds[5].textContent).toBe('—'); // non-numeric symbols_per_second
   });
 
   it('symbol detail renders line_number, signature and docstring as text', async () => {
