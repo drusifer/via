@@ -668,3 +668,15 @@ SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 17 files, 56 fi
 ### Verdict: **CLEARED** for Task 5.4 (Phase 5 gate). P5-1 through P5-5 verified fixed; open items are Info only (P5-6, P5-7). C26 (iterative walks, no `RecursionError`, extension-only routing), C11 follow-through and the under-root read check stand.
 security gate (phase 5): No blocking findings
 Severity: Info | Verdict: No blocking findings | Owner: @Neo (optional P5-6, P5-7)
+
+## 23. Board hygiene (2026-12-17): literal gate strings for Tasks 2.5 and 3.4 (Mouse retro 3/3)
+
+No new probes. Re-read of `via/commands/js_runner.py` plus `tests/unit/test_js_runner.py -k "clamp or timeout or outside or background or sweep or leftover or detach"` (37 passed).
+- S-A fixed: `resolve_tooling` requires the resolved vitest inside both the project root and `node_modules`; test `test_node_modules_symlinked_outside_the_project_is_refused_with_a_layout_fix`.
+- S-B fixed: `clamp_timeout` rejects nan, inf, non-positive, junk; parametrized tests.
+- S-D fixed (now behaviour-tested, not only "present"): `_kill_group` and `sweep_descendants` run after a normal exit; tests `leave-background` / `leave-detached` and `test_a_detached_sleeper_does_not_survive_a_timeout`.
+- Phase 3: S-I, S-J, S-K, S-L (s17) and S-N (s18, d118216) fixed. No Critical, High or Medium open anywhere; open items are Low P4-1 and Info only.
+
+security gate (phase 2): No blocking findings
+security gate (phase 3): No blocking findings
+Severity: Info | Verdict: No blocking findings | Owner: @Mouse (tick 2.5, 3.4)
