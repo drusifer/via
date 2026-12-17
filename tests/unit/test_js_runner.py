@@ -670,3 +670,12 @@ def test_not_run_line_format():
 
 def test_fixture_flag_is_consistent():
     assert isinstance(NODE_AVAILABLE, bool)
+
+
+@pytest.mark.parametrize("folder", ["agents", ".agents", ".claude", "htmlcov", "playwright-report", "test-results"])
+def test_detection_does_not_pick_a_vitest_project_inside_agent_or_output_folders(tmp_path, folder):
+    inside = tmp_path / folder
+    inside.mkdir()
+    (inside / "package.json").write_text(json.dumps({"devDependencies": {"vitest": "^5"}}))
+
+    assert detect_javascript(tmp_path).vitest_intent is False

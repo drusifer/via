@@ -40,11 +40,12 @@ from via.db.store import DatabaseStore
 from . import coverage as _coverage
 from .js_runner import COV_DIR_NAME, RESULTS_NAME, ROOTS_NAME
 from .source_roots import (
-    JS_NON_SOURCE_DIRS,
+    ALWAYS_EXCLUDED_SEGMENTS,
     JS_SOURCE_SUFFIXES,
     MAX_ROOTS,
     WHOLE_PROJECT,
     InvalidSourceRoot,
+    is_js_auto_excluded,
     parse_include_patterns,
     validate_source_root,
 )
@@ -73,7 +74,7 @@ MAX_JSON_DEPTH = 8
 
 WORKER_NAME = re.compile(r'[0-9]+-[0-9a-f]+\.json')
 TEST_FILE = re.compile(r'\.(test|spec)\.[cm]?[jt]sx?$')
-ALWAYS_EXCLUDED = frozenset({'node_modules', '.via', '.git'})
+ALWAYS_EXCLUDED = ALWAYS_EXCLUDED_SEGMENTS
 SOURCE_SUFFIXES = JS_SOURCE_SUFFIXES
 WORKER_STATUSES = frozenset({'pass', 'fail', 'skip', 'todo'})
 _DRIVE_LETTER = re.compile(r'^[A-Za-z]:')
@@ -153,7 +154,7 @@ def _under_roots(rel: str, roots: Optional[List[str]]) -> bool:
 def _excluded_by_location(parts: List[str], rel: str, roots: Optional[List[str]]) -> Optional[str]:
     if any(p in ALWAYS_EXCLUDED for p in parts) or TEST_FILE.search(rel):
         return 'excluded file'
-    if roots is None and any(p in JS_NON_SOURCE_DIRS or (p.startswith('.') and len(p) > 1) for p in parts[:-1]):
+    if roots is None and is_js_auto_excluded(rel):
         return 'excluded directory'
     if not _under_roots(rel, roots):
         return 'outside the source roots'

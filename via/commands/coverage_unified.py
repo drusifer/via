@@ -112,7 +112,7 @@ def _versions_text(versions: Dict[str, str]) -> Optional[str]:
 
 
 def _clean_roots(value: Any) -> Optional[List[str]]:
-    """The run's Python source roots: clean, project-relative, de-duplicated and bounded; None when unusable."""
+    """The run's source roots (either language): clean, project-relative, de-duplicated and bounded; None when unusable."""
     if not isinstance(value, list):
         return None
     roots: List[str] = []
@@ -147,7 +147,8 @@ def normalize_run_info(raw: Optional[Dict[str, Any]], root: Path) -> Optional[Di
             'versions': _clean_versions(info.get('versions')),
             'include': _clean_text(info.get('include'), root, 120),
             'scope': _clean_text(info.get('scope'), root),
-            'roots': _clean_roots(info.get('roots')) if lang == 'python' else None,
+            'roots': _clean_roots(info.get('roots')),
+            'explicit': lang == 'javascript' and bool(info.get('explicit')),  # roots came from --js-source
         }
     return clean
 
@@ -197,6 +198,7 @@ def _analyze(
     threshold: float,
     allow_missing_data: bool,
     source_roots: Optional[Sequence[str]] = None,
+    explicit_roots: bool = False,
 ) -> _Analysis:
     """Classify one language's tests with that language's own overlap pool, threshold and KPIs."""
     result = _Analysis(adapter)
@@ -208,7 +210,7 @@ def _analyze(
 
     try:
         overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(data_ref)
-        mod_cov = adapter.module_coverage(data_ref, store.index_root)
+        mod_cov = adapter.module_coverage(data_ref, store.index_root, roots=source_roots, explicit=explicit_roots)
     except ValueError:
         if not allow_missing_data:
             raise
@@ -216,7 +218,7 @@ def _analyze(
         result.data_note = 'branch coverage data is not available for this stale run'
     result.mod_cov = mod_cov
     result.overlap_mode = 'branches' if lang == 'python' else 'symbols'
-    result.sym_net = _compute_symbol_safety_net(store, lang, roots=source_roots if lang == 'python' else None)
+    result.sym_net = _compute_symbol_safety_net(store, lang, roots=source_roots, explicit=explicit_roots)
 
     dur_by_id = {t['test_id']: float(t['duration_seconds'] or 0.0) for t in eff}
     out_of_pool = {
@@ -452,6 +454,7 @@ def build_unified_quality_data(
         analyses[lang] = _analyze(
             adapter, store, data_ref, thresholds[lang], allow_missing_data=not item['ran'],
             source_roots=((info or {}).get(lang) or {}).get('roots'),
+            explicit_roots=bool(((info or {}).get(lang) or {}).get('explicit')),
         )
     if not analyses:
         raise ValueError(

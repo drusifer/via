@@ -8,11 +8,13 @@ import time
 import pytest
 
 from tests.coverage_projects import copy_project
+from via.commands import source_roots
 from via.commands.source_roots import (
     INDEX_ROW_LIMIT,
     JS_FALLBACK_NOTE,
     InvalidSourceRoot,
     discover_js_roots_ex,
+    is_js_auto_excluded,
     is_js_source_file,
     parse_include_patterns,
     path_matches_include,
@@ -82,9 +84,37 @@ def test_dot_is_the_whole_project_form_only_when_allowed(project):
     ("vitest.config.ts", False), ("src/x.config.js", False), ("src/types.d.ts", False), ("src/a.min.js", False),
     ("node_modules/x/index.js", False), ("dist/a.js", False), ("build/a.js", False), (".hidden/a.js", False),
     ("coverage/lcov/a.js", False), ("src/readme.md", False), ("e2e/a.js", False),
+    # Sprint 30 (ADR-30-2): agent folders, the Vitest harness and test/coverage output folders are not source.
+    ("agents/trin/shots/a.js", False), ("agents/tools/x.mjs", False), ("src/agents/planner.js", True),
+    (".agents/x.js", False), (".claude/x.js", False), (".codex/x.js", False), (".continue/x.js", False),
+    (".cursor/x.js", False), (".gemini/x.js", False),
+    ("via/data/js/via_vitest_setup.mjs", False), ("via/data/js/vitest.via.config.mjs", False),
+    ("vendored/pkg/via_vitest_setup.mjs", False), ("scripts/security-scan-js.mjs", True),
+    ("htmlcov/c.js", False), ("playwright-report/a.js", False), ("test-results/a.js", False),
+    ("storybook-static/a.js", False), ("src/htmlcov/a.js", False),
 ])
 def test_production_file_classification(path, expected):
     assert is_js_source_file(path) is expected
+
+
+@pytest.mark.parametrize("path,excluded", [
+    ("agents/trin/shots/a.js", True), ("agents/tools/x.mjs", True), ("src/agents/planner.js", False),
+    ("agents.js", False), (".agents/x.js", True), (".windsurf/x.js", True), (".kiro/x.js", True),
+    ("via/data/js/via_vitest_setup.mjs", True), ("a/b/vitest.via.config.mjs", True),
+    ("scripts/security-scan-js.mjs", False), ("src/app.js", False), ("tests/a.js", True), ("src/build/y.js", True),
+    ("htmlcov/c.js", True), ("playwright-report/a.js", True), ("test-results/a.js", True),
+    ("storybook-static/a.js", True), ("src/.hidden/a.js", True),
+])
+def test_the_auto_exclusion_predicate(path, excluded):
+    assert is_js_auto_excluded(path) is excluded
+
+
+def test_discovery_uses_the_shared_auto_exclusion_predicate(monkeypatch):
+    seen = []
+    monkeypatch.setattr(source_roots, "is_js_auto_excluded", lambda path: seen.append(path) or True)
+
+    assert is_js_source_file("src/app.js") is False
+    assert seen == ["src/app.js"]
 
 
 def test_discovery_finds_outermost_source_dirs(project):
@@ -422,3 +452,39 @@ def test_nothing_found_fixture_falls_back(tmp_path):
     _index(project, ["script.py", "tool.js", "test_script.py"])
 
     assert resolve_js_roots(str(project)).whole_project is True
+
+
+# --- Sprint 30: agent folders are skipped in auto discovery, with a Note -------------------------------
+
+def test_discovery_skips_agent_folders_and_the_harness_but_keeps_scripts(tmp_path):
+    _dirs(tmp_path, "agents/trin/shots", "via/data/js", "scripts", "via/web/static")
+    _index(tmp_path, [
+        "agents/trin/shots/a.js", "via/data/js/via_vitest_setup.mjs", "via/data/js/vitest.via.config.mjs",
+        "scripts/s.mjs", "via/web/static/app.js",
+    ])
+
+    result = discover_js_roots_ex(str(tmp_path))
+
+    assert result.roots == ["scripts", "via/web/static"]
+    assert result.agent_skipped == 1
+
+
+def test_the_agent_folder_note_appears_only_when_something_was_skipped(tmp_path):
+    _dirs(tmp_path, "agents/lib", "src")
+    _index(tmp_path, ["agents/lib/a.js", "agents/lib/b.js", "src/app.js"])
+
+    resolution = resolve_js_roots(str(tmp_path))
+
+    assert resolution.roots == ["src"]
+    assert "Note: skipped 2 JS file(s) in agent folders (agents/); use --js-source to measure them" in resolution.notes
+
+
+def test_no_agent_folder_note_when_nothing_was_skipped(tmp_path):
+    _dirs(tmp_path, "src", "src/agents")
+    _index(tmp_path, ["src/app.js", "src/agents/planner.js"])
+
+    resolution = resolve_js_roots(str(tmp_path))
+
+    assert resolution.roots == ["src"]
+    assert not [n for n in resolution.notes if "agent folders" in n]
+    assert discover_js_roots_ex(str(tmp_path)).agent_skipped == 0

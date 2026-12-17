@@ -585,3 +585,70 @@ def test_cli_help_says_where_the_javascript_scope_comes_from(project):
     assert "roots.json" in " ".join(result.stdout.split())
 
 
+
+
+# --- Sprint 30: auto scope excludes agent folders and the harness; explicit roots bypass (ADR-30-2) ---------
+
+def _write(root, rel):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("export function f() {\n  return 1;\n}\n")
+
+
+@pytest.mark.parametrize("rel,reason", [
+    ("agents/lib/x.js", "excluded directory"),
+    ("agents/x.js", "excluded directory"),
+    ("via/data/js/via_vitest_setup.mjs", "excluded directory"),
+    ("vendored/vitest.via.config.mjs", "excluded directory"),
+    ("htmlcov/c.js", "excluded directory"),
+    ("playwright-report/a.js", "excluded directory"),
+    ("test-results/a.js", "excluded directory"),
+    ("storybook-static/a.js", "excluded directory"),
+])
+def test_auto_scope_rejects_agent_folders_harness_and_output_dirs(tmp_path, rel, reason):
+    _write(tmp_path, rel)
+
+    resolved, why = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel, None)
+
+    assert resolved is None and why == reason
+
+
+def test_auto_scope_keeps_a_nested_agents_folder_and_scripts(tmp_path):
+    for rel in ("src/agents/planner.js", "scripts/s.mjs"):
+        _write(tmp_path, rel)
+    root = os.path.realpath(tmp_path)
+
+    assert jsimp.resolve_covered_file(root, "src/agents/planner.js", None)[1] == "src/agents/planner.js"
+    assert jsimp.resolve_covered_file(root, "scripts/s.mjs", None)[1] == "scripts/s.mjs"
+
+
+@pytest.mark.parametrize("rel,roots", [
+    ("agents/lib/x.js", ["agents/lib"]),
+    ("via/data/js/via_vitest_setup.mjs", ["via/data/js"]),
+    ("htmlcov/c.js", ["htmlcov"]),
+])
+def test_explicit_roots_bypass_the_auto_exclusions(tmp_path, rel, roots):
+    _write(tmp_path, rel)
+
+    resolved, key = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel, roots)
+
+    assert resolved is not None and key == rel
+
+
+@pytest.mark.parametrize("rel", ["src/node_modules/x.js", "src/.via/x.js", "src/.git/x.js", "agents/a.test.js", "agents/a.spec.ts"])
+def test_hard_rules_hold_under_any_explicit_root(tmp_path, rel):
+    _write(tmp_path, rel)
+
+    resolved, why = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel, [rel.split('/')[0]])
+
+    assert resolved is None and why in ("excluded file", "excluded directory")
+
+
+def test_the_importer_uses_the_shared_auto_exclusion_predicate(tmp_path, monkeypatch):
+    _write(tmp_path, "src/a.js")
+    seen = []
+    monkeypatch.setattr(jsimp, "is_js_auto_excluded", lambda rel: seen.append(rel) or False)
+
+    resolved, key = jsimp.resolve_covered_file(os.path.realpath(tmp_path), "src/a.js", None)
+
+    assert key == "src/a.js" and seen == ["src/a.js"]

@@ -26,12 +26,18 @@ from pathlib import Path
 from typing import Iterable
 
 from via.core.safe_display import safe_display
-from .source_roots import JS_NON_SOURCE_DIRS, NON_SOURCE_DIRS
+from .source_roots import (
+    AGENT_TOOL_DIRS,
+    HARNESS_SETUP_NAME,
+    HARNESS_WRAPPER_NAME,
+    JS_NON_SOURCE_DIRS,
+    NON_SOURCE_DIRS,
+)
 from via.core.safe_write import UnsafePathError, ensure_via_subdir, write_via_file
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "js"
-SETUP_NAME = "via_vitest_setup.mjs"
-WRAPPER_NAME = "vitest.via.config.mjs"
+SETUP_NAME = HARNESS_SETUP_NAME
+WRAPPER_NAME = HARNESS_WRAPPER_NAME
 RESULTS_NAME = "results.json"
 ROOTS_NAME = "roots.json"
 COV_DIR_NAME = "cov"
@@ -164,7 +170,7 @@ def _config_inside_root(root: Path, names: Iterable[str], root_real: str) -> str
 
 
 # One exclusion list for the whole feature: source_roots owns it (shared with the setup file via config.json).
-_SKIP_DIRS = JS_NON_SOURCE_DIRS | NON_SOURCE_DIRS
+_SKIP_DIRS = JS_NON_SOURCE_DIRS | NON_SOURCE_DIRS | AGENT_TOOL_DIRS
 MAX_SUBDIRS = 200
 
 

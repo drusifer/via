@@ -105,3 +105,68 @@ def test_error_message_never_echoes_the_value(project):
 )
 def test_is_excluded_path(rel, excluded):
     assert is_excluded_path(rel) is excluded
+
+
+# --- Sprint 30 pins: one list per concern, Python scope untouched (ADR-30-2) ----------------------
+
+def test_the_python_exclusion_lists_are_unchanged():
+    from via.commands import source_roots
+
+    assert source_roots.NON_SOURCE_DIRS == frozenset({
+        'tests', 'test', 'testing', '.venv', 'venv', 'env', 'node_modules', 'site-packages',
+        'build', 'dist', '__pycache__', '.git', '.via', '.tox',
+    })
+    assert source_roots.STANDARD_OMIT_PATTERNS == (
+        'tests/*', '.venv/*', 'venv/*', 'node_modules/*', '.git/*', '.via/*',
+        'build/*', 'dist/*', '*.egg-info/*', '.tox/*',
+    )
+    assert not source_roots.is_excluded_path('agents/tools/x.py')
+
+
+def test_python_discovery_ignores_agent_folders_without_a_package(tmp_path):
+    import sqlite3
+
+    from via.commands.source_roots import discover_source_packages_ex
+
+    for directory in ('agents/tools', '.agents/skills/p', 'pkg'):
+        (tmp_path / directory).mkdir(parents=True)
+    (tmp_path / '.via').mkdir()
+    conn = sqlite3.connect(tmp_path / '.via' / 'index.db')
+    conn.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL)")
+    conn.executemany("INSERT INTO files (path) VALUES (?)", [
+        ('agents/tools/x.py',), ('.agents/skills/p/__init__.py',), ('pkg/__init__.py',),
+    ])
+    conn.commit()
+    conn.close()
+
+    assert discover_source_packages_ex(str(tmp_path)).roots == ['pkg']
+
+
+def test_the_javascript_exclusion_lists_are_closed_and_pinned():
+    from via.commands import js_runner, source_roots
+    from via.commands.source_roots import (
+        AGENT_TOOL_DIRS,
+        JS_NON_SOURCE_DIRS,
+        JS_OUTPUT_DIRS_EXTRA,
+        TOOL_HARNESS_FILES,
+    )
+
+    assert AGENT_TOOL_DIRS == frozenset({
+        'agents', '.agents', '.claude', '.codex', '.continue', '.cursor', '.gemini',
+        '.windsurf', '.aider', '.roo', '.cline', '.kiro',
+    })
+    assert JS_OUTPUT_DIRS_EXTRA == frozenset({'htmlcov', 'playwright-report', 'test-results', 'storybook-static'})
+    assert JS_OUTPUT_DIRS_EXTRA <= JS_NON_SOURCE_DIRS
+    assert 'agents' not in JS_NON_SOURCE_DIRS  # first-segment rule only: src/agents/ stays measured
+    assert {js_runner.SETUP_NAME, js_runner.WRAPPER_NAME} == TOOL_HARNESS_FILES
+    assert TOOL_HARNESS_FILES == {p.name for p in js_runner.DATA_DIR.glob('*.mjs')}
+    assert js_runner._SKIP_DIRS >= JS_NON_SOURCE_DIRS | AGENT_TOOL_DIRS
+    assert source_roots.HARNESS_SETUP_NAME == js_runner.SETUP_NAME
+
+
+def test_the_default_report_never_lands_in_scanned_source():
+    from via.commands.coverage_report import DEFAULT_REPORT_PATH
+    from via.commands.source_roots import JS_NON_SOURCE_DIRS
+
+    assert DEFAULT_REPORT_PATH.split('/')[0] in JS_NON_SOURCE_DIRS
+    assert DEFAULT_REPORT_PATH.endswith('.html')

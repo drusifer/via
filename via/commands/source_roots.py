@@ -23,7 +23,9 @@ WHOLE_PROJECT = '.'
 MAX_ROOT_LENGTH = 4096
 MAX_ROOTS = 64
 _FORBIDDEN_CHARS = frozenset(',:=\\')
-_FORBIDDEN_SEGMENTS = frozenset({'node_modules', '.git', '.via'})
+# Hard rule for every language and mode: no root, explicit or not, may name or contain these.
+ALWAYS_EXCLUDED_SEGMENTS = frozenset({'node_modules', '.git', '.via'})
+_FORBIDDEN_SEGMENTS = ALWAYS_EXCLUDED_SEGMENTS
 
 # Directory patterns omitted from whole-project measurement (fixed literals).
 STANDARD_OMIT_PATTERNS: Tuple[str, ...] = (
@@ -52,6 +54,7 @@ class DiscoveryResult:
     roots: list[str] = field(default_factory=list)
     dropped: int = 0
     truncated: bool = False
+    agent_skipped: int = 0  # JS files skipped only because they sit in a top-level agent folder (Note, ADR-30-2)
 
 
 class InvalidSourceRoot(ValueError):
@@ -241,10 +244,25 @@ JS_FALLBACK_NOTE = (
     "Note: no JS sources auto-detected; measuring the whole project "
     "(use --source/--js-source to choose)"
 )
+# Test/coverage output folders that ship JS (Python coverage HTML, Playwright, Storybook): never source.
+JS_OUTPUT_DIRS_EXTRA = frozenset({'htmlcov', 'playwright-report', 'test-results', 'storybook-static'})
 JS_NON_SOURCE_DIRS = frozenset({
     'tests', 'test', '__tests__', 'e2e', '__mocks__', 'node_modules', 'dist', 'build', 'coverage',
     '.git', '.via', 'out', 'target',
+}) | JS_OUTPUT_DIRS_EXTRA
+# Agent and skill tool folders (ADR-30-2). `agents` is the only non-hidden member and is matched ONLY as the
+# first path segment, so `src/agents/planner.js` (real application code) stays measured. The hidden members are
+# already excluded by the hidden-directory rule; they are listed so the closed list is explicit and pinned.
+AGENT_TOOL_DIRS = frozenset({
+    'agents',
+    '.agents', '.claude', '.codex', '.continue', '.cursor', '.gemini',
+    '.windsurf', '.aider', '.roo', '.cline', '.kiro',
 })
+# via's own Vitest harness (shipped in via/data/js); matched by basename at any depth so it is excluded wherever
+# the package is vendored. `js_runner.SETUP_NAME`/`WRAPPER_NAME` import these (one definition).
+HARNESS_SETUP_NAME = 'via_vitest_setup.mjs'
+HARNESS_WRAPPER_NAME = 'vitest.via.config.mjs'
+TOOL_HARNESS_FILES = frozenset({HARNESS_SETUP_NAME, HARNESS_WRAPPER_NAME})
 MAX_PATTERNS = 64
 MAX_PATTERN_LENGTH = 256
 MAX_TSCONFIG_BYTES = 256 * 1024
@@ -266,25 +284,58 @@ class JsRootsResolution:
     notes: list[str] = field(default_factory=list)
 
 
+def _auto_excluded(parts: list[str], check_agents: bool = True) -> bool:
+    """Auto-scope exclusion over path segments (the last one is the file name)."""
+    if parts and parts[-1] in TOOL_HARNESS_FILES:
+        return True
+    if check_agents and len(parts) > 1 and parts[0] in AGENT_TOOL_DIRS:
+        return True
+    return any(p in JS_NON_SOURCE_DIRS or (p.startswith('.') and p != '..') for p in parts[:-1])
+
+
+def is_js_auto_excluded(rel_path: str) -> bool:
+    """True when auto scope (no explicit root) must not measure this project-relative POSIX path.
+
+    The single implementation of the auto rules (ADR-30-2): a directory segment in `JS_NON_SOURCE_DIRS` or a
+    hidden one, a top-level agent folder (`AGENT_TOOL_DIRS`, first segment only), or via's own harness files.
+    `node_modules`, `.via`, `.git` and test-named files are separate hard rules no root bypasses.
+    """
+    return _auto_excluded([p for p in rel_path.split('/') if p])
+
+
+def _basic_js_source(parts: list[str]) -> bool:
+    """Extension and file-name rules shared by discovery: JS/TS, not a declaration, minified, test or config file."""
+    if not parts or not parts[-1].endswith(JS_EXTENSIONS):
+        return False
+    name = parts[-1]
+    return not (name.endswith('.d.ts') or name.endswith('.min.js') or _TEST_FILE.search(name) or _CONFIG_FILE.search(name))
+
+
 def is_js_source_file(rel_path: str) -> bool:
     """True when a project-relative POSIX path is production JS/TS (not a test, config or build output)."""
     parts = [p for p in rel_path.split('/') if p]
-    if not parts or not rel_path.endswith(JS_EXTENSIONS):
-        return False
-    name = parts[-1]
-    if name.endswith('.d.ts') or name.endswith('.min.js') or _TEST_FILE.search(name) or _CONFIG_FILE.search(name):
-        return False
-    return not any(
-        p in JS_NON_SOURCE_DIRS or (p.startswith('.') and p != '..') for p in parts[:-1]
+    return _basic_js_source(parts) and not is_js_auto_excluded(rel_path)
+
+
+def _skipped_by_agent_folder(rel_path: str) -> bool:
+    """True when a JS source file is dropped from auto scope only because it sits in a top-level agent folder."""
+    parts = [p for p in rel_path.split('/') if p]
+    return (
+        _basic_js_source(parts)
+        and len(parts) > 1
+        and parts[0] in AGENT_TOOL_DIRS
+        and not parts[0].startswith('.')
+        and not _auto_excluded(parts, check_agents=False)
     )
 
 
-def _read_js_dirs(db_path: Path) -> tuple[set[str], int, bool]:
-    """Stream JS/TS paths from the index (read-only, bounded); return (source dirs, dropped, truncated)."""
+def _read_js_dirs(db_path: Path) -> tuple[set[str], int, bool, int]:
+    """Stream JS/TS paths from the index (read-only, bounded); return (source dirs, dropped, truncated, agent_skipped)."""
     conn = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
     dirs: set[str] = set()
     dropped = 0
     seen = 0
+    agent_skipped = 0
     try:
         likes = ' OR '.join("path LIKE ? ESCAPE '\\'" for _ in JS_EXTENSIONS)
         cursor = conn.execute(
@@ -301,9 +352,11 @@ def _read_js_dirs(db_path: Path) -> tuple[set[str], int, bool]:
                 continue
             if is_js_source_file(path) and '/' in path:
                 dirs.add(path.rpartition('/')[0])
+            elif _skipped_by_agent_folder(path):
+                agent_skipped += 1
     finally:
         conn.close()
-    return dirs, dropped, seen >= INDEX_ROW_LIMIT
+    return dirs, dropped, seen >= INDEX_ROW_LIMIT, agent_skipped
 
 
 def _outermost(dirs: Iterable[str]) -> list[str]:
@@ -327,10 +380,12 @@ def discover_js_roots_ex(project_root: str) -> DiscoveryResult:
     if not db_path.is_file() or os.path.commonpath([os.path.realpath(db_path), root_real]) != root_real:
         return DiscoveryResult()
     try:
-        dirs, dropped, truncated = _read_js_dirs(db_path)
+        dirs, dropped, truncated, agent_skipped = _read_js_dirs(db_path)
     except sqlite3.Error:
         return DiscoveryResult()
-    return _validated(_outermost(dirs), root_real, dropped, truncated)
+    result = _validated(_outermost(dirs), root_real, dropped, truncated)
+    result.agent_skipped = agent_skipped
+    return result
 
 
 def _validated(candidates: list[str], root_real: str, dropped: int, truncated: bool = False) -> DiscoveryResult:
@@ -576,6 +631,11 @@ def resolve_js_roots(
         )
     if found.truncated:
         notes.append(f"Note: index discovery was truncated at {INDEX_ROW_LIMIT} files; some JS source roots may be missing")
+    if found.agent_skipped:
+        notes.append(
+            f"Note: skipped {found.agent_skipped} JS file(s) in agent folders (agents/); "
+            "use --js-source to measure them"
+        )
     if found.roots:
         return JsRootsResolution(found.roots, 'index', notes=notes)
     notes.append(JS_FALLBACK_NOTE)

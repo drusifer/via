@@ -11,7 +11,7 @@ TLDR:
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Set, Tuple, Type
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Type
 
 from .js_body_ranges import SAFETY_NET_NOTE
 
@@ -55,8 +55,14 @@ class TestLanguageAdapter(ABC):
         """
 
     @abstractmethod
-    def module_coverage(self, data_ref: Any, index_root: str) -> Dict[str, Any]:
-        """Return the language's module-level coverage summary (same *data_ref* rule as `overlap_sets`)."""
+    def module_coverage(
+        self, data_ref: Any, index_root: str, roots: Optional[Sequence[str]] = None, explicit: bool = False
+    ) -> Dict[str, Any]:
+        """Return the language's module-level coverage summary (same *data_ref* rule as `overlap_sets`).
+
+        *roots* is the run's resolved source scope and *explicit* says it came from `--js-source`; the Python
+        adapter ignores both (its scope is applied elsewhere).
+        """
 
     @abstractmethod
     def test_efficiency(self, store) -> List[Dict[str, Any]]:
@@ -82,7 +88,7 @@ class PythonAdapter(TestLanguageAdapter):
         from via.commands.coverage_report import _load_branch_arc_sets
         return _load_branch_arc_sets(data_ref)
 
-    def module_coverage(self, data_ref, index_root):
+    def module_coverage(self, data_ref, index_root, roots=None, explicit=False):
         from via.commands.coverage_report import _compute_module_coverage
         return _compute_module_coverage(data_ref, index_root)
 
@@ -141,10 +147,10 @@ class JavaScriptAdapter(TestLanguageAdapter):
         """Covered production-symbol ids per JS test, from the index (only JS tests, so JS never overlaps Python)."""
         return data_ref.get_test_covered_symbol_ids(self.language)
 
-    def module_coverage(self, data_ref, index_root):
-        """Symbol coverage (covered / total JS production symbols); V8 offers no statement or branch denominator."""
+    def module_coverage(self, data_ref, index_root, roots=None, explicit=False):
+        """Symbol coverage (covered / total JS production symbols in scope); V8 offers no statement or branch denominator."""
         from via.commands.coverage_report import _compute_symbol_safety_net
-        net = _compute_symbol_safety_net(data_ref, self.language)
+        net = _compute_symbol_safety_net(data_ref, self.language, roots=roots, explicit=explicit)
         total = net['total_symbols']
         return {
             'cov_pct': round(100.0 * net['covered_symbols'] / total, 1) if total else 0.0,

@@ -387,11 +387,15 @@ def _javascript_run_info(ctx: PipelineContext) -> dict | None:
             'ran': False, 'reason': 'run-failed', 'detail': result.reason if result else 'vitest did not run',
             'fix': 'via coverage run --js-only',
         }
-    return {
+    info = {
         'ran': True,
         'versions': dict(result.versions),
         'scope': _scope_text(ctx.js_roots, ctx.js_whole_project, ctx.requested_js_sources),
+        'explicit': ctx.requested_js_sources != [AUTO_SOURCE],  # --js-source bypasses the auto exclusions
     }
+    if not ctx.js_whole_project and ctx.js_roots:
+        info['roots'] = list(ctx.js_roots)  # final roots (after any vitest coverage.include): the report scopes to these
+    return info
 
 
 def _report_run_info(ctx: PipelineContext) -> dict:

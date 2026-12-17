@@ -86,16 +86,16 @@ def test_a_module_root_and_several_roots_are_honoured(scoped):
     assert {r['file_path'] for r in net['prod_rows']} == {'tool.py', 'scripts/m.py'}
 
 
-def test_the_javascript_safety_net_is_not_changed_by_python_roots(store):
+def test_the_javascript_safety_net_follows_its_own_roots_not_the_python_ones(store):
     _function(store, 'py', 'calc/ops.py')
     store.insert_symbol(
         symbol_name='jsFn', symbol_type='function', file_path=str(store.index_root) + '/web/mod.js',
         line_number=1, qualified_name='jsFn', language='javascript', line_end=3,
     )
 
-    net = _compute_symbol_safety_net(store, 'javascript', roots=['calc'])
-
-    assert [r['file_path'] for r in net['prod_rows']] == ['web/mod.js']
+    assert [r['file_path'] for r in _compute_symbol_safety_net(store, 'javascript')['prod_rows']] == ['web/mod.js']
+    assert [r['file_path'] for r in _compute_symbol_safety_net(store, 'javascript', roots=['web'])['prod_rows']] == ['web/mod.js']
+    assert _compute_symbol_safety_net(store, 'javascript', roots=['calc'])['prod_rows'] == []
 
 
 # --- the root matcher ----------------------------------------------------------------------------

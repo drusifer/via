@@ -22,7 +22,12 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import coverage
 from coverage.results import Numbers
 
-from via.commands.source_roots import JS_NON_SOURCE_DIRS, is_excluded_path, is_in_python_roots
+from via.commands.source_roots import (
+    ALWAYS_EXCLUDED_SEGMENTS,
+    is_excluded_path,
+    is_in_python_roots,
+    is_js_auto_excluded,
+)
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
@@ -603,15 +608,20 @@ def _compute_module_coverage(data_file: str, index_root: str) -> Dict[str, Any]:
     }
 
 
-def _is_javascript_test_path(path: str) -> bool:
-    """A JS/TS file that holds tests or lives in a non-source directory (never a production symbol)."""
+def _is_javascript_production_path(path: str, roots: Optional[Sequence[str]] = None, explicit: bool = False) -> bool:
+    """A JS/TS symbol file that is production source for this run (ADR-30-2).
+
+    Hard rules never bypassed: test-named files and `node_modules`, `.via`, `.git`. With *roots* the file must lie
+    under one; unless the roots are *explicit* (`--js-source`), the shared auto-exclusion predicate also applies
+    (agent folders, via's harness, output and non-source directories). Without roots the predicate applies.
+    """
     parts = [p for p in path.replace('\\', '/').split('/') if p]
     name = parts[-1] if parts else ''
-    return (
-        any(p in JS_NON_SOURCE_DIRS or p.startswith('.') for p in parts[:-1])
-        or '.test.' in name
-        or '.spec.' in name
-    )
+    if '.test.' in name or '.spec.' in name or any(p in ALWAYS_EXCLUDED_SEGMENTS for p in parts):
+        return False
+    if roots is not None and not any(r == '.' or path == r or path.startswith(r + '/') for r in roots):
+        return False
+    return (explicit and roots is not None) or not is_js_auto_excluded(path)
 
 
 def _is_python_production_path(path: str, roots: Optional[Sequence[str]]) -> bool:
@@ -626,18 +636,19 @@ def _is_python_production_path(path: str, roots: Optional[Sequence[str]]) -> boo
 
 
 def _compute_symbol_safety_net(
-    store: DatabaseStore, language: str = 'python', roots: Optional[Sequence[str]] = None
+    store: DatabaseStore, language: str = 'python', roots: Optional[Sequence[str]] = None, explicit: bool = False
 ) -> Dict[str, Any]:
     """Summarize production symbol coverage and top 15 uncovered symbols by LOC (one language).
 
-    *roots* (Python only) is the run's resolved source scope; None means the whole project. Either way the
-    standard omits (the same ones the module table applies) are dropped.
+    *roots* is the run's resolved source scope for that language; None means the whole project. Either way the
+    standard omits (the same ones the module table applies) are dropped. *explicit* (JavaScript only) says the
+    roots came from `--js-source`, which bypasses the auto exclusions (agent folders, harness, output dirs).
     """
     raw_rows = store.get_symbol_coverage_counts_for(language)
     if language == 'javascript':
         prod_rows = [
             r for r in _drop_redundant_class_rows(raw_rows)
-            if not _is_javascript_test_path(r['file_path'])
+            if _is_javascript_production_path(r['file_path'], roots, explicit)
         ]
     else:
         prod_rows = [
