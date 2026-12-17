@@ -9,14 +9,14 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** agents/trin/SPRINT29_PHASE6_UAT.md, evidence agents/trin/sprint29_phase6_evidence/; task.md 6.3 NOT ticked; nothing pushed; do not add .mjs scripts to the repo (eslint scan counts them).
 
 ## Current Task
-- **Status:** Task 6.2 dogfood done (agents/trin/SPRINT29_DOGFOOD.md); handed to Cypher (backlog) and Mouse
+- **Status:** F1 fix check done: PASS (agents/trin/SPRINT29_F1_CHECK.md); skip 2->1 explained (index-state-dependent sprint27 UAT skip); guard verified in real pytest run
 - **Assigned to:** Trin
 - **Description:** Sprint 29 Phase 6 UAT (Task 6.3).
 - **Progress:** D1 re-check PASS; task.md 6.3 ticked
 - **Blockers:** none
 
 ## Next Steps
-- **Immediate next action:** none; 6.2 report delivered, 6.2 tick is Mouse/Cypher once backlog entries are written.
+- **Immediate next action:** none; F1 verdict posted. Backlog suggestion: replace sprint5 UAT fallback skips.
 - **Waiting on:** @Cypher write 6 backlog entries from the artifact; @Mouse tick 6.2
 
 ---
