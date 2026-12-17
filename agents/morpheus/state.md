@@ -87,3 +87,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 ## Task 5.1 ratification (Sprint 29 Phase 5) - 2026-12-17
 - **Verdict:** Ratified; all 5 decisions as Trin recommended (README section 8). Task 5.1 ticked in task.md. Details and the 5.2 acceptance list: `agents/morpheus/SPRINT29_TASK51_RATIFY.md`.
 - **Notes:** `get_tree_sitter_parser(path)` already exists (Task 1.0); AC2/AC5 wording gaps noted for Cypher; ADR-29-3 pointer line added in the plan. Next: Neo 5.2, then Trin 5.3, Morpheus+Switch 5.4.
+
+## Tasks 5.2/5.3 review (Sprint 29 Phase 5) - 2026-12-17
+- **Verdict:** `rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=S DOCS=N HANDOFF=S`; approve. `%s` numeric-table rule confirmed (README s3.6 amended, s8 item 6).
+- **Required (Neo):** R1 stale JS KPI-card note `assertion analysis: not available for JS` (report.js:353) must be conditional. Details `agents/morpheus/SPRINT29_TASK52_REVIEW.md`.
+- **Carry-forward:** move `_resolve_under_root` into core (arch-debt); Cypher reword CHANGELOG/task.md 4.1 wording at Phase 6.
