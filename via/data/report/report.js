@@ -149,7 +149,7 @@
 
   // ---- the report ----------------------------------------------------------------------------
 
-  function initReport(DATA, doc, win) {
+  function initReport(DATA, doc, win, opts) {
     const { el, svg, badge } = builders(doc);
     const $ = id => doc.getElementById(id);
     const clear = node => { while (node.firstChild) node.removeChild(node.firstChild); return node; };
@@ -1048,15 +1048,26 @@
     });
 
     state.lang = parseHash(win.location.hash, available);
-    renderHeader();
-    renderBanners();
-    renderFooter();
-    renderAll();
-    return { state, setLang, renderAll };
+    if (!(opts && opts.deferRender === true)) {
+      renderHeader();
+      renderBanners();
+      renderFooter();
+      renderAll();
+    }
+    return {
+      state, setLang, renderAll,
+      units: {
+        renderHeader, renderBanners, renderFooter, renderFilterButtons, renderKpis, renderTests,
+        renderOverlapNotes, renderComparison, renderRegressions, renderFiles, renderSafetyNet,
+        renderScatter: scatter.build, renderLookup: lookup.render, announce, testsLabel,
+        emptyMessage, filteredRows, signalBadges, testRow, card, langCards,
+      },
+    };
   }
 
   root.ViaReport = {
     initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, noFlaggedText, scopeLine,
     isFlagged, langOfId, own, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
+    builders, FLAG_META, SMELL_META, num, signed, reasonText,
   };
 }(typeof window !== 'undefined' ? window : globalThis));
