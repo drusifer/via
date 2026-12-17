@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-> **TL;DR** Durable architecture decisions for via. Sprint 29 (unified Python + JavaScript test-quality analysis in `via coverage run`) is recorded as ADR-29-1 to ADR-29-10, including the amendments accepted after the original plan. Each entry gives status, context, decision, consequences and a source pointer. Where an entry lists no alternatives, the source plan did not record any, and none are invented here.
+> **TL;DR** Durable architecture decisions for via. Sprint 29's unified Python + JavaScript test-quality analysis is ADR-29-1 to ADR-29-10. The JS module-pattern extraction and source-scope follow-up is ADR-30-1 to ADR-30-2. Each entry gives status, context, decision, consequences and source pointers. Where an entry lists no alternatives, the source plan did not record any, and none are invented here.
 
 ## Contents
 
@@ -16,6 +16,8 @@
 - [ADR-29-8: Run matrix, CLI and degradation contract](#adr-29-8-run-matrix-cli-and-degradation-contract)
 - [ADR-29-9: Parser routing and parse-error surfacing for TS/TSX/JSX](#adr-29-9-parser-routing-and-parse-error-surfacing-for-tstsxjsx)
 - [ADR-29-10: Source-root resolution for both languages](#adr-29-10-source-root-resolution-for-both-languages)
+- [ADR-30-1: Shared bounded extraction of JS module-pattern symbols](#adr-30-1-shared-bounded-extraction-of-js-module-pattern-symbols)
+- [ADR-30-2: Shared JS auto exclusions and report source scope](#adr-30-2-shared-js-auto-exclusions-and-report-source-scope)
 
 ## Conventions
 
@@ -28,7 +30,7 @@
 
 Sprint goal: one `via coverage run` report analysing Python (pytest) and JavaScript (Vitest) with per-test attribution, AST-based JS test analysis, per-language KPIs and a global language filter.
 
-Primary source for every ADR below: `agents/morpheus/SPRINT29_PLAN.md` (written 2026-12-15, inputs `agents/cypher/SPRINT29_USER_STORIES.md` STORY-VIA-286..294 and `agents/smith/SPRINT29_GATE1.md`). Amendments cite their own sources.
+Primary source for every Sprint 29 ADR below: `agents/morpheus/SPRINT29_PLAN.md` (written 2026-12-15, inputs `agents/cypher/SPRINT29_USER_STORIES.md` STORY-VIA-286..294 and `agents/smith/SPRINT29_GATE1.md`). Amendments cite their own sources; Sprint 30 follow-up entries list theirs separately.
 
 | ADR | Decision in one line | Status |
 |---|---|---|
@@ -386,6 +388,89 @@ Clarification recorded with it: `vendor_x/` and `scripts/` are not in the docume
 - **Behaviour change vs v0.2.0** (High likelihood, Medium impact): coverage percentages, covered-symbol counts and history comparisons shift for existing users. Mitigations: printed detection lines, the `--source .` opt-out, the CHANGELOG `Changed` entry, `--help` text and the `source scope changed` history note.
 - Security: the rc generator is the highest-risk new code and was gated in Phase 0 (Task 0.3), before the first commit that took the tree.
 - Debt (non-blocking, from the D1 review): `_clean_roots` in `coverage_unified` re-implements character and segment checks that `source_roots` owns; prefer a `sanitize_roots` in `source_roots` later so one module owns root validity.
+
+---
+
+## ADR-30-1: Shared bounded extraction of JS module-pattern symbols
+
+- **Status:** Accepted; implemented, with fix-round-2 refinements.
+- **Deciders:** Morpheus (architecture), user (extract real symbols); Switch reviewed the bounded walker and identity fix.
+- **Date:** 2026-12-17
+- **Related:** ADR-29-2, ADR-29-9; Sprint 30 backlog item 2; Switch P30-1/P30-2; Trin D1.
+- **Sources:** [Morpheus plan, sections 0–1 and 6](../agents/morpheus/JS_FALSE_POSITIVES_PLAN.md), [Neo fix-round-2 record](../agents/neo/JS_FALSE_POSITIVES_FIX2.md), [Switch re-gate](../agents/switch/JS_FALSE_POSITIVES_SECURITY_REVIEW.md), [Trin UAT](../agents/trin/JS_FALSE_POSITIVES_UAT.md).
+
+### Context and decision drivers
+
+The report's own `report.js` is an IIFE with its renderers nested inside `initReport`. Top-level extraction found only two symbols, producing false `slow + 0 cov` flags. Function expressions were also missed because the grammar calls them `function_expression`, not `function`. The parser and coverage body-range reader must describe the same identities, work on untrusted source within bounds, and update existing indexes after a parser upgrade.
+
+### Alternatives
+
+| Option | Benefit | Cost / disposition |
+|---|---|---|
+| Keep top-level extraction and report the limitation | No parser expansion | Leaves real module functions invisible; rejected in favor of the user's extraction decision. |
+| Extract module functions without their nested renderers | Smaller symbol set | Most report tests still cover the same enclosing function; the plan selected one nested level to distinguish renderers. |
+| Share a bounded module-pattern walker between parser and body ranges | Both consumers agree on names, parents and bodies | More symbol shapes and explicit limits; selected by the plan. |
+
+### Decision and justification
+
+`via/parsers/_js_scopes.py` supplies descriptors to both `javascript_parser.py` and `js_body_ranges.py`. It walks program scope and IIFE, UMD wrapper/factory and revealing-module bodies. It adds function-expression assignments, object literals containing methods, supported `exports`/`module.exports` (and equivalent member) assignments, and one direct level of nested functions **only within IIFE/UMD module scopes**. Ordinary ES-module nesting is unchanged. Object containers are stored as `class` with subtype `object_literal`; methods retain their object parent. Nested functions retain their enclosing function as `parent_name`.
+
+The traversal is iterative. New module-pattern child traversal uses one lazy `_named_children(node, limit)` cursor instead of indexed child reads or named-child list materialization. Constants cap module depth at 4, inspected statement/member nodes at 100,000, members or call arguments at 1,000, module-pattern symbols at 10,000, wrapper peeling at 8 and names at 256 bytes. Partial parses retain recovered symbols. The parser ledger and range claims give an existing top-level identity precedence, then use the first matching declaration inside module scopes; two IIFEs declaring `init` do not merge their bodies. Existing duplicate declarations in program scope keep their previous behavior.
+
+`ParserABC.symbol_version` defaults to 1 and `JavaScriptParser.symbol_version` is 2. The index stores language versions under metadata key `parser_versions` in the same transaction as symbol rows. A version difference, including a downgrade, re-parses that language even when mtimes are unchanged. Missing or invalid ordinary stamps fall back to version 1, so legacy JS indexes re-parse once and Python stays unchanged. This avoids requiring users to discover a stale index and force it manually.
+
+### Consequences
+
+- JS symbol counts increase for supported module patterns; body attribution agrees with indexed identities. No schema migration or new dependency is needed.
+- Call edges, HTTP calls and string constants are still extracted only from the existing top-level shapes. Callbacks, deeper nesting, class-field arrows, generators, prototype assignments and AMD `define()` remain outside symbol coverage. Identity de-duplication intentionally loses later same-identity declarations instead of crediting intervening lines to a merged body.
+- Bounds can omit symbols in large files. The cost tests are coarse regression guards, not evidence that the old tree-sitter implementation was quadratic: Neo could not reproduce that cost on this installed library. Iterator tests and the source guard pin the cursor implementation.
+- A per-file re-parse failure can retain old rows while the language stamp advances (P30-8); a later file change or `via index --force` retries it. A planted deeply nested metadata value can escape the JSON reader as `RecursionError` (P30-9); the textual child-access guard can miss other index-access spellings (P30-10). These remain optional follow-ups from Switch's cleared gate.
+- Extraction does not establish test independence. The last pre-restructuring dogfood run reported 20 real `slow + overlap` flags, not the initial target of at most two. Report-test restructuring is a separate follow-up; flagging thresholds are unchanged.
+
+### Evidence
+
+The parser/range corpus, module-pattern linking, bounded-cost and parser-version tests pin the decision (`tests/unit/test_javascript_parser_module_patterns.py`, `test_js_body_ranges.py`, `test_js_module_pattern_linking.py`, `test_js_scopes_cost.py`, `test_indexing_parser_versions.py`). Trin verified a real old index changed `report.js` from 2 to 62 symbols on a plain run without `--force`; the next index run re-parsed zero files. Switch cleared P30-1/P30-2 in commit `5ab2ba4`.
+
+---
+
+## ADR-30-2: Shared JS auto exclusions and report source scope
+
+- **Status:** Accepted; implemented, with P30-5 narrowing documented below.
+- **Deciders:** User (exclude run machinery, agent folders and output; retain `scripts/`); Morpheus (closed lists and shared predicate).
+- **Date:** 2026-12-17
+- **Related:** ADR-29-10; Sprint 30 backlog item 3; Switch P30-5.
+- **Sources:** [Morpheus plan, sections 0 and 2–3](../agents/morpheus/JS_FALSE_POSITIVES_PLAN.md), [Neo implementation](../agents/neo/JS_FALSE_POSITIVES_IMPL.md), [Neo fix-round-2 record](../agents/neo/JS_FALSE_POSITIVES_FIX2.md), [Switch re-gate](../agents/switch/JS_FALSE_POSITIVES_SECURITY_REVIEW.md).
+
+### Context and decision drivers
+
+Discovery exclusions alone could not fix the JS headline: the report ignored the run's JS roots and counted indexed harness and agent tooling. The report must measure project source within the resolved scope, preserve an explicit override for real code in otherwise excluded directories, and keep generated output and run machinery out of auto scope. Python's established scope behavior and golden payload must stay unchanged.
+
+### Alternatives
+
+| Option | Benefit | Cost / disposition |
+|---|---|---|
+| Add discovery-only exclusions | Small local change | Importer and report can still disagree with discovery; insufficient for the reported defect. |
+| Share JS exclusions and pass roots through the report | Consistent auto policy and scoped counts | Requires roots and strict boolean override plumbing; selected. |
+| Apply the new top-level `agents/` exclusion to Python too | Superficially symmetric rules | Can hide a real Python package named `agents`; unnecessary here because Python auto discovery requires `__init__.py`. Python remains unchanged. |
+
+### Decision and justification
+
+`source_roots.is_js_auto_excluded` owns the auto policy reused by discovery, runner, importer and report. It excludes hidden directories, the existing non-source/output set, and these additions:
+
+- Top-level agent folders: `agents`, `.agents`, `.claude`, `.codex`, `.continue`, `.cursor`, `.gemini`, `.windsurf`, `.aider`, `.roo`, `.cline`, `.kiro`. `agents` is matched as the first path segment only, so `src/agents/` stays measurable; hidden-directory exclusions still apply at any depth.
+- Harness files by basename at any depth: `via_vitest_setup.mjs`, `vitest.via.config.mjs` (the runner imports the same name constants).
+- Additional output directories at any depth: `htmlcov`, `playwright-report`, `test-results`, `storybook-static`, alongside existing `coverage`, `dist`, `build`, `out` and `target` exclusions.
+
+Ordinary project tooling under `scripts/` stays measurable. Auto discovery prints `Note: skipped N JS file(s) in agent folders` when applicable. The run's resolved JS roots now reach both the JS symbol safety net and module-coverage counts. `normalize_run_info` validates roots and accepts an override only when the JS `explicit` value is exactly boolean `True`, produced for `--js-source`.
+
+An explicit `--js-source DIR` bypasses auto exclusions within the chosen roots, including agent, harness and output exclusions. It never bypasses `.git`, `.via`, `node_modules`, or test-named files. Existing root validation and in-project containment remain in force. Python receives no new exclusion or payload behavior.
+
+### Consequences
+
+- JS headline counts and uncovered-symbol lists now follow the run's source roots; comparisons with earlier reports can change because tooling is no longer counted.
+- Real source in a top-level `agents/` directory is omitted by auto scope. Use `--js-source agents` to include it. Real source in `src/agents/` remains eligible automatically.
+- Known narrowing P30-5: roots derived from Vitest `coverage.include` or tsconfig are not marked explicit. Import can record files beneath those roots while the report still applies auto exclusions, including `agents/`. Use `--js-source` when that override is intended. Threading the include origin through root resolution remains deferred; this record documents current behavior, not a new decision to change it.
+- There is no new dependency, runtime, make target or Python exclusion change. `tests/unit/test_js_report_scope.py`, `test_js_source_roots.py` and importer/runner tests pin root and override behavior; the Python golden test remains unchanged.
 
 ---
 
