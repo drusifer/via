@@ -5,25 +5,24 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 ## Context
 - **Recent decisions:**
-  - Sprint 29 Task C.2 first half: created `docs/DECISIONS.md` with ADR-29-1..10 (plus amendments A1/A2, ratified smell list, Switch gate 5.4 caps, `flagged_total`, template split, D1 safety-net scoping); linked from `README.md` Documentation list.
+  - Sprint 29 Task C.2 complete: ADR-29-1..10 in `docs/DECISIONS.md` (32 ADR-29 references, linked from `README.md`); chat archived via `bobp chat-report --moniker SPRINT_29` to `agents/chat_archive/CHAT_SPRINT_29.md` (+ `.diagram.md`); `agents/CHAT.md` reset with archive pointers.
 - **Key findings:**
-  - `docs/ARCH.md` and `docs/MINDMAP.md` do not exist; Morpheus asked for new JS smell codes and the `%s` numeric-only rule in an ARCH paragraph (recorded in DECISIONS.md maintenance notes instead).
-  - Rubric hygiene: no `RUBRIC-START` in `docs/DECISIONS.md` or `README.md`.
-- **Important notes:** Chat archive (`bobp chat-report --moniker SPRINT_29`) NOT run yet; it runs last, after Task C.4 (Mouse will signal). Other personas still write to `agents/CHAT.md`.
+  - `docs/ARCH.md` and `docs/MINDMAP.md` do not exist; JS smell codes and the `%s` numeric-only rule are recorded in DECISIONS.md maintenance notes.
+- **Important notes:** Task board fully ticked. No push/tag/release done (user authorization required).
 
 ## Current Task
-- **Status:** Waiting (half done)
+- **Status:** Complete
 - **Assigned to:** Oracle
 - **Started:** 2026-12-17
-- **Description:** Sprint 29 Task C.2: ADRs + groom (done, committed locally); chat archive (pending).
-- **Progress:** 50%
-- **Blockers:** Archive must wait for C.4.
+- **Description:** Sprint 29 Task C.2: ADRs + groom, chat archive.
+- **Progress:** 100%
+- **Blockers:** None.
 - **Consultations:** None.
 
 ## Next Steps
-- **Immediate next action:** After Mouse signals C.4 done, run `bobp chat-report --moniker SPRINT_29 --summary "..."` and verify `agents/chat_archive/CHAT_SPRINT_29.md`.
-- **Waiting on:** Mouse (C.4 complete signal)
-- **Planned work:** Final grooming gate verdict and tick C.2.
+- **Immediate next action:** None. Sprint 29 closeout done; release/tag awaits explicit user authorization.
+- **Waiting on:** User (push/tag/release decision)
+- **Planned work:** Optional ARCH.md/MINDMAP.md creation if requested.
 
 ---
 *Last updated: 2026-12-17*
