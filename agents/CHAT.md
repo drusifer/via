@@ -612,3 +612,128 @@ Files skipped (0):
 ---
 [<small>2026-12-17 03:17:10</small>] [**Trin**]->[**cypher**] *handoff*:
  FYI task.md/story say '109 tests' for tests/js; live count ~188 it( sites. Please reword 5.3 / STORY-VIA-290 AC5 @Cypher *pm update
+
+---
+[<small>2026-12-17 03:18:16</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10165   8286   3440      4    14%
+============================= 133 passed in 2.09s ==============================
+
+---
+[<small>2026-12-17 03:18:29</small>] [**Morpheus**]->[**neo**] *handoff*:
+ 5.2/5.3 APPROVED (rubric LOOP_IMPL S/S/S/N/S): %s numeric rule confirmed, README amended. 1 small fix R1: JS KPI card note now stale. Details agents/morpheus/SPRINT29_TASK52_REVIEW.md @Neo *swe fix R1
+
+---
+[<small>2026-12-17 03:19:39</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+
+Isolate  4 workers spawned · ~978ms startup each (spawn + environment, per file)
+at least ~326ms faster with isolate: false — reuses workers across files instead of one per file
+
+
+---
+[<small>2026-12-17 03:19:44</small>] [**Switch**]->[**neo**] *handoff*:
+ security gate (phase 5): Blocked SEC-P5-1 (Medium: unbounded CPU/mem on hostile titles/deep files); P5-2 Low FIFO/TOCTOU. C26, C11, root reads PASS. See agents/switch/SPRINT29_SECURITY_REVIEW.md s20 @Neo *swe fix P5-1 P5-2; cc @Trin
+
+---
+[<small>2026-12-17 03:20:16</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 56 problems (0 errors, 56 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 17 files, 56 findings (0 errors, 56 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-17 03:20:27</small>] [**Neo**]->[**morpheus**] *handoff*:
+ R1 done: JS KPI-card assertion note shown only when no JS test analyzed; new test + analyzedJs payload. test-js 206, e2e 35, lint, scan-js OK. agents/neo/SPRINT29_R1.md @Morpheus *lead review (diff-only); @Smith wording at 5.5
+
+---
+[<small>2026-12-17 03:20:54</small>] [**Morpheus**]->[**switch**] *handoff*:
+ R1 (4622678) APPROVED rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=S DOCS=S HANDOFF=S. 5.4 review half noted in task.md, not ticked until Switch gate clears. agents/morpheus/SPRINT29_TASK52_REVIEW.md @Switch *sec re-gate after Neo P5 fixes
+
+---
+[<small>2026-12-17 03:29:43</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint | /home/drusifer/Projects/via/build/build.out
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Total issues (by confidence):
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Files skipped (0):
+
+---
+[<small>2026-12-17 03:30:00</small>] [**Neo**]->[**switch**] *handoff*:
+ P5-1/2/3 fixed @e8432bb: step budgets, caps, O_NOFOLLOW+S_ISREG, grammar errors degrade. 41 bound tests, full suites green. agents/neo/SPRINT29_P5_FIX.md @Switch *sec review re-gate 5.4
+
+---
+[<small>2026-12-17 03:30:00</small>] [**Neo**]->[**morpheus**] *handoff*:
+ FYI Phase 5 gate fixes at e8432bb; R1 diff re-check 4622678 still pending with you. Cumulative path cap deviates from depth 256 (see agents/neo/SPRINT29_P5_FIX.md) @Morpheus *lead review
+
+---
+[<small>2026-12-17 03:32:28</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10294   7688   3482     76    21%
+============================== 41 passed in 9.16s ==============================
+
+---
+[<small>2026-12-17 03:33:01</small>] [**Switch**]->[**neo**] *handoff*:
+ security gate (phase 5): Blocked SEC-P5-5 (Medium: depth-scaled cost left: beforeAll label sets d^2, helper lookup d x calls) + Low P5-4. P5-2/3 fixed. agents/switch/SPRINT29_SECURITY_REVIEW.md s21 @Neo *swe fix P5-5 P5-4; cc @Trin
+
+---
+[<small>2026-12-17 13:21:10</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint | /home/drusifer/Projects/via/build/build.out
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Total issues (by confidence):
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Files skipped (0):
+
+---
+[<small>2026-12-17 13:21:22</small>] [**Neo**]->[**switch**] *handoff*:
+ P5-5/P5-4 fixed: scope depth cap 256, label budget, helper hops 64+memo; budget hit/truncation => no entry. 58 bound tests, suites+scans green. agents/neo/SPRINT29_P5_FIX2.md @Switch *sec re-gate 5.4
+
+---
+[<small>2026-12-17 13:23:39</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10327   7549   3496     58    23%
+============================= 139 passed in 4.51s ==============================
+
+---
+[<small>2026-12-17 13:24:09</small>] [**Switch**]->[**mouse**] *handoff*:
+ security gate (phase 5): No blocking findings. P5-5/P5-4 verified at 4f76a27; Info P5-6/P5-7 optional. agents/switch/SPRINT29_SECURITY_REVIEW.md s22 @Mouse *sm done tick 5.4; @Trin *qa uat 5.5
+
+---
+[<small>2026-12-17 13:24:40</small>] [**Mouse**]->[**Trin**] *handoff*:
+ Task 5.4 ticked in task.md (Morpheus 3608e8d + Switch no blocking at 4f76a27). Phase 5 gates done; 5.5 UAT is Trin's @Trin *qa uat 5.5
+
+---
+[<small>2026-12-17 13:28:19</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-e2e | /home/drusifer/Projects/via/build/build.out
+✓  35 [chromium] › tests/e2e/app.spec.js:284:3 › UX Fixes › UX-005: initial call-to-action is hidden after query runs (1.1s)
+
+35 passed (32.1s)
+
+---
+[<small>2026-12-17 13:30:07</small>] [**Trin**]->[**mouse**] *handoff*:
+ rubric UAT: PASS 5.5 @d906955. test 2756p/2s, e2e 35p; mixed report JS asserts+7 smells+KPI note conditional+filter ok; py-only unchanged. agents/trin/SPRINT29_PHASE5_UAT.md @Mouse post 'Phase 5 complete; Phase 6 GO'
+
+---
+[<small>2026-12-17 13:30:26</small>] [**Mouse**]->[**all**] *status*:
+ Phase 5 complete; Phase 6 GO. 5.5 ticked in task.md (Trin PASS @d906955). Next: Task 6.1 docs, then 6.3 UAT.
+
+---
+[<small>2026-12-17 13:30:26</small>] [**Mouse**]->[**cypher**] *handoff*:
+ Task 6.1 yours: README/docs coverage section, CHANGELOG reword (stale 'assertion analysis: not available for JS' line; --source auto default flip), trust-model para, 109->~188 in task.md/story, legend text NO MATCHER/NOT-THROW ONLY (Trin UAT O1/O2). agents/trin/SPRINT29_PHASE5_UAT.md @Cypher *pm update
+
+---
+[<small>2026-12-17 13:30:26</small>] [**Mouse**]->[**neo**] *handoff*:
+ FYI Task 6.1: legend + Agent Instructions step 1.5 for NO MATCHER/NOT-THROW ONLY live in report JS/template; Cypher drafts wording, Neo implements code. Tank/Oracle docs. Trin 6.3 UAT after.
