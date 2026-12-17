@@ -32,6 +32,7 @@ TLDR:
 | `bobp pull [--dry-run] <src>` | Pull owned skill, subagent, `agents/BOB_AGENTS.md`, and template updates from a peer project into this one | Existing owned files under `.agents/skills/`, `.claude/agents/`, `.codex/agents/`, `.gemini/agents/`, `agents/BOB_AGENTS.md`, and `agents/templates/` |
 | `bobp clean [--dry-run] --yes` | Reset persona state files and `CHAT.md` (requires `--yes`; exits `2` without it; leaves skills and subagents intact) | `agents/*/state.md`, `agents/CHAT.md`, `agents/CHAT.diagram.md` |
 | `bobp tldr` | Print the TL;DR block of every `.py` and `.md` file git knows about | nothing |
+| `bobp block-compact [--on-stop]` | Harness compact-blocking hook (`PreCompact`/`PreCompress` exits `2` directing `/pack` → `/clear` → `/unpack`; `--on-stop` emits one-shot Claude Code `Stop` block JSON to auto-run `/pack` and exits `0`) | One-shot per-session marker in `0700` temp dir on `PreCompact:auto` (removed on `--on-stop`) |
 
 ## General Rules
 
@@ -53,6 +54,7 @@ Notes:
 - `--to` defaults to `all`; pass it multiple times for multiple recipients.
 - When `--persona make` and `--cmd build`, `bobp chat` overwrites the final chat entry if that entry is also a build message (this is what `bobp make` relies on to avoid flooding CHAT.md with routine build noise).
 - Every successful post regenerates `agents/CHAT.diagram.md` as a best-effort side effect (a rendering failure prints a warning but never blocks the chat post).
+- Concurrent callers coordinate via stdlib-only Drop-and-Drain leader election: each caller drops an atomic timestamped `.msg` file into `agents/.chat-inbox/` and attempts a non-blocking `fcntl.flock(LOCK_EX | LOCK_NB)` on `agents/CHAT.md`. Losers exit `0` immediately; the single elected leader drains all pending `.msg` files in timestamp order, regenerates `agents/CHAT.diagram.md` once for the batch, removes the empty `.chat-inbox/` directory, and re-checks after unlock (zero stale locks, zero polling/watcher).
 
 ## bobp chat-diagram
 

@@ -1,7 +1,4 @@
 {
-  "env": {
-    "DISABLE_AUTO_COMPACT": "1"
-  },
   "hooks": {
     "PreCompact": [
       {
@@ -9,6 +6,16 @@
           {
             "type": "command",
             "command": "bobp block-compact"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bobp block-compact --on-stop"
           }
         ]
       }

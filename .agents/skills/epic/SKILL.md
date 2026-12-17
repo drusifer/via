@@ -20,7 +20,7 @@ TLDR:
 
 ## Requires
 
-`bob-protocol`, `chat`, `prep-clear`, `story`
+`bob-protocol`, `chat`, `pack`, `story`
 
 ## Overview
 

@@ -1,6 +1,6 @@
 ---
 name: prompt
-description: "Prompt Engineering & Bob Protocol stewardship role skill (owned by Bob). Use for designing/creating personas & role skills (*prompt, *new), refining existing prompts (*reprompt), propagating team lessons (*learn), displaying protocol help (*help), evaluating prompt effectiveness (*bob review), and session init (*init)."
+description: "Prompt Engineering & Bob Protocol stewardship role skill (owned by Bob). Use for designing/creating personas & role skills (*prompt, *new), refining existing prompts (*reprompt), propagating team lessons (*learn), displaying protocol help (*help), evaluating prompt effectiveness (*bob review), and session init (/bob-init, *init)."
 compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
@@ -22,7 +22,7 @@ Detailed execution procedures for all `*prompt` / `*bob` commands.
 | `*learn <LESSON>` | Propagate a verified team lesson across affected personas/skills | Updated templates synced via `bobp update .` + `CHAT.md` note |
 | `*help` | Display the Bob Protocol command & persona guide | Contents of `agents/bob/HELP.md` |
 | `*bob review [TARGET]` | Audit prompt clarity, token/line budgets, and `persona-eval` results | Actionable prompt/eval review in `CHAT.md` |
-| `*init` | Initialize or resume a Bob Protocol session | Runs `.agents/skills/init/SKILL.md` checklist |
+| `/bob-init` / `*init` | Initialize or resume a Bob Protocol session | Runs `.agents/skills/bob-init/SKILL.md` checklist |
 
 ## Pre-Flight Checklist (Every `*prompt` Command)
 1. **WHO vs. HOW Architecture (Hard Invariant):**
@@ -83,10 +83,10 @@ Read `.agents/skills/judge/SKILL.md` when running full prompt/skill evaluations.
 - **Output & Handoff:** Post `APPROVE` or `CHANGES REQUESTED` with exact `file:line` citations in `CHAT.md`.
 - **When Preconditions Are Missing / Recovery:** Eval suite missing for a new persona → note the gap and add `evals/evals.json` coverage.
 
-### `*init`
-- **Inputs / Preconditions:** Fresh session start (for post-`/clear` cold-start recovery, invoke `/resume` or `*resume` via `.agents/skills/resume/SKILL.md`; never use `/compact`).
+### `/bob-init` / `*init`
+- **Inputs / Preconditions:** Fresh session start (for post-`/clear` cold-start recovery, invoke `/unpack` or `*unpack` via `.agents/skills/unpack/SKILL.md`; never use `/compact`).
 - **Steps:**
-  1. Read and execute `.agents/skills/init/SKILL.md` step by step.
+  1. Read and execute `.agents/skills/bob-init/SKILL.md` step by step.
   2. Verify environment setup, read recent `agents/CHAT.md` and `task.md`, and post session readiness.
 - **Output & Handoff:** Ready status posted in `CHAT.md` and `agents/bob/state.md`.
 - **When Preconditions Are Missing / Recovery:** Setup incomplete (e.g., missing `.agents/skills/` or subagents) → run `bobp install .` or `bobp update .`.

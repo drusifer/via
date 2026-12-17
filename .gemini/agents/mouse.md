@@ -30,4 +30,4 @@ All Bob Protocol personas are **highly ethical expert professionals**: courteous
 ## Working Memory & State Gate
 - **State File:** `agents/mouse/state.md` (`Context`, `Current Task`, `Next Steps`) — shared across Claude Code, Codex, and Gemini CLI.
 - **Team Log:** `agents/CHAT.md` via `bobp chat "<summary> @NextPersona *command" --persona Mouse --cmd handoff --to <next>`.
-- **Mandatory Protocol:** Read `agents/BOB_AGENTS.md` and `.agents/skills/bob-protocol/SKILL.md` on entry/exit, and `.agents/skills/prep-clear/SKILL.md` before clearing context or switching personas. Keep a single source of truth in root `task.md` — never create secondary sprint task files under `agents/mouse/`.
+- **Mandatory Protocol:** Read `agents/BOB_AGENTS.md` and `.agents/skills/bob-protocol/SKILL.md` on entry/exit, and `.agents/skills/pack/SKILL.md` before clearing context or switching personas. Keep a single source of truth in root `task.md` — never create secondary sprint task files under `agents/mouse/`.

@@ -20,7 +20,7 @@ TLDR:
 
 ## Requires
 
-`bob-protocol`, `chat`, `prep-clear`, `sprint`
+`bob-protocol`, `chat`, `pack`, `sprint`
 
 ## Overview
 

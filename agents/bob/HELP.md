@@ -14,13 +14,13 @@ Type `*help` anytime to see this. One AI switches between 10 specialized persona
 
 ## Session Lifecycle Triggers
 
-Formalized in `.agents/skills/init/SKILL.md`, `.agents/skills/prep-clear/SKILL.md`, & `.agents/skills/resume/SKILL.md`.
+Formalized in `.agents/skills/bob-init/SKILL.md`, `.agents/skills/pack/SKILL.md`, & `.agents/skills/unpack/SKILL.md`.
 
 | Command / Trigger | Action | Primary Handler |
 |-------------------|--------|-----------------|
-| `*init`, `*startup` | Read chat/state, verify project setup, post initialization, display quick reference | Bob (`*prompt`) |
-| `/prep-clear`, `*prep-clear`, `*checkpoint` | Reconcile state, write resume plan, prepare for `/clear` (never `/compact`) | Active persona |
-| `/resume`, `*resume` | Fast cold-start recovery from last `CHAT.md` checkpoint and `state.md` | Last active persona |
+| `/bob-init`, `*init`, `*bob-init`, `*startup` | Read chat/state, verify project setup, parallel warm-boot persona subagents, post initialization, display quick reference | Bob (`*prompt`) |
+| `/pack`, `*pack` (legacy: `*prep-clear`, `*checkpoint`) | Reconcile state, write unpack plan, prepare for `/clear` (never `/compact`) | Active persona |
+| `/unpack`, `*unpack` (legacy: `*resume`) | Fast cold-start recovery from last `CHAT.md` checkpoint and `state.md` | Last active persona |
 
 ---
 
@@ -222,12 +222,12 @@ Sprint close:
 
 ## State Management Protocol (CRITICAL)
 
-See `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/init/SKILL.md`, `.agents/skills/prep-clear/SKILL.md`, & `.agents/skills/resume/SKILL.md`.
+See `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/bob-init/SKILL.md`, `.agents/skills/pack/SKILL.md`, & `.agents/skills/unpack/SKILL.md`.
 
 - **ENTRY**: Read `agents/CHAT.md` (last 10–20 messages) → load `agents/[persona]/state.md`.
 - **WORK**: Update working memory (`state.md`), post brief updates to `agents/CHAT.md`.
 - **EXIT (Mandatory Hard Gate)**:
-  1. **Pre-Clear / Checkpoint**: Follow `.agents/skills/prep-clear/SKILL.md` before `/clear` or persona switch. Update `agents/[persona]/state.md` (Context, Current Task progress %, Next Steps cold-start resume plan). Never use `/compact` — use `/prep-clear` → `/clear` → `/resume`.
+  1. **Pre-Clear / Pack**: Follow `.agents/skills/pack/SKILL.md` before `/clear` or persona switch. Update `agents/[persona]/state.md` (Context, Current Task progress %, Next Steps cold-start unpack plan). Never use `/compact` — use `/pack` → `/clear` → `/unpack`.
   2. **Handoff Message**: `bobp chat "<summary> @NextPersona *command" --persona <Name> --cmd handoff --to <next>`.
   3. Never switch personas or clear context without completing both steps.
 

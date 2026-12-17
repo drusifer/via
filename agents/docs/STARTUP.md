@@ -2,7 +2,7 @@ TL;DR: Init runs automatically at session start (main conversation only; persona
 
 # BobProtocol: LLM Startup Instructions
 
-At session start, the main conversation reads `.agents/skills/init/SKILL.md` automatically before answering the user's first message (once per session; persona subagents skip it). Read `.agents/skills/prep-clear/SKILL.md` before clearing context or switching personas.
+At session start, the main conversation reads `.agents/skills/bob-init/SKILL.md` automatically before answering the user's first message (once per session; persona subagents skip it). Read `.agents/skills/pack/SKILL.md` before clearing context or switching personas, and `.agents/skills/unpack/SKILL.md` to recover after `/pack` → `/clear`.
 
 ## On Startup (Fresh Session)
 
@@ -10,7 +10,7 @@ At session start, the main conversation reads `.agents/skills/init/SKILL.md` aut
 2. Load the active persona's `agents/[persona]/state.md`
 3. Read `agents/PROJECT.md` for the project's stack, commands and working rules
 4. If skills or `agents/PROJECT.md` are missing, ask the user to run `bobp update <project>`
-5. Post the persona's initialization message to `agents/CHAT.md`
+5. Post Bob's initialization message and start-of-day prompt to `agents/CHAT.md`, then parallel warm-boot all persona subagents (on harnesses with resumable subagents, unless quiet start) and record their subagent IDs for reuse
 6. Display the quick reference below
 7. Wait for user direction — do not auto-execute unrequested tasks. If init ran automatically at session start and the user's first message already asks for work, continue with that request instead.
 
@@ -22,13 +22,13 @@ If you were mid-task when context was lost:
 2. Identify which persona was active and what command was pending
 3. Load that persona's state file:
    - `agents/[persona]/state.md`
-4. Post a resume message:
+4. Post an unpack message:
    ```bash
-   bobp chat "Resuming <task> from last session." --persona <Name> --cmd resume
+   bobp chat "Unpacking <task> from last session." --persona <Name> --cmd unpack
    ```
 5. Continue from the `## Next Steps` section of `state.md` — do not restart from scratch
 
-If `CHAT.md` has no clear handoff, ask the user: *"I'm resuming — what should I pick up?"*
+If `CHAT.md` has no clear handoff, ask the user: *"I'm unpacking — what should I pick up?"*
 
 ---
 

@@ -2,15 +2,15 @@ TL;DR: Use `*fix`, `*impl`, `*plan sprint` for full workflow chains. Use `*chat 
 
 # Shorthand Guide — Skill Triggers
 
-## Session Lifecycle (Init, Checkpoint & Resume)
+## Session Lifecycle (Init, Pack & Unpack)
 
-Formalized in `.agents/skills/init/SKILL.md` & `.agents/skills/prep-clear/SKILL.md`.
+Formalized in `.agents/skills/bob-init/SKILL.md`, `.agents/skills/pack/SKILL.md`, & `.agents/skills/unpack/SKILL.md`.
 
 | Command / Trigger | Action | Primary Handler |
 |-------------------|--------|-----------------|
-| `*init`, `/bob-protocol init` | Read chat/state, verify project setup, post initialization, and display quick reference | Bob (`*prompt`) |
-| `*resume` | Cold-start recovery from last CHAT.md handoff | Last active persona |
-| `*prep-clear`, `/prep-clear`, `*checkpoint` | Reconcile state, write resume plan, prepare for `/clear` | Active persona |
+| `/bob-init`, `*init`, `*bob-init`, `/bob-protocol init` | Read chat/state, verify project setup, parallel warm-boot persona subagents, post initialization, and display quick reference | Bob (`*prompt`) |
+| `/pack`, `*pack` (legacy: `*prep-clear`, `*checkpoint`) | Reconcile state, write unpack plan, prepare for `/clear` (never `/compact`) | Active persona |
+| `/unpack`, `*unpack` (legacy: `*resume`) | Fast cold-start recovery from last `CHAT.md` checkpoint and `state.md` | Last active persona |
 | `*startup`, `*chat init` | Startup protocol alias | Bob (`*prompt`) |
 
 The `/` forms need a harness that offers `.agents/skills/` as slash commands. Claude Code does not, so type the `*` forms there.

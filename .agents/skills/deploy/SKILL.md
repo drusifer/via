@@ -19,7 +19,7 @@ TLDR:
 
 ## Requires
 
-`bob-protocol`, `chat`, `make`, `prep-clear`, `build-env`
+`bob-protocol`, `chat`, `make`, `pack`, `build-env`
 
 ## Overview
 

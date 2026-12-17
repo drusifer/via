@@ -1,5 +1,6 @@
-version: 0.5.3
+version: 0.6.0
 .agents/skills/bloop
+.agents/skills/bob-init
 .agents/skills/bob-protocol
 .agents/skills/bob-tools
 .agents/skills/build-env
@@ -10,20 +11,18 @@ version: 0.5.3
 .agents/skills/epic
 .agents/skills/fix
 .agents/skills/impl
-.agents/skills/init
 .agents/skills/judge
 .agents/skills/lead
 .agents/skills/linter
 .agents/skills/make
 .agents/skills/make-discover
+.agents/skills/pack
 .agents/skills/personas
 .agents/skills/pm
-.agents/skills/prep-clear
 .agents/skills/prompt
 .agents/skills/qa
 .agents/skills/refactor
 .agents/skills/render
-.agents/skills/resume
 .agents/skills/sec
 .agents/skills/sm
 .agents/skills/spike
@@ -32,6 +31,7 @@ version: 0.5.3
 .agents/skills/swe
 .agents/skills/test-runner
 .agents/skills/uat
+.agents/skills/unpack
 .agents/skills/user
 .claude/agents/bob.md
 .claude/agents/cypher.md

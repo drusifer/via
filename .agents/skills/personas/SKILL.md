@@ -32,7 +32,7 @@ Neo → `swe`, Morpheus → `lead`, Trin → `qa`, Oracle → `doc`, Mouse → `
 | **Oracle** | Knowledge Officer | `*ora ask`, `*ora record`, `*ora groom` | Documentation, knowledge queries |
 | **Mouse** | Scrum Master | `*sm status`, `*sm plan`, `*sm blocked` | Sprint tracking, coordination |
 | **Cypher** | Product Manager | `*pm story`, `*pm assess`, `*pm prioritize` | Requirements, user stories |
-| **Bob** | Prompt Engineer | `*new`, `*reprompt`, `*learn`, `*help`, `*init` | Agent creation, process improvement, protocol init |
+| **Bob** | Prompt Engineer | `*new`, `*reprompt`, `*learn`, `*help`, `/bob-init`, `*init` | Agent creation, process improvement, protocol init |
 | **Smith** | Expert User & UX Advocate | `*user review`, `*user test`, `*user approve`, `*user reject` | User story review, usability testing, sprint review gates |
 | **Switch** | Security Engineer | `*sec review`, `*sec threat`, `*sec deps`, `*sec audit`, `*sec triage` | Security reviews, threat models, dependency audits, severity triage with proposed fixes |
 | **Tank** | DevOps Engineer | `*devops deploy`, `*devops infra`, `*devops ci`, `*devops env`, `*devops bootstrap`, `*devops sdlc` | Infrastructure, CI/CD, deployment, build environment, SDLC governance |

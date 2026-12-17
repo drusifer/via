@@ -7,22 +7,22 @@ The following core operating rules apply to all Bob Protocol agents regardless o
 
 ## State Management Protocol (CRITICAL)
 
-See instructions here -> `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/init/SKILL.md`, `.agents/skills/prep-clear/SKILL.md`, & `.agents/skills/resume/SKILL.md`
+See instructions here -> `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/bob-init/SKILL.md`, `.agents/skills/pack/SKILL.md`, & `.agents/skills/unpack/SKILL.md`
 
 All personas follow a strict, gated lifecycle:
 
 **ENTRY:**
 1. Read `agents/CHAT.md` — understand team context from the last 10–20 messages.
 2. Load `agents/[persona]/state.md` — your accumulated knowledge, active work, and cold-start resume plan.
-3. Rapid Startup: Follow `.agents/skills/init/SKILL.md`. Do NOT execute full test suites (`bobp make test`) on startup unless validating recent code modifications. Post your persona initialization to `agents/CHAT.md`.
+3. Rapid Startup: Follow `.agents/skills/bob-init/SKILL.md`. Do NOT execute full test suites (`bobp make test`) on startup unless validating recent code modifications. Post your persona initialization to `agents/CHAT.md`.
 
 **WORK:**
 4. Execute assigned tasks in small, bounded increments (one focused action at a time).
 5. Summarize detailed notes/reports in `agents/[persona]/` and post brief progress updates to `agents/CHAT.md`.
 
 **EXIT (MANDATORY HARD GATE):**
-6. Pre-Clear / Checkpoint: Follow `.agents/skills/prep-clear/SKILL.md` before `/clear` or persona switches. Update `agents/[persona]/state.md` — Context (key decisions/findings), Current Task (progress %, completed items), and Next Steps (step-by-step cold-start resume plan).
-7. **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads. When context is running low, proactively warn the user so they can run **`/prep-clear` → `/clear` → `/resume` (or `*resume`)** (which invokes `.agents/skills/resume/SKILL.md` for fast cold-start recovery).
+6. Pre-Clear / Pack: Follow `.agents/skills/pack/SKILL.md` before `/clear` or persona switches. Update `agents/[persona]/state.md` — Context (key decisions/findings), Current Task (progress %, completed items), and Next Steps (step-by-step cold-start unpack plan).
+7. **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads. When context is running low, proactively warn the user so they can run **`/pack` → `/clear` → `/unpack` (or `*unpack`)** (which invokes `.agents/skills/unpack/SKILL.md` for fast cold-start recovery).
 8. Post handoff message: `bobp chat "<summary> @NextPersona *command" --persona <Name> --cmd handoff --to <next>`.
 9. Never switch personas or clear context without completing both state save and handoff/checkpoint.
 
@@ -49,7 +49,8 @@ A persona is **WHO** does the work; its role skill is **HOW** each command is ca
 
 The main conversation is the conductor. It routes work, passes results between personas, and talks to the user.
 
-- **Delegate** when work belongs to a persona: a `*prefix` command, an `@Persona` mention, each step of a Bloop or sprint chain, and every review or gate. A reviewer starts with fresh context, not the author's.
+- **Delegate** when work belongs to a persona: a `*prefix` command, an `@Persona` mention, each step of a Bloop or sprint chain, and every review or gate. A reviewer is always a separate persona from the author, so it never shares the author's context.
+- **Resume existing persona subagents (warm-booted at `bob-init`).** On harnesses with resumable subagents (Claude Code, Codex CLI, Antigravity), fresh-session `bob-init` parallel warm-boots all persona subagents so each loads its role skill + `state.md`, posts its own start-of-day greeting, and returns ready/idle. Record each persona's subagent ID (`agentId` / `conversationId`) and resume that warm subagent with its prior context intact (via `send_message`, `resume`, or `send_input` where the harness supports it) instead of spawning a new one each turn. Start a fresh subagent for that persona only if it was not warm-booted, after it runs `/pack` due to low context (then invoke `/unpack` in the new subagent), or on harnesses without subagent resume.
 - **Stay in the main conversation** for quick answers, status questions, and trivial edits (a typo, a one-line config change).
 - **Brief fully.** A subagent does not see this conversation: give it the command, goal, relevant paths, constraints, and what to report back.
 - **Order:** run dependent steps one at a time. Run personas in parallel only when their work does not touch the same files, and never two instances of one persona.

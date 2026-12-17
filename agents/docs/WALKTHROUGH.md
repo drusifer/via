@@ -15,7 +15,7 @@ You will learn how to initialize the protocol, coordinate with a specialized 10-
 5. [Step 3: Cadence & Task Board — The Sprint Loop (`*plan sprint`)](#step-3-cadence--task-board--the-sprint-loop-plan-sprint)
 6. [Step 4: Tactical Execution — The Work Loops](#step-4-tactical-execution--the-work-loops)
    - [4.1 Feature Implementation Loop (`*impl`)](#41-feature-implementation-loop-impl)
-   - [4.2 Context Checkpoint & Safe Reset (`/prep-clear` → `/clear` → `/resume`)](#42-context-checkpoint--safe-reset-prep-clear--clear--resume)
+   - [4.2 Context Checkpoint & Safe Reset (`/pack` → `/clear` → `/unpack`)](#42-context-checkpoint--safe-reset-pack--clear--unpack)
    - [4.3 Defect Diagnosis & Surgical Bugfix Loop (`*fix`)](#43-defect-diagnosis--surgical-bugfix-loop-fix)
    - [4.4 User Acceptance & Usability Loop (`*uat`)](#44-user-acceptance--usability-loop-uat)
 7. [Step 5: Sprint Close & Knowledge Harvest](#step-5-sprint-close--knowledge-harvest)
@@ -47,7 +47,7 @@ flowchart TD
     subgraph Conductor ["Conductor & Governance"]
         Bloop["bloop (Work-Loops Conductor)"]
         AntiLoop["Active Anti-Loop Guard (2-failure limit)"]
-        PrepClear["*prep-clear (Context Budget Guard)"]
+        Pack["/pack (Context Budget Guard)"]
     end
 ```
 
@@ -55,7 +55,7 @@ flowchart TD
 
 | Persona | Role | Prefix | Primary Focus |
 |:---|:---|:---|:---|
-| **Bob** | Prompt Engineer & System Custodian | `*prompt` | Skills, agent instructions, system initialization (`*init`) |
+| **Bob** | Prompt Engineer & System Custodian | `*prompt` | Skills, agent instructions, system initialization (`/bob-init`, `*init`) |
 | **Cypher** | Product Manager | `*pm` | Business vision, problem framing, user stories, release launch |
 | **Morpheus** | Tech Lead & Architect | `*lead` | Domain modeling, system architecture (`ARCH.md`), ADRs, code review |
 | **Mouse** | Scrum Master | `*sm` | Sprint cadence, breaking stories into typed Work Loops in `task.md` |
@@ -99,7 +99,7 @@ tools with `uv run bobp ...` unless the project's environment is activated.
 Open your agent harness (Claude Code, Codex, Gemini CLI, Cursor, Copilot, or Antigravity) and initialize the session:
 
 ```text
-User: *init
+User: /bob-init
 ```
 
 **Bob** checks the project setup (10 persona subagents, 34 skills under `.agents/skills/`), reads `agents/CHAT.md` and `agents/PROJECT.md`, posts that the team is ready, and prints the team quick reference:
@@ -353,12 +353,12 @@ Morpheus inspects the diff: pure dataclass, strict validation, no leaky dependen
 
 ---
 
-### 4.2 Context Checkpoint & Safe Reset (`/prep-clear` → `/clear` → `/resume`)
+### 4.2 Context Checkpoint & Safe Reset (`/pack` → `/clear` → `/unpack`)
 
-Between Work Loops, agents monitor LLM context consumption and proactively warn you as context runs low (around **60–70%**). **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads (and is actively blocked by `bobp block-compact` hooks across Claude Code, Gemini CLI, and OpenAI Codex CLI). Instead, run the **Pre-Clear Protocol**:
+Between Work Loops, agents monitor LLM context consumption and proactively warn you as context runs low (around **60–70%**). **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads (and is actively blocked by `bobp block-compact` hooks across Claude Code, Gemini CLI, and OpenAI Codex CLI). Instead, run the **Pack Protocol**:
 
 ```text
-User: /prep-clear
+User: /pack
 ```
 
 The active persona executes the canonical checkpoint:
@@ -373,16 +373,16 @@ The active persona executes the canonical checkpoint:
    ```
 3. Posts a checkpoint message to `agents/CHAT.md`:
    ```bash
-   uv run bobp chat "Checkpoint saved: Task 1.1 complete (focused tests green). Next: Task 1.2 Reservation entity. Ready for /clear; resume with /resume (or *resume)." --persona Mouse --cmd checkpoint
+   uv run bobp chat "Checkpoint saved: Task 1.1 complete (focused tests green). Next: Task 1.2 Reservation entity. Ready for /clear; restore with /unpack (or *unpack)." --persona Mouse --cmd checkpoint
    ```
 
-You can now safely type `/clear` in your harness! When restarting, invoke the standalone `resume` skill:
+You can now safely type `/clear` in your harness! When restarting, invoke the standalone `unpack` skill:
 
 ```text
-User: /resume
+User: /unpack
 ```
 
-(or `*resume`). The agent loads `agents/CHAT.md` and `agents/PROJECT.md`, detects the checkpoint, loads `agents/mouse/state.md`, and resumes immediately on Task 1.2 with **zero memory loss** and no fresh-session greeting overhead.
+(or `*unpack`). The agent loads `agents/CHAT.md` and `agents/PROJECT.md`, detects the checkpoint, loads `agents/mouse/state.md`, and continues immediately on Task 1.2 with **zero memory loss** and no fresh-session greeting overhead.
 
 ---
 
@@ -527,7 +527,7 @@ By following Bob Protocol on TableCraft, you achieved:
 | **Hallucinated Features & Scope Creep** | Bounded in **Epic** (`*plan epic`) and **Story** (`*plan story`) loops with Smith review gates before code was written. |
 | **Fragile, Untested Code** | **Test-First Invariant** (`*impl`) mandated failing automated tests before minimal production code was introduced. |
 | **Collateral Damage & Regressions** | **Reproduce First Invariant** (`*fix`) mandated diagnosing root cause and user confirmation before code edits. |
-| **Lost Context & Amnesia** | **Pre-Clear Protocol** (`*prep-clear`) and `state.md` working memory allowed safe `/clear` resets with zero lost progress. |
+| **Lost Context & Amnesia** | **Pack Protocol** (`/pack` → `/clear` → `/unpack`) and `state.md` working memory allowed safe `/clear` resets with zero lost progress. |
 | **Endless Retry Loops** | **Active Anti-Loop Guard** stopped execution after 2 failures and escalated to Oracle and the user. |
 | **Subjective "Looks Good" Approvals** | **Brookhart Rubrics** evaluated deliverables and loop effectiveness against observable, empirical criteria. |
 
@@ -551,9 +551,9 @@ For project tasks, follow `docs/SDLC.md`. This example runs tests with `uv run p
 
 ```bash
 # Lifecycle
-*init                          # Initialize session and ready team
-/prep-clear (or *prep-clear)   # Checkpoint state before /clear (never /compact)
-/resume (or *resume)           # Fast cold-start recovery from last checkpoint
+/bob-init (or *init)           # Initialize session and warm-boot team
+/pack (or *pack)               # Pack state before /clear (never /compact)
+/unpack (or *unpack)           # Fast cold-start recovery from last checkpoint
 
 # Planning Loops
 *plan epic <name>              # Problem framing, appetite, domain model
