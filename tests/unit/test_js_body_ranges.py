@@ -89,8 +89,8 @@ def test_arrow_expression_body_uses_the_expression_lines(ranges):
     assert ranges[("arrowExpr", "function", None)] == (22, 23)
 
 
-def test_function_expression_assigned_to_a_const_is_not_a_symbol(ranges):
-    assert ("fnExpr", "function", None) not in ranges
+def test_function_expression_assigned_to_a_const_is_a_symbol(ranges):
+    assert ranges[("fnExpr", "function", None)] == (26, 26)
 
 
 def test_empty_body_has_no_range_and_falls_back_to_the_parser_span(ranges):

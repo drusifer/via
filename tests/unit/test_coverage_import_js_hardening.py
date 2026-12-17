@@ -416,9 +416,25 @@ SYMBOL_TABLE = [
     ("const a = x => x + 1;", {("a", "function", None)}, True),
     ("let a = async () => 1, b = 2;", {("a", "function", None)}, True),
     ("var a = (x) =>\n  x;", {("a", "function", None)}, True),
-    ("const a = function () { return 1; };", set(), True),
+    ("const a = function () { return 1; };", {("a", "function", None)}, True),
     ("function* a() { yield 1; }", set(), True),
-    ("const o = { m() { return 1; } };", set(), True),
+    ("const o = { m() { return 1; } };", {("m", "method", "o")}, True),
+    ("const o = { m: function () { return 1; }, n: () => 2, p: 3 };", {("m", "method", "o"), ("n", "method", "o")}, True),
+    ("module.exports = { m() { return 1; } };", {("m", "method", "module.exports")}, True),
+    ("export default { m() { return 1; } };", {("m", "method", "default")}, True),
+    ("exports.f = function () { return 1; };", {("f", "function", None)}, True),
+    ("root.f = () => 1;", {("f", "function", None)}, True),
+    ("module.exports = function named() { return 1; };", {("named", "function", None)}, True),
+    ("(function () { function a() { return 1; } const b = function () { return 2; }; })();",
+     {("a", "function", None), ("b", "function", None)}, True),
+    ("(function (root, factory) { root.x = factory(); }(this, function () { function a() { return 1; } }));",
+     {("a", "function", None)}, True),
+    ("const M = (function () { function a() { return 1; } return { a: a }; })();", {("a", "function", None)}, True),
+    ("(function () { function outer() { function inner() { return 1; } const arrow = () => 2; return inner; } })();",
+     {("outer", "function", None), ("inner", "function", "outer"), ("arrow", "function", "outer")}, True),
+    ("(function () { function outer() { function inner() { function deep() { return 1; } } } })();",
+     {("outer", "function", None), ("inner", "function", "outer")}, True),
+    ("function a() { return 1; }\nconst a = function () { return 2; };", {("a", "function", None)}, True),
     ("const a = 5;", set(), True),
     ("items.forEach((i) => { use(i); });", set(), True),
     ("function outer() { const inner = () => 1; return inner; }", {("outer", "function", None)}, True),
@@ -436,7 +452,7 @@ def test_what_is_a_symbol(tmp_path, source, expected, parser_indexes):
     path.write_text(source + "\n")
     ranges = js_body_ranges(path)
     parsed = JavaScriptParser().parse(str(path), path.read_bytes())
-    indexed = {(f.name, "function", None) for f in parsed.functions}
+    indexed = {(f.name, "function", f.parent_name) for f in parsed.functions}
     indexed |= {(m.name, "method", c.name) for c in parsed.classes for m in c.methods}
 
     assert set(ranges) == expected
@@ -483,6 +499,44 @@ def test_real_run_links_expression_bodied_arrows(tmp_path):
         ("tests/lib.test.js::c", "$"),
         ("tests/lib.test.js::e", "multiExpr"),
     ]
+
+
+# --- Sprint 30 slice 6: a module-pattern file gets covered symbols from a real run -----------------------
+
+@needs_node
+def test_real_run_links_an_iife_module_that_used_to_have_no_symbols(tmp_path):
+    root = tmp_path / "app"
+    (root / "src").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "package.json").write_text(json.dumps({"type": "module", "devDependencies": {"vitest": "^5"}}))
+    (root / "vitest.config.js").write_text("export default { test: { include: ['tests/**/*.test.js'] } };\n")
+    (root / "src" / "mod.js").write_text(
+        "(function (root) {\n"
+        "  function used() {\n"
+        "    return 1;\n"
+        "  }\n"
+        "  function unused() {\n"
+        "    return 2;\n"
+        "  }\n"
+        "  const api = {\n"
+        "    go() {\n"
+        "      return used();\n"
+        "    },\n"
+        "  };\n"
+        "  root.modApi = api;\n"
+        "})(globalThis);\n"
+    )
+    (root / "tests" / "mod.test.js").write_text(
+        "import { it } from 'vitest';\nimport '../src/mod.js';\n"
+        "it('goes', () => { globalThis.modApi.go(); });\n"
+    )
+    link_vitest_modules(root)
+
+    assert run_pipeline(str(root), no_python=True, output_path=str(tmp_path / "r.html")) == EXIT_SUCCESS
+
+    covered = {symbol for _, symbol in edges(root)}
+    assert {"go", "used", "api"} <= covered  # was empty: the whole file used to have no symbols
+    assert "unused" not in covered
 
 
 # --- D4 and roots fail closed -------------------------------------------------------------------------------

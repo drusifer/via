@@ -58,7 +58,7 @@ def _iter_symbol_ranges(parse_result) -> Iterable[tuple[str, str, str | None, in
         for method in cls.methods:
             yield (method.name, 'method', cls.name, method.line_start, method.line_end)
     for func in parse_result.functions:
-        yield (func.name, 'function', None, func.line_start, func.line_end)
+        yield (func.name, 'function', getattr(func, 'parent_name', None), func.line_start, func.line_end)
 
 
 def _test_id_from_context(context: str) -> str:

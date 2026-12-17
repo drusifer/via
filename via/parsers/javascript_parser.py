@@ -28,6 +28,7 @@ from .base import (
     ParseResult,
     StringConstantEntity,
 )
+from ._js_scopes import Descriptor, is_module_pattern_declarator, iter_scope_symbols
 from ._js_body import (
     _node_text,
     _node_line_start,
@@ -353,11 +354,79 @@ class _TopLevelSymbolExtractor:
 _TOP_LEVEL_SYMBOL_EXTRACTOR = _TopLevelSymbolExtractor()
 
 
-def _extract_symbols(root_node, content: bytes, result: ParseResult, file_path: str) -> None:
-    """Walk top-level statements and extract all symbols."""
+class _SymbolLedger:
+    """First-wins identity check for module-pattern symbols against everything already extracted (ADR-30-1).
 
-    for node in root_node.children:
+    Keys are `(kind, name, parent)`: `function` and `class` (object literals and classes share the `class` kind,
+    as they share the symbol type in the index). Symbols the ordinary extractors produced are claimed too, but
+    only the new path is ever dropped, so existing duplicate top-level output is unchanged.
+    """
+
+    def __init__(self, result: ParseResult) -> None:
+        self._result = result
+        self._seen: Set[tuple] = set()
+        self._functions = 0
+        self._classes = 0
+
+    def claim(self, kind: str, name: str, parent: Optional[str]) -> bool:
+        for func in self._result.functions[self._functions:]:
+            self._seen.add(('function', func.name, func.parent_name))
+        for cls in self._result.classes[self._classes:]:
+            self._seen.add(('class', cls.name, None))
+        self._functions, self._classes = len(self._result.functions), len(self._result.classes)
+        key = (kind, name, parent)
+        if key in self._seen:
+            return False
+        self._seen.add(key)
+        return True
+
+
+def _entity_span(node) -> dict:
+    return {
+        'line_start': _node_line_start(node),
+        'line_end': _node_line_end(node),
+        'byte_offset': node.start_byte,
+        'byte_length': node.end_byte - node.start_byte,
+    }
+
+
+def _emit_descriptor(descriptor: Descriptor, result: ParseResult, ledger: _SymbolLedger) -> None:
+    """Append the function, or the object-literal entity with its methods, a module-pattern descriptor describes."""
+    if descriptor.kind == 'function':
+        if ledger.claim('function', descriptor.name, descriptor.parent):
+            result.functions.append(FunctionEntity(
+                name=descriptor.name, symbol_subtype=descriptor.subtype, parent_name=descriptor.parent,
+                **_entity_span(descriptor.node),
+            ))
+        return
+    if not ledger.claim('class', descriptor.name, None):
+        return
+    entity = ClassEntity(name=descriptor.name, symbol_subtype=descriptor.subtype, **_entity_span(descriptor.node))
+    entity.methods = [FunctionEntity(name=m.name, **_entity_span(m.node)) for m in descriptor.members]
+    result.classes.append(entity)
+
+
+_SCOPE_DECLARATIONS = frozenset({'function_declaration', 'class_declaration'})
+
+
+def _extract_scope_statement(node, content: bytes, result: ParseResult) -> None:
+    """Ordinary declarations inside an IIFE/UMD scope: functions, classes and arrow consts (no globals, imports or types)."""
+    if node.type in _SCOPE_DECLARATIONS:
         _TOP_LEVEL_SYMBOL_EXTRACTOR.extract(node, content, result)
+    elif node.type in ('lexical_declaration', 'variable_declaration'):
+        _extract_var_declaration(node, content, result, emit_globals=False)
+
+
+def _extract_symbols(root_node, content: bytes, result: ParseResult, file_path: str) -> None:
+    """Extract all symbols: the ordinary top-level declarations plus the module patterns (IIFE, UMD, objects, exports)."""
+    ledger = _SymbolLedger(result)
+    for scoped, descriptors in iter_scope_symbols(root_node, content):
+        if scoped.is_program:
+            _TOP_LEVEL_SYMBOL_EXTRACTOR.extract(scoped.node, content, result)
+        else:
+            _extract_scope_statement(scoped.node, content, result)
+        for descriptor in descriptors:
+            _emit_descriptor(descriptor, result, ledger)
 
 
 def _collect_named_imports(module: str, named_node, stmt_node, content: bytes, imports: list) -> None:
@@ -473,8 +542,13 @@ def _extract_class(node, content: bytes, result: ParseResult) -> None:
     result.classes.append(cls_entity)
 
 
-def _extract_var_declaration(node, content: bytes, result: ParseResult) -> None:
-    """Extract GlobalEntity or FunctionEntity from a module-level var/const/let."""
+def _extract_var_declaration(node, content: bytes, result: ParseResult, emit_globals: bool = True) -> None:
+    """Extract a FunctionEntity (arrow const) or GlobalEntity from a var/const/let declaration.
+
+    Function expressions and object literals with function members belong to the module-pattern path
+    (`_js_scopes`) and are not recorded as globals. *emit_globals* is False inside IIFE/UMD scopes, whose
+    variables are private to the wrapper and not module-level.
+    """
 
     for declarator in node.children:
         if declarator.type != 'variable_declarator':
@@ -488,16 +562,16 @@ def _extract_var_declaration(node, content: bytes, result: ParseResult) -> None:
             continue
 
         # Arrow function assigned to a const/let/var → FunctionEntity
-        if value_node and value_node.type in ('arrow_function', 'function'):
+        if value_node and value_node.type == 'arrow_function':
             result.functions.append(FunctionEntity(
                 name=name,
                 line_start=_node_line_start(node),
                 line_end=_node_line_end(node),
                 byte_offset=node.start_byte,
                 byte_length=node.end_byte - node.start_byte,
-                symbol_subtype='arrow_function' if value_node.type == 'arrow_function' else None,
+                symbol_subtype='arrow_function',
             ))
-        else:
+        elif emit_globals and not is_module_pattern_declarator(declarator, content):
             result.globals.append(GlobalEntity(
                 name=name,
                 line_number=_node_line_start(node),

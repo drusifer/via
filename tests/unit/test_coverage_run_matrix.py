@@ -856,6 +856,7 @@ def test_run_info_reports_a_failed_vitest_run_and_a_good_one():
     assert coverage_run._report_run_info(failed)["javascript"]["reason"] == "run-failed"
     assert coverage_run._report_run_info(good)["javascript"] == {
         "ran": True, "versions": {"vitest": "4.0.1", "node": "v22.1.0"}, "scope": "src",
+        "explicit": False, "roots": ["src"],  # Sprint 30: the report scopes its JS symbol net to the run's roots
     }
 
 

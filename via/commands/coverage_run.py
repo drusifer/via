@@ -62,7 +62,10 @@ RUN_EPILOG = (
 )
 JS_SOURCE_HELP = (
     "JS/TS roots to measure (repeatable; default auto: vitest coverage.include, tsconfig include, "
-    "then the index; `.` measures the whole JS project). Affects JavaScript only"
+    "then the index; `.` measures the whole JS project). Auto skips agent/skill folders (a top-level "
+    "agents/ and hidden ones such as .claude), via's Vitest harness and test/coverage output folders; "
+    "name a folder to measure it (node_modules, .git, .via and test files are never measured). "
+    "Affects JavaScript only"
 )
 SOURCE_HELP = (
     "Python roots to measure (repeatable). `--source auto` (the default) auto-detects both "

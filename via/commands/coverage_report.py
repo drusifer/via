@@ -615,7 +615,8 @@ def _is_javascript_production_path(path: str, roots: Optional[Sequence[str]] = N
     under one; unless the roots are *explicit* (`--js-source`), the shared auto-exclusion predicate also applies
     (agent folders, via's harness, output and non-source directories). Without roots the predicate applies.
     """
-    parts = [p for p in path.replace('\\', '/').split('/') if p]
+    path = path.replace('\\', '/')
+    parts = [p for p in path.split('/') if p]
     name = parts[-1] if parts else ''
     if '.test.' in name or '.spec.' in name or any(p in ALWAYS_EXCLUDED_SEGMENTS for p in parts):
         return False

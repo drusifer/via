@@ -57,6 +57,7 @@ class FunctionEntity:
     decorators: Optional[str] = None
     docstring: Optional[str] = None
     symbol_subtype: Optional[str] = None  # e.g. 'arrow_function' for JS arrow consts
+    parent_name: Optional[str] = None  # enclosing function of a nested JS module-pattern symbol (Sprint 30)
 @dataclass
 class ClassEntity:
     """Represents a class definition."""

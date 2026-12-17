@@ -475,7 +475,8 @@ class IndexingService:
     def _store_function_symbols(self, file_info: DiscoveredFile, parse_result) -> None:
         """Insert function symbols."""
         for func in parse_result.functions:
-            qualified_name = _calculate_qualified_name(file_info.path, func.name)
+            parent_name = getattr(func, 'parent_name', None)  # nested JS module-pattern functions
+            qualified_name = _calculate_qualified_name(file_info.path, func.name, parent_class=parent_name)
             self.db_store.insert_symbol(
                 symbol_name=func.name,
                 symbol_type='function',
@@ -485,7 +486,7 @@ class IndexingService:
                 qualified_name=qualified_name,
                 byte_offset=func.byte_offset,
                 byte_length=func.byte_length,
-                parent_name=None,
+                parent_name=parent_name,
                 mtime=file_info.mtime,
                 language=parse_result.language,
                 symbol_subtype=getattr(func, 'symbol_subtype', None),
@@ -660,7 +661,9 @@ class IndexingService:
         self._link_class_declares(parse_result.classes, file_info.path, filepath_id, filename_id)
 
         for func in parse_result.functions:
-            func_id = self.db_store.get_symbol_id(func.name, 'function', file_info.path, None)
+            func_id = self.db_store.get_symbol_id(
+                func.name, 'function', file_info.path, getattr(func, 'parent_name', None)
+            )
             if func_id:
                 self.db_store.insert_relationship(func_id, filepath_id, 'declares')
                 self.db_store.insert_relationship(func_id, filename_id, 'declares')
