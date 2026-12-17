@@ -503,6 +503,13 @@ def _compute_unique_counts(cov_sets: Dict[str, Set[int]]) -> Dict[str, int]:
     }
 
 
+def _counts_as_flagged(test: Dict[str, Any]) -> bool:
+    """The one flagged rule, mirrored by the report front end: a failed test, or any quality flag, but never a skipped test."""
+    if test.get('skipped'):
+        return False
+    return bool(test.get('failed')) or test['flag'] != 'ok'
+
+
 def _summarize_kpis(tests: List[Dict[str, Any]], slow_threshold: float) -> Dict[str, Any]:
     total_dur = sum(t['dur'] for t in tests)
     slow_tests = [t for t in tests if t['dur'] >= slow_threshold]
@@ -542,6 +549,8 @@ def _summarize_kpis(tests: List[Dict[str, Any]], slow_threshold: float) -> Dict[
         'mocks_only_count': sum(1 for t in tests if t['mocks_only']),
         'smelly_flag_count': sum(1 for t in tests if t['flag'] == 'smelly-assert'),
         'flagged_count': sum(1 for t in tests if t['flag'] != 'ok'),
+        # Failed tests count as flagged even when their (golden-pinned) quality flag is `ok`; skipped never do.
+        'flagged_total': sum(1 for t in tests if _counts_as_flagged(t)),
         'failed_count': sum(1 for t in tests if t.get('failed')),
         'skipped_count': sum(1 for t in tests if t.get('skipped')),
         'smelly_count': smelly_count,

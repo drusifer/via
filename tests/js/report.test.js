@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { JS, PY, entries, kpis, mixed, pythonOnly } from './report_payload.js';
+import { JS, PY, entries, kpis, mixed, pythonOnly, row } from './report_payload.js';
 
 // Built from a variable: eslint's no-script-url flags any literal that starts with "javascript:", banner text included.
 const JS_NAME = 'JavaScript';
@@ -569,5 +569,150 @@ describe('before/after scatter toggle', () => {
 
     expect(r.rows()).toHaveLength(1);
     expect(r.$('#search-input').value).toMatch(/::/);
+  });
+});
+
+describe('one flagged rule and honest copy (Gate 4 B1)', () => {
+  const pyFailing = () => {
+    const p = pythonOnly();
+    p.tests.push(row(PY + 'test_boom', 'python', { status: 'fail', failed: true, flag: 'ok' }));
+    p.tests.push(row(PY + 'test_skipped', 'python', { status: 'skip', skipped: true, flag: 'ok', dur: 0 }));
+    p.tests.push(row(PY + 'test_skip_smell', 'python', { status: 'skip', skipped: true, flag: 'smelly-assert', smells: ['no-asserts'] }));
+    return p;
+  };
+  const flaggedCard = r => [...r.$$('.card')].find(c => c.querySelector('.kpi-label').textContent === 'Flagged Tests').querySelector('.kpi-val').textContent;
+
+  it('counts a failed Python test and ignores skipped ones, in the card, the chip and the table', () => {
+    const r = render(pyFailing());
+
+    expect(flaggedCard(r)).toBe('2'); // test_slow (slow-low) + test_boom
+    expect(r.text('#c-flagged')).toBe('2');
+    expect(r.rows()).toHaveLength(2);
+    expect(r.rows().some(tr => tr.textContent.includes('test_boom') && tr.querySelector('.badge').textContent === 'FAILED')).toBe(true);
+  });
+
+  it('matches the server rule for every kind of row', () => {
+    const rows = [
+      { flag: 'ok' }, { flag: 'ok', failed: true }, { flag: 'ok', skipped: true }, { flag: 'smelly-assert', skipped: true },
+      { flag: 'slow-low' }, { flag: 'failed', failed: true }, { flag: 'skipped', skipped: true },
+    ];
+    expect(rows.map(ViaReport.isFlagged)).toEqual([false, true, false, false, true, true, false]);
+  });
+
+  it('words skipped tests per language: Python ones are counted, JavaScript ones are not', () => {
+    const r = render(mixed({ payload: {
+      kpis_by_lang: { python: kpis({ skipped_count: 1 }), javascript: kpis({ total_tests: 3, skipped_count: 1 }) },
+    } }));
+
+    expect(r.text('.lang-kpis[data-lang="python"]')).toContain('1 skipped');
+    expect(r.text('.lang-kpis[data-lang="python"]')).not.toContain('not counted');
+    expect(r.text('.lang-kpis[data-lang="javascript"]')).toContain('1 skipped (not counted)');
+  });
+
+  it('draws a failed test in the failed colour and lists Failed in the legend', () => {
+    const p = pythonOnly();
+    p.tests.push(row(PY + 'test_boom', 'python', { status: 'fail', failed: true, flag: 'ok' }));
+    const r = render(p);
+
+    expect(r.$$('#scatter-box circle').map(c => c.getAttribute('fill'))).toContain('rgb(220,38,38)');
+    expect(r.text('.legend')).toContain('Failed');
+  });
+
+  it('shows the cause next to FAILED', () => {
+    const p = mixed();
+    p.tests.push(row(PY + 'boom_slow', 'python', { status: 'fail', failed: true, flag: 'slow-zero', dur: 2 }));
+    const r = render(p);
+    allChips(r);
+    const tr = r.rows().find(x => x.textContent.includes('boom_slow'));
+
+    expect([...tr.querySelectorAll('td:first-child .badge')].map(b => b.textContent)).toEqual(['FAILED', 'SLOW + 0 COV']);
+  });
+});
+
+describe('scatter slow zones (Gate 4 N3)', () => {
+  it('draws one zone per language at its own threshold in the All view', () => {
+    const r = render(mixed());
+
+    expect(r.$$('#scatter-box rect[data-zone]').map(z => z.dataset.zone)).toEqual(['Python', 'JavaScript']);
+    expect(r.text('#scatter-box')).toContain('Python: slow + low coverage (≥0.5s)');
+    expect(r.text('#scatter-box')).toContain('JavaScript: slow + low coverage (≥0.1s)');
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.$$('#scatter-box rect[data-zone]')).toHaveLength(1);
+  });
+});
+
+describe('comparison card follows the language filter (Gate 4 B2)', () => {
+  const d = (b, a, dl) => ({ before: b, after: a, delta: dl });
+  const lang = (dur, slow, flagged, total) => ({ total_dur: dur, slow_dur: slow, flagged_count: flagged, total_tests: total });
+  const BY = {
+    python: lang(d(1, 1, 0), d(0.5, 0.5, 0), d(1, 1, 0), d(2, 2, 0)),
+    javascript: lang(d(0.2, 0.5, 0.3), d(0, 0.3, 0.3), d(0, 2, 2), d(3, 4, 1)),
+  };
+  const withCmp = (payload, primary = 'python') => {
+    payload.lang = primary;
+    payload.coverage = {
+      ...payload.coverage, has_previous: true,
+      comparison: {
+        total_dur: d(1, 1.5, 0.5), slow_dur: d(0.5, 0.8, 0.3), flagged_count: d(1, 3, 2), cov_pct: d(90, 91.2, 1.2),
+        covered_symbols: d(4, 4, 0), file_deltas: [], prev_scatter: [], source_scope: null, by_lang: BY,
+      },
+    };
+    return payload;
+  };
+  const labels = r => r.$$('#ba-metrics-tbody tr').map(tr => tr.querySelector('td').textContent);
+
+  it('blends honestly in the All view: no single threshold, coverage named for the primary language', () => {
+    const r = render(withCmp(mixed()));
+
+    expect(labels(r)).toContain('Slow Test Time (each language at its own threshold)');
+    expect(labels(r).join('|')).not.toMatch(/Slow Test Time \(≥0\.5s\)/);
+    expect(labels(r)).toContain('Coverage (Stmt + Branch)');
+    expect(labels(r)).not.toContain('Symbol coverage');
+  });
+
+  it('shows only the JavaScript rows, with its own threshold, under the JS filter', () => {
+    const r = render(withCmp(mixed()));
+    r.click('#lang-filter [data-lang="javascript"]');
+
+    expect(labels(r)).toEqual(['JavaScript duration', 'JavaScript slow test time (≥0.1s)', 'JavaScript flagged tests', 'JavaScript tests']);
+    expect(r.text('#ba-metrics-tbody')).not.toContain('91.2%'); // Python's coverage never sits next to JS data
+    expect(r.text('#ba-meta')).toContain('+0.3s runtime change');
+  });
+
+  it('shows the Python rows and its coverage under the Python filter', () => {
+    const r = render(withCmp(mixed()));
+    r.click('#lang-filter [data-lang="python"]');
+
+    expect(labels(r)).toEqual(['Python duration', 'Python slow test time (≥0.5s)', 'Python flagged tests', 'Python tests', 'Coverage (Stmt + Branch)']);
+  });
+
+  it('never labels JavaScript symbol coverage as statements and branches (JS-only payload)', () => {
+    const p = withCmp(mixed({ languages: { python: { ran: false, status: 'no-data', tests: 0, reason: 'disabled', detail: 'disabled by --js-only' } } }), 'javascript');
+    p.tests = p.tests.filter(t => t.lang === 'javascript');
+    p.kpis_by_lang = { javascript: p.kpis_by_lang.javascript };
+    p.coverage_by_lang = { javascript: p.coverage_by_lang.javascript };
+    const r = render(p);
+
+    expect(labels(r)).toContain('Symbol coverage');
+    expect(labels(r)).not.toContain('Coverage (Stmt + Branch)');
+    r.click('#lang-filter [data-lang="python"]');
+    expect(labels(r).join('|')).not.toContain('Symbol coverage');
+    expect(labels(r).join('|')).not.toContain('Stmt + Branch');
+  });
+
+  it('says there is nothing to compare when the language has no previous figures', () => {
+    const p = withCmp(mixed());
+    p.coverage.comparison.by_lang.javascript = lang(d(null, 1, null), d(null, 1, null), d(null, 1, null), d(null, 1, null));
+    const r = render(p);
+    r.click('#lang-filter [data-lang="javascript"]');
+
+    expect(r.text('#ba-meta')).toContain('No previous JavaScript results to compare');
+    expect(r.text('#ba-metrics-tbody')).toContain('No previous JavaScript results to compare.');
+  });
+
+  it('leaves a single-language report as it was', () => {
+    const r = render(withCmp(pythonOnly()));
+
+    expect(labels(r)).toEqual(['Total Test Duration', 'Slow Test Time (≥0.5s)', 'Flagged Tests', 'Coverage (Stmt + Branch)', 'Covered Symbols']);
   });
 });

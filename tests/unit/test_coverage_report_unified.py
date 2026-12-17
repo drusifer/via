@@ -363,3 +363,57 @@ def test_stale_python_without_its_coverage_file_degrades_instead_of_failing(root
 
     assert entry["status"] == "stale" and entry["data_note"]
     assert _by_title(payload, "python")
+
+
+# --- one flagged rule on the server and the client (Gate 4 B1) -----------------------------------
+
+def _py_with_failures(root):
+    return _write_python(root, {
+        **PY_TESTS,
+        "test_boom": ("fail", 0.01, {(1, 2)}),   # covers symbols, so its quality flag stays `ok`
+        "test_skipped": ("skip", 0.0, set()),
+    })
+
+
+def test_a_failing_python_test_is_flagged_but_a_skipped_one_never_is(root):
+    data = _py_with_failures(root)
+    payload = _build(root, data)
+    py = _by_title(payload, "python")
+    k = payload["kpis_by_lang"]["python"]
+
+    assert (py["test_boom"]["flag"], py["test_boom"]["failed"]) == ("ok", True)  # golden-pinned flag
+    assert py["test_skipped"]["skipped"] is True
+    assert k["flagged_total"] == sum(1 for t in py.values() if not t["skipped"] and (t["failed"] or t["flag"] != "ok"))
+    assert k["flagged_total"] == k["flagged_count"] + 1  # `flagged_count` stays the golden-pinned quality-flag count
+    assert (k["failed_count"], k["skipped_count"]) == (1, 1)
+    assert k["total_tests"] == len(py)  # Python skipped tests ARE in the totals (unlike JavaScript)
+
+
+def test_python_flagged_count_agrees_across_kpis_history_and_comparison(root):
+    data = _py_with_failures(root)
+    payload = _build(root, data, update_history=True)
+    total = payload["kpis"]["flagged_total"]
+
+    state = json.loads((root / ".via" / "coverage_history.json").read_text())
+    assert state["current"]["flagged_count"] == total
+    assert state["current"]["by_lang"]["python"]["flagged_count"] == total
+
+    _write_python(root, {**PY_TESTS, "test_boom": ("fail", 0.01, {(1, 2)}), "test_boom2": ("fail", 0.01, {(1, 2)})})
+    second = _build(root, root / ".coverage", update_history=True)
+    cmp = second["coverage"]["comparison"]
+    assert cmp["flagged_count"] == {"before": total, "after": second["kpis"]["flagged_total"], "delta": second["kpis"]["flagged_total"] - total}
+    assert cmp["by_lang"]["python"]["flagged_count"]["before"] == total
+
+
+def test_javascript_flagged_total_matches_its_flags(mixed):
+    k = _build(*mixed)["kpis_by_lang"]["javascript"]
+
+    assert k["flagged_total"] == k["flagged_count"] == 2  # failed + slow-low; skipped tests are never flagged
+
+
+def test_symbol_rows_keep_three_elements_for_python_and_add_the_language_for_others(mixed):
+    rows = _build(*mixed)["symbols"]
+
+    assert {len(r) for r in rows if r[0].startswith("app.py")} == {3}
+    assert {r[3] for r in rows if r[0].startswith("src/")} == {"javascript"}
+    assert all(isinstance(r[2], list) for r in rows)  # indexes into tests[]; the report is the only reader of these rows

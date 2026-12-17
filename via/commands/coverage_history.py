@@ -102,7 +102,7 @@ def _scope_change(prev: Dict[str, Any], scope: Optional[Dict[str, str]]) -> Opti
 
 
 def _lang_snapshot(kpis: Dict[str, Any]) -> Dict[str, Any]:
-    flagged = int(kpis.get('flagged_count', 0))
+    flagged = int(kpis.get('flagged_total', kpis.get('flagged_count', 0)))
     return {
         'total_tests': kpis['total_tests'],
         'total_dur': kpis['total_dur'],
@@ -239,17 +239,11 @@ def update_history(
     if not isinstance(state, dict):
         state = {}
 
-    flagged_count = int(
-        kpis.get(
-            'flagged_count',
-            kpis['slow_zero_count']
-            + kpis['slow_low_count']
-            + kpis['slow_overlap_count']
-            + kpis['slow_0uniq_count']
-            + kpis['mocks_only_count']
-            + kpis.get('smelly_flag_count', 0),
-        )
+    legacy_total = (
+        kpis['slow_zero_count'] + kpis['slow_low_count'] + kpis['slow_overlap_count']
+        + kpis['slow_0uniq_count'] + kpis['mocks_only_count'] + kpis.get('smelly_flag_count', 0)
     )
+    flagged_count = int(kpis.get('flagged_total', kpis.get('flagged_count', legacy_total)))
     file_durs = {f['file']: round(float(f['dur']), 2) for f in files}
     scatter_pts = [[t['test_id'], t['dur'], t['cov'], t['flag']] for t in tests]
     by_lang = {lang: _lang_snapshot(k) for lang, k in (kpis_by_lang or {}).items()}

@@ -93,7 +93,10 @@
 
   const num = (v, d) => (Number.isFinite(Number(v)) && v !== null ? Number(v).toFixed(d) : '—');
   const signed = (n, unit) => `${n > 0 ? '+' : ''}${n}${unit || ''}`;
-  const isFlagged = t => Boolean(t.failed) || (t.flag !== 'ok' && t.flag !== 'skipped');
+  /** The one flagged rule (server: `_counts_as_flagged`): a failed test or any quality flag, never a skipped test. */
+  const isFlagged = t => !t.skipped && (Boolean(t.failed) || (t.flag !== 'ok' && t.flag !== 'skipped'));
+  /** Languages whose skipped tests are left out of the totals (the server's `_STATUS_AWARE`). */
+  const SKIPPED_NOT_COUNTED = ['javascript'];
 
   function langOfId(id, known) {
     if (known && known.has(id)) return known.get(id);
@@ -308,7 +311,7 @@
         cls: hasDelta(dur) && dur.delta < 0 ? 'ok' : '',
         delta: hasDelta(dur) ? signed(dur.delta, 's') : null,
         deltaCls: hasDelta(dur) ? deltaClass(dur.delta, true) : '',
-        subs: [`${Number(counted).toLocaleString()} tests${k.skipped_count ? ` • ${k.skipped_count} skipped (not counted)` : ''}${stale ? ' • stale' : ''}`],
+        subs: [`${Number(counted).toLocaleString()} tests${k.skipped_count ? ` • ${k.skipped_count} skipped${SKIPPED_NOT_COUNTED.indexOf(lang) >= 0 ? ' (not counted)' : ''}` : ''}${stale ? ' • stale' : ''}`],
         scope,
       });
       out.push({
@@ -419,12 +422,18 @@
     function signalBadges(t) {
       const smells = t.smells || [];
       const meta = t.failed ? FLAG_META.failed : (t.skipped ? FLAG_META.skipped : (FLAG_META[t.flag] || FLAG_META.ok));
-      const primary = (!t.failed && t.flag === 'smelly-assert' && smells.length) ? null : badge(meta.label, meta.cls);
+      const statusBadge = t.failed || t.skipped;
+      const primary = (!statusBadge && t.flag === 'smelly-assert' && smells.length) ? null : badge(meta.label, meta.cls);
       const out = [];
       if (primary) out.push(primary);
+      // FAILED/SKIPPED does not hide why the test was also flagged (slow + 0 cov, mocks only, ...).
+      const cause = FLAG_META[t.flag];
+      if (statusBadge && cause && ['ok', 'failed', 'skipped', 'smelly-assert'].indexOf(t.flag) < 0) {
+        out.push(el('div', { style: 'margin-top:3px' }, badge(cause.label, cause.cls)));
+      }
       smells.forEach((sm, idx) => {
         const m = SMELL_META[sm] || { label: String(sm).toUpperCase(), cls: 'b-smell' };
-        out.push(el('div', primary || idx > 0 ? { style: 'margin-top:3px' } : {}, badge(m.label, m.cls)));
+        out.push(el('div', primary || out.length || idx > 0 ? { style: 'margin-top:3px' } : {}, badge(m.label, m.cls)));
       });
       if (isStale(t.lang)) out.push(el('div', { style: 'margin-top:3px' }, badge('stale', 'b-stale')));
       return out;
@@ -605,26 +614,55 @@
       const card0 = $('before-after-card');
       if (!cmp) { card0.style.display = 'none'; return; }
       card0.style.display = 'block';
-      const pctSaved = cmp.total_dur.before > 0 ? Math.round((-cmp.total_dur.delta / cmp.total_dur.before) * 100) : 0;
       const sc = cmp.source_scope;
       const scopeMsg = sc && sc.changed ? ` • ${sc.message}` : '';
-      $('ba-meta').textContent = (cmp.total_dur.delta < 0
-        ? `${Math.abs(cmp.total_dur.delta)}s faster (${pctSaved}% reduction) • ${regs.length} coverage regressions`
-        : `${cmp.total_dur.delta >= 0 ? '+' : ''}${cmp.total_dur.delta}s runtime change • ${regs.length} coverage regressions`) + scopeMsg;
-      const rowsOut = [
-        { name: 'Total Test Duration', o: cmp.total_dur, u: 's', good: cmp.total_dur.delta <= 0 },
-        { name: `Slow Test Time (≥${k0.slow_threshold}s)`, o: cmp.slow_dur, u: 's', good: cmp.slow_dur.delta <= 0 },
-        { name: 'Flagged Tests', o: cmp.flagged_count, u: '', good: cmp.flagged_count.delta <= 0 },
-        { name: 'Coverage (Stmt + Branch)', o: cmp.cov_pct, u: '%', good: cmp.cov_pct.delta >= -0.5 },
-        { name: 'Covered Symbols', o: cmp.covered_symbols, u: '', good: cmp.covered_symbols.delta >= 0 && regs.length === 0 },
-      ];
-      if (multi) {
-        viewLangs().forEach(l => {
-          const by = cmp.by_lang && cmp.by_lang[l.id];
-          if (!by) return;
-          if (by.total_dur.delta != null) rowsOut.push({ name: `${l.name} duration`, o: by.total_dur, u: 's', good: by.total_dur.delta <= 0 });
-          if (by.flagged_count.delta != null) rowsOut.push({ name: `${l.name} flagged tests`, o: by.flagged_count, u: '', good: by.flagged_count.delta <= 0 });
-        });
+      const only = state.lang !== 'all' && multi ? state.lang : null;
+      const by = only && cmp.by_lang ? cmp.by_lang[only] : null;
+      const primaryLang = DATA.lang === 'javascript' ? 'javascript' : 'python';
+      const known = o => o && o.delta != null;
+      // Rows are scoped to the language filter; a blended row never carries one language's threshold or coverage kind.
+      let rowsOut = [];
+      let headline;
+      if (only) {
+        const name = nameOf(only);
+        const thr = (entryOf(only) || {}).slow_threshold;
+        if (by && known(by.total_dur)) {
+          rowsOut.push({ name: `${name} duration`, o: by.total_dur, u: 's', good: by.total_dur.delta <= 0 });
+          if (known(by.slow_dur)) rowsOut.push({ name: `${name} slow test time (≥${thr}s)`, o: by.slow_dur, u: 's', good: by.slow_dur.delta <= 0 });
+          if (known(by.flagged_count)) rowsOut.push({ name: `${name} flagged tests`, o: by.flagged_count, u: '', good: by.flagged_count.delta <= 0 });
+          if (known(by.total_tests)) rowsOut.push({ name: `${name} tests`, o: by.total_tests, u: '', good: true });
+        }
+        if (only === primaryLang) {
+          rowsOut.push(only === 'python'
+            ? { name: 'Coverage (Stmt + Branch)', o: cmp.cov_pct, u: '%', good: cmp.cov_pct.delta >= -0.5 }
+            : { name: 'Symbol coverage', o: cmp.cov_pct, u: '%', good: cmp.cov_pct.delta >= -0.5 });
+        }
+        headline = by && known(by.total_dur) ? by.total_dur : null;
+      } else {
+        rowsOut = [
+          { name: 'Total Test Duration', o: cmp.total_dur, u: 's', good: cmp.total_dur.delta <= 0 },
+          { name: multi ? 'Slow Test Time (each language at its own threshold)' : `Slow Test Time (≥${k0.slow_threshold}s)`, o: cmp.slow_dur, u: 's', good: cmp.slow_dur.delta <= 0 },
+          { name: 'Flagged Tests', o: cmp.flagged_count, u: '', good: cmp.flagged_count.delta <= 0 },
+          { name: primaryLang === 'python' ? 'Coverage (Stmt + Branch)' : 'Symbol coverage', o: cmp.cov_pct, u: '%', good: cmp.cov_pct.delta >= -0.5 },
+          { name: 'Covered Symbols', o: cmp.covered_symbols, u: '', good: cmp.covered_symbols.delta >= 0 && regs.length === 0 },
+        ];
+        if (multi) {
+          viewLangs().forEach(l => {
+            const lb = cmp.by_lang && cmp.by_lang[l.id];
+            if (!lb) return;
+            if (known(lb.total_dur)) rowsOut.push({ name: `${l.name} duration`, o: lb.total_dur, u: 's', good: lb.total_dur.delta <= 0 });
+            if (known(lb.flagged_count)) rowsOut.push({ name: `${l.name} flagged tests`, o: lb.flagged_count, u: '', good: lb.flagged_count.delta <= 0 });
+          });
+        }
+        headline = cmp.total_dur;
+      }
+      if (headline) {
+        const pctSaved = headline.before > 0 ? Math.round((-headline.delta / headline.before) * 100) : 0;
+        $('ba-meta').textContent = (headline.delta < 0
+          ? `${Math.abs(headline.delta)}s faster (${pctSaved}% reduction) • ${regs.length} coverage regressions`
+          : `${headline.delta >= 0 ? '+' : ''}${headline.delta}s runtime change • ${regs.length} coverage regressions`) + scopeMsg;
+      } else {
+        $('ba-meta').textContent = `No previous ${nameOf(only)} results to compare${scopeMsg}`;
       }
       const body = clear($('ba-metrics-tbody'));
       rowsOut.forEach(r => body.appendChild(el('tr', {},
@@ -632,6 +670,7 @@
         el('td', { class: 'num', text: `${r.o.before}${r.u}` }),
         el('td', { class: 'num' }, el('strong', { text: `${r.o.after}${r.u}` })),
         el('td', { class: 'num' }, badge(signed(r.o.delta, r.u), r.good ? 'b-ok' : 'b-zero')))));
+      if (!rowsOut.length) body.appendChild(el('tr', {}, el('td', { colspan: '4', text: `No previous ${nameOf(only)} results to compare.` })));
       if (sc && sc.changed) {
         body.appendChild(el('tr', {}, el('td', { colspan: '4', role: 'status', text: sc.message })));
       }
@@ -775,8 +814,8 @@
         toggleEl.style.display = hasPrev ? 'inline-flex' : 'none';
         if (!hasPrev) mode = 'after';
         const all = hasPrev ? cur.concat(prev) : cur;
-        const thresholds = viewLangs().map(l => l.slow_threshold).filter(v => v != null);
-        const slowAt = thresholds.length ? Math.min(...thresholds) : (k0.slow_threshold || 0.5);
+        const zones = viewLangs().filter(l => l.slow_threshold != null).map(l => ({ name: l.name || LANG_NAME[l.id], at: l.slow_threshold }));
+        if (!zones.length) zones.push({ name: 'Python', at: k0.slow_threshold || 0.5 });
 
         const W = 680, H = 265, padL = 48, padR = 20, padT = 16, padB = 34;
         const plotW = W - padL - padR, plotH = H - padT - padB;
@@ -785,13 +824,14 @@
         const maxY = Math.max(100, ...all.map(t => t.cov));
         const sx = d => padL + ((Math.log10(Math.max(0.001, d)) - minLogX) / (maxLogX - minLogX)) * plotW;
         const sy = c => padT + plotH - (c / maxY) * plotH;
-        const xSlow = sx(slowAt), yLow = sy(20);
+        const yLow = sy(20);
         const state1 = (t, fallback) => {
           const src = t || fallback;
-          const isOk = src.flag === 'ok';
+          const key = src.failed ? 'failed' : src.flag;
+          const isOk = key === 'ok';
           return {
             x: sx(src.dur), y: sy(src.cov), r: t ? (isOk ? 2.6 : 4.2) : 0, op: t ? (isOk ? 0.36 : 0.9) : 0,
-            rgb: hexToRgb((FLAG_META[src.flag] || FLAG_META.ok).color), visible: Boolean(t),
+            rgb: hexToRgb((FLAG_META[key] || FLAG_META.ok).color), visible: Boolean(t),
           };
         };
         const after = new Map(cur.map(t => [t.test_id, t]));
@@ -801,7 +841,7 @@
           const stB = state1(b, a), stA = state1(a, b);
           return {
             test_id: id, before: b, after: a, stBefore: stB, stAfter: stA,
-            priority: ((b && b.flag !== 'ok') || (a && a.flag !== 'ok')) ? 1 : 0,
+            priority: ((b && b.flag !== 'ok') || (a && (a.flag !== 'ok' || a.failed))) ? 1 : 0,
             cur: { x: stA.x, y: stA.y, r: stA.r, op: stA.op, rgb: [...stA.rgb] }, el: null,
           };
         });
@@ -809,11 +849,16 @@
 
         const muted = 'var(--muted-foreground,#64748b)';
         const root1 = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img', 'aria-label': 'Test duration vs symbols covered scatter plot' });
-        root1.appendChild(svg('rect', { x: xSlow, y: yLow, width: Math.max(0, W - padR - xSlow), height: padT + plotH - yLow, fill: 'rgba(239,68,68,0.09)', stroke: 'rgba(239,68,68,0.35)', 'stroke-dasharray': '4,3' }));
-        root1.appendChild(svg('text', { x: W - padR - 6, y: yLow - 5, 'text-anchor': 'end', 'font-size': 10, 'font-weight': 600, fill: '#ef4444' }, 'Slow + Low Coverage Zone'));
+        // One zone per language in view, each from its own slow threshold (a 0.2s Python test is not slow).
+        zones.forEach((z, i) => {
+          const x0 = sx(z.at);
+          root1.appendChild(svg('rect', { x: x0, y: yLow, width: Math.max(0, W - padR - x0), height: padT + plotH - yLow, fill: 'rgba(239,68,68,0.09)', stroke: 'rgba(239,68,68,0.35)', 'stroke-dasharray': '4,3', 'data-zone': z.name }));
+          root1.appendChild(svg('text', { x: W - padR - 6, y: yLow - 5 - i * 12, 'text-anchor': 'end', 'font-size': 10, 'font-weight': 600, fill: '#ef4444' },
+            zones.length > 1 ? `${z.name}: slow + low coverage (≥${z.at}s)` : 'Slow + Low Coverage Zone'));
+        });
         [0.001, 0.01, 0.1, 0.5, 1, 5, 10].filter(v => Math.log10(v) <= maxLogX + 0.05).forEach(v => {
           const x = sx(v);
-          root1.appendChild(svg('line', { x1: x, y1: padT, x2: x, y2: padT + plotH, stroke: 'rgba(148,163,184,0.22)', 'stroke-dasharray': v === slowAt ? '4,3' : '' }));
+          root1.appendChild(svg('line', { x1: x, y1: padT, x2: x, y2: padT + plotH, stroke: 'rgba(148,163,184,0.22)', 'stroke-dasharray': zones.some(z => z.at === v) ? '4,3' : '' }));
           root1.appendChild(svg('text', { x, y: H - 12, 'text-anchor': 'middle', 'font-size': 10, fill: muted }, v < 1 ? `${v * 1000}ms` : `${v}s`));
         });
         [0, Math.round(maxY * 0.25), Math.round(maxY * 0.5), Math.round(maxY * 0.75), maxY].forEach(v => {
