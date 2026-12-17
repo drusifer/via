@@ -346,3 +346,35 @@ def test_hostile_smell_detail_on_the_new_codes_adds_no_element_and_is_data():
     assert _embedded(parsed.scripts[0])["tests"][0]["smell_detail"] == hostile
     assert [t for t, _ in parsed.tags] == [t for t, _ in clean.tags]
     assert unsafe_sinks(SCRIPT_JS) == []
+
+
+# --- Sprint 29 Task 6.1: the legend (Agent Instructions) explains every badge the report can show --
+
+def _agent_instructions():
+    start = TEMPLATE_HTML.index('id="agent-instructions"')
+    return TEMPLATE_HTML[start:TEMPLATE_HTML.index("\n  </div>\n", start)]
+
+
+def _list_item(block, lead):
+    return next(li for li in re.findall(r"<li>(.*?)</li>", block, re.S) if lead in li)
+
+
+def test_the_new_javascript_smell_labels_are_explained_in_the_agent_instructions():
+    meta = _smell_meta()
+    block = _agent_instructions()
+
+    for code in ("no-matcher", "not-throw-only"):
+        assert meta[code][0] in _list_item(block, "Smelly Asserts")
+        assert meta[code][0] in _list_item(block, "Harden smelly assertions")
+
+
+def test_every_smell_badge_label_appears_in_the_agent_instructions_so_a_new_smell_needs_legend_text():
+    block = _agent_instructions()
+
+    missing = [label for label, _ in _smell_meta().values() if f"<code>{label}</code>" not in block]
+    assert missing == []
+
+
+def test_the_agent_instructions_legend_is_static_markup_with_no_unsafe_sink():
+    assert unsafe_sinks(_agent_instructions()) == []
+    assert "innerHTML" not in _agent_instructions()
