@@ -174,3 +174,99 @@ def test_python_edges_are_unchanged_by_a_javascript_import(project):
 
     py_edges = [e for e in _covered_by(project) if e[0].startswith(T)]
     assert py_edges == before == BASELINE_EDGES
+
+
+# --- Python linker shapes the baseline above does not reach -----------------------------------
+
+BOX = (
+    "class Box:\n"          # 1
+    "    def put(self):\n"  # 2
+    "        return 1\n"    # 3
+    "\n"                    # 4
+    "    def get(self):\n"  # 5
+    "        return 2\n"    # 6
+    "\n"                    # 7
+    "def top():\n"          # 8
+    "    return 3\n"        # 9
+)
+OTHER = "def gamma():\n    return 1\n"
+
+
+@pytest.fixture
+def shapes_project(tmp_path):
+    root = tmp_path.resolve()
+    (root / "box.py").write_text(BOX)
+    (root / "other.py").write_text(OTHER)
+    assert run_via(root, "index", ".").returncode == 0
+    return root
+
+
+def _import_shapes(root, contexts):
+    """contexts: test name -> {file name: lines}. Returns the covered-by edges as (test, symbol)."""
+    (root / ".via" / "test_runs.json").write_text(json.dumps({
+        T + t: {"status": "pass", "duration_seconds": 0.1, "last_run_at": "2026-01-01T00:00:00"} for t in contexts
+    }))
+    data = root / ".coverage"
+    cd = coverage.CoverageData(basename=str(data))
+    for name, files in contexts.items():
+        cd.set_context(T + name)
+        cd.add_lines({str(root / f): lines for f, lines in files.items()})
+    cd.write()
+    assert cov.import_contexts(str(root), str(data)) == EXIT_SUCCESS
+    return [(t.removeprefix(T), s) for t, s, _ in _covered_by(root)]
+
+
+def test_method_hits_link_the_method_and_defer_the_class_to_its_covered_methods(shapes_project):
+    edges = _import_shapes(shapes_project, {"test_put": {"box.py": {3}}, "test_get": {"box.py": {6}}})
+
+    assert sorted(edges) == [
+        ("test_get", "Box"), ("test_get", "get"),
+        ("test_put", "Box"), ("test_put", "put"),
+    ]
+
+
+def test_a_class_with_methods_is_not_linked_by_a_class_header_hit_alone(shapes_project):
+    assert _import_shapes(shapes_project, {"test_put": {"box.py": {1, 3}}}) == [
+        ("test_put", "Box"), ("test_put", "put"),
+    ]
+    assert not [e for e in _covered_by(shapes_project) if e[1] == "get"]
+
+
+def test_a_header_line_only_hit_creates_no_edge(shapes_project):
+    """`def`/`class` header lines run at import time; only body lines count as coverage."""
+    assert _import_shapes(shapes_project, {"test_import": {"box.py": {1, 2, 5, 8}}}) == []
+
+
+def test_one_test_hitting_several_files_links_symbols_in_each(shapes_project):
+    edges = _import_shapes(shapes_project, {
+        "test_both": {"box.py": {9}, "other.py": {2}},
+        "test_one": {"other.py": {2}},
+    })
+
+    assert sorted(edges) == [("test_both", "gamma"), ("test_both", "top"), ("test_one", "gamma")]
+
+
+def test_the_autouse_guard_fires_when_a_test_clears_the_plugin_run_history(monkeypatch):
+    """Drive the guard fixture by hand: it must pass untouched and fail on a clear or a replace."""
+    from tests.conftest import _guard_pytest_plugin_state
+
+    guard = _guard_pytest_plugin_state.__wrapped__
+    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", {"a::t": {"status": "pass"}})
+
+    untouched = guard()
+    next(untouched)
+    with pytest.raises(StopIteration):
+        next(untouched)
+
+    cleared = guard()
+    next(cleared)
+    pytest_plugin._TEST_RUNS.clear()
+    with pytest.raises(AssertionError, match="cleared"):
+        next(cleared)
+
+    pytest_plugin._TEST_RUNS["a::t"] = {"status": "pass"}
+    replaced = guard()
+    next(replaced)
+    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", {"a::t": {"status": "pass"}})
+    with pytest.raises(AssertionError, match="replaced"):
+        next(replaced)
