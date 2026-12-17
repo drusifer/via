@@ -504,7 +504,12 @@ def _compute_unique_counts(cov_sets: Dict[str, Set[int]]) -> Dict[str, int]:
 
 
 def _counts_as_flagged(test: Dict[str, Any]) -> bool:
-    """The one flagged rule, mirrored by the report front end: a failed test, or any quality flag, but never a skipped test."""
+    """The one flagged rule, mirrored by the report front end: a failed test, or any quality flag, but never a skipped test.
+
+    Two counts exist on purpose. `kpis['flagged_count']` is quality flags only (`flag != 'ok'`) and is pinned by the golden
+    payload, so it never changes. `kpis['flagged_total']` applies this rule and is what users see (cards, chips, history,
+    comparison).
+    """
     if test.get('skipped'):
         return False
     return bool(test.get('failed')) or test['flag'] != 'ok'
