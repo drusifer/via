@@ -179,7 +179,7 @@ via coverage run --no-js                  # skip Vitest;  --no-python skips pyte
 via coverage run --source . --js-source . # measure the whole project (the v0.2.0 behavior)
 ```
 
-- **`--source auto` is the default** (v0.2.0 measured the whole project). via picks the real source packages and directories and omits tests, `.venv`, `node_modules`, hidden and build directories; it prints what it chose. `--source PKG` replaces detection for Python only, `--js-source DIR` for JavaScript only, and `--source .` / `--js-source .` measure the whole project for that language.
+- **`--source auto` is the default** (v0.2.0 measured the whole project). via picks the real source packages and directories and omits tests, `.venv`, `node_modules`, hidden and build directories; it prints what it chose. A project-local vendor directory is not on that omit list: it is left out only when auto narrows to real source roots, and stays measured under `--source .` and in the whole-project fallback. `--source PKG` replaces detection for Python only, `--js-source DIR` for JavaScript only, and `--source .` / `--js-source .` measure the whole project for that language.
 - **JavaScript is optional.** The Python side needs `pip install "via-index[coverage]"` (pytest and pytest-cov). Vitest support needs Node.js on `PATH` and Vitest 4 or newer installed in the project (`npm install`); no coverage provider package is needed. If they are missing via prints the cause and the fix and continues with Python.
 - The report flags false-green tests for both languages, including the JavaScript-only `NO MATCHER` (an `expect(...)` with no matcher) and `NOT-THROW ONLY` (every assertion is `.not.toThrow()`), and lists `Parse warnings` for files that did not parse.
 
