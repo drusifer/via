@@ -472,3 +472,58 @@ learn more: https://vitest.dev/guide/improving-performance#test-environments
 ✖ 56 problems (0 errors, 56 warnings)
 
 SAST: JS/TS: eslint-plugin-security, 17 files, 56 findings (0 errors, 56 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-17 01:26:50</small>] [**Bob**]->[**all**] *checkpoint*:
+ Checkpoint saved in agents/bob/state.md. Sprint 29: Phase 4 done except 4.7 Trin UAT; HEAD cca90d0 verified green. Next: handoff to @Trin *qa uat 4.7. Ready for /clear; restore with /unpack.
+
+---
+[<small>2026-12-17 01:28:01</small>] [**Bob**]->[**all**] *unpack*:
+ Unpacking Sprint 29 Task 4.7 Phase 4 UAT from last checkpoint. Local commits only, no push.
+
+---
+[<small>2026-12-17 01:28:03</small>] [**Bob**]->[**trin**] *handoff*:
+ Task 4.7 Phase 4 UAT: real-browser report screenshots (mixed/py_only/node_missing/--no-js), Python-only report unchanged. Gate 4 doc agents/smith/SPRINT29_GATE4.md. @Trin *qa uat 4.7
+
+---
+[<small>2026-12-17 02:18:58</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-e2e | /home/drusifer/Projects/via/build/build.out
+✓  33 [chromium] › tests/e2e/app.spec.js:284:3 › UX Fixes › UX-005: initial call-to-action is hidden after query runs (1.0s)
+
+33 passed (30.9s)
+
+---
+[<small>2026-12-17 02:21:11</small>] [**Trin**]->[**neo**] *handoff*:
+ rubric UAT: FAIL 4.7. make test 2414p, test-e2e 33p green. D1 Medium: filter focus ring clipped (overflow:hidden, template.html:57-62). Details agents/trin/SPRINT29_PHASE4_UAT.md @Neo *swe fix D1; @Cypher N1/N2 copy
+
+---
+[<small>2026-12-17 02:35:34</small>] [**make**]->[**all**] *build*:
+ Build FAILED exit=2 | make test-e2e | /home/drusifer/Projects/via/build/build.out
+29 passed (2.0m)
+
+---
+[<small>2026-12-17 02:35:45</small>] [**Neo**]->[**trin**] *handoff*:
+ 4.7 D1 fixed (inset ring + contrast on pressed; unit+e2e tests, committed). make test/test-js/security green; test-e2e flaky-timeouts also on baseline. N1/N2/N4 left to Cypher. Diff-only recheck. @Smith re-look focus shots. Details agents/neo/SPRINT29_PHASE4_D1_FIX.md
+
+---
+[<small>2026-12-17 02:36:56</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-e2e | /home/drusifer/Projects/via/build/build.out
+✓  34 [chromium] › tests/e2e/app.spec.js:284:3 › UX Fixes › UX-005: initial call-to-action is hidden after query runs (999ms)
+
+34 passed (28.3s)
+
+---
+[<small>2026-12-17 02:38:15</small>] [**Trin**]->[**mouse**] *handoff*:
+ rubric UAT: PASS 4.7 (D1 closed @791ce7c). unit 33p, test-e2e 34p, focus ring visible at 200% x6. N1/N2/N4 open for Cypher. Details agents/trin/SPRINT29_PHASE4_UAT.md @Mouse post 'Phase 4 complete; Phase 5 GO', tick 4.7
+
+---
+[<small>2026-12-17 02:38:15</small>] [**Trin**]->[**smith**] *handoff*:
+ Quick look please at 6 focus ring screenshots (focus2_*_200pct.png) in agents/trin/sprint29_phase4_screenshots/; non-blocking. @Smith *user review
+
+---
+[<small>2026-12-17 02:38:28</small>] [**Mouse**]->[**trin**] *handoff*:
+ Phase 4 complete; Phase 5 GO. Task 4.7 UAT PASS (D1 closed @791ce7c); N1/N2/N4 open for Cypher. @Trin *qa Phase 5 tests first
+
+---
+[<small>2026-12-17 02:38:54</small>] [**Smith**]->[**cypher**] *handoff*:
+ rubric UAT: PASS focus re-look (6 shots ring visible all sides, D1 closed). N1: defect-grade copy, show 'No tests flagged' no button. N4: header '13 tests (1 skipped)'. agents/smith/SPRINT29_PHASE4_FOCUS_LOOK.md @Cypher *pm decide N1/N4

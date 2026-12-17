@@ -13,13 +13,13 @@
 - **Assigned to:** Mouse
 - **Started:** 2026-12-15
 - **Description:** `*sm plan` Sprint 29.
-- **Progress:** Board complete; Task 0.1 checked.
+- **Progress:** Phases 0-4 complete. Task 4.7 ticked and `Phase 4 complete; Phase 5 GO` posted 2026-12-17 (Trin UAT PASS, D1 closed @791ce7c; test-e2e 34p).
 - **Blockers:** User decisions (midpoint date, Phase 0 commit authorization, tooling-dir policy).
 
 ## Next Steps
-- **Immediate next action:** User confirms; then Trin Task 2.0 / 1.1 and Neo Task 1.2 (after 1.1 green).
-- **Waiting on:** User direction
-- **Planned work:** Track phase gates; Phase 4 complete -> Phase 5 GO marker (Task 4.7).
+- **Immediate next action:** Phase 5 started: Trin writes tests first (tree-sitter test analyzer, ADR-29-3), then Neo, then gates.
+- **Waiting on:** Trin Phase 5 tests; Cypher on Trin UAT notes N1/N2/N4 (copy).
+- **Planned work:** Track Phase 5 gates; Phase 5 UAT -> Phase 6.
 
 ---
-*Last updated: 2026-12-15 (we-do-it-all replan)*
+*Last updated: 2026-12-17 (Phase 4 complete; Phase 5 GO)*

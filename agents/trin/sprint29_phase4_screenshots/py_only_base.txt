@@ -1,0 +1,298 @@
+VIA Test Quality Report — Slow, Low-Coverage & Overlapping Tests
+Generated 2026-12-17 07:20 UTC • 3 tests • 0s total • overlap: branches
+Suite Duration
+0s
+3 tests
+Slow Test Time
+0s
+0% share • 0 slow (≥0.5s)
+Flagged Tests
+0
+0 zero • 0 low • 0 overlap
+Coverage Safety Net
+90%
+2/3 syms • baseline saved
+Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)
+Slow + 0 cov
+Slow + Low cov
+Slow + High overlap
+Slow + 0 unique
+Smelly assert
+Healthy
+Slow + Low Coverage Zone
+1ms
+10ms
+100ms
+500ms
+1s
+5s
+10s
+0
+25
+50
+75
+100
+Test Duration (log scale)
+Symbols Covered
+X-axis uses log scale (1ms → 10s) shared across Before/After. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the audit table.
+Ranked Test Quality Audit
+0 matching tests
+Flagged (
+0
+)
+Smelly Asserts (
+0
+)
+Slow + Low Cov (
+0
+)
+Slow + High Overlap (
+0
+)
+Slow + 0 Unique (
+0
+)
+All Slow (
+0
+)
+All Tests (
+3
+)
+Signal
+Test (and closest faster overlap)
+Dur (s)
+Syms
+Uniq
+Sym/s
+Asserts
+Overlap
+No matching tests.
+Overlap (branches)
+= highest Jaccard similarity (or strict subset
+SUB
+) against a
+faster
+test. Check
+Asserts
+& the named faster neighbor before deleting — high overlap with distinct assertions is a fixture-sharing candidate.
+Slowest Test Files — Time Budget vs. Coverage Yield
+Top 25 files by wall-clock time
+Test File
+Total Time (s)
+Tests
+Avg Syms
+Unique Syms
+0-Cov
+Flagged
+tests/test_ops.py
+0.01
+3
+1
+1
+0
+0
+Symbol → Covering Tests Lookup
+3 production symbols (showing top 12 by test count)
+Copy via CLI
+divide
+2
+add
+1
+never_called
+0
+calc/ops.py:divide
+function
+2 tests
+• fastest
+0.001s
+• slowest
+0.001s
+Signal
+Covering Test (click row to filter audit table)
+Dur (s)
+Syms
+Asserts
+OK
+tests/test_ops.py::test_divide
+0.001
+1
+1
+OK
+tests/test_ops.py::test_divide_by_zero
+0.001
+1
+1
+Coverage Safety Net — Risky Gaps
+8 stmts (1 missed) • 2 branches (0 missed) • 1 uncovered symbols
+Modules Under 85% (Stmt + Branch)
+Module
+Cover
+Miss St
+Miss Br
+All modules meet ≥85% statement + branch coverage.
+Top 15 Uncovered Symbols (by LOC)
+Symbol
+Type
+LOC
+calc/ops.py:never_called
+function
+2
+Agent Instructions — Resolving Slow, Overlapping & Flaky Tests
+Copy Instructions
+Follow this repeatable workflow when using this report to speed up and harden a test suite without losing validation coverage:
+1. Triage by Signal (Worst ROI First)
+SLOW + 0 COV
+— Confirm whether the test spawns an uninstrumented subprocess (enable
+coverage.py
+parallel = true
+,
+sigterm = true
+,
+patch = ["subprocess"]
+, and per-test context propagation) or truly exercises no production code.
+SLOW + LOW
+— Inspect for blind
+time.sleep()
+calls, slow server shutdown loops (e.g.
+serve_forever(poll_interval=0.5)
+), repeated heavy DB/index/HTTP setup, or unnecessary disk SQLite I/O.
+SLOW + OVERLAP
+/
+SLOW + 0 UNIQ
+— Compare against the named faster neighbor and
+Asserts
+column.
+Never delete a test solely because
+Unique = 0
+; different assertions on the same branches still validate distinct contracts.
+MOCKS ONLY
+— Tests using mocks while covering
+0
+symbols in their imported project modules; check for hollow tests asserting only mock wiring.
+Smelly Asserts
+— Static AST checks for false-green tests:
+TAUTOLOGY
+(
+assert True
+/
+x == x
+),
+BROAD RAISES
+(
+pytest.raises(Exception)
+without
+match=
+),
+SWALLOWED ASSERT
+(assert inside broad
+try/except
+),
+CONDITIONAL ONLY
+(all assertions inside
+for
+/
+if
+with no non-empty guard),
+NO ASSERTS
+(0 assertions), and
+MOCK ASSERTS
+(only
+mock.assert_called*
+with zero value checks).
+2. Apply Fixes in Order of Preference
+Check symbol coverage before touching a test:
+Use the
+Symbol → Covering Tests Lookup
+above (or
+via -mg '*' --via covers -mg '<symbol>' -n 0
+/
+--via covered-by -mg '*<test>*'
+) to verify what another fast test already guards.
+Harden smelly assertions (don't silence them):
+Add
+assert len(items) > 0
+before dynamic loops (
+LOOP/IF ONLY
+); use
+with pytest.raises(ConcreteError, match=...)
+instead of
+try/except
+or bare
+Exception
+(
+BROAD RAISES
+); assert an observable post-condition (DB state,
+caplog
+, flag, or spy) even on
+*_is_safe
+/
+*_does_not_raise
+tests (
+NO ASSERTS
+); pair
+assert_called*
+with a real behavioral assertion (
+MOCK ASSERTS
+).
+Prefer lower-resource equivalents:
+Test pure logic in-process with
+:memory:
+SQLite or direct function calls instead of booting HTTP servers or OS subprocesses when process boundaries are not under test.
+Replace blind sleeps with event-driven waits:
+Launch subprocesses unbuffered (
+python -u
+) and wait on a condition/log line (e.g.
+"Watching"
+,
+"Re-indexed:"
+) rather than fixed delays. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.
+Reuse expensive resources safely (prefer live sessions over pre-fetched snapshots):
+Share one
+scope="class"
+or
+scope="module"
+live server, session, indexed project, or daemon while keeping each test's actual request/operation inside the test body. Avoid pre-fetching multiple test responses into one snapshot dict in a fixture — snapshot fixtures attribute all coverage and setup failures to the first test and leave sibling tests with
+0
+covered symbols.
+Prevent shared-resource flakiness (mandatory):
+Only share fixtures across strictly read-only tests, OR isolate side effects using disjoint target files plus output-buffer slicing (
+mark()
+/
+output_since(mark)
+) so no test can pass on an earlier test's output. Keep mutating, lifecycle, and shutdown tests isolated per test.
+Don't mock away real production bottlenecks:
+If a single shared-fixture call stays slow (e.g. a multi-second query against a real index), profile the production code rather than faking it out.
+Delete only proven duplicates:
+Remove a test only when a faster test already covers the same branch arcs
+and
+checks the same assertions (confirm via AST review or targeted mutation testing on the covered functions).
+3. Verify Idempotently & Know When to Stop
+Run targeted modified files with
+--durations=15
+and confirm zero failures and zero pytest deprecation warnings (use
+@classmethod
+under
+@pytest.fixture(scope="class")
+).
+Re-run the full self-contained, idempotent coverage pipeline (
+via coverage run
+: clean
+.coverage*
+shards →
+via index .
+→
+pytest --cov-branch --cov-context=test
+→
+via coverage import-contexts
+→
+via coverage report
+).
+Confirm wall-clock time and flagged test counts dropped with
+0% coverage loss
+and
+0 regressions
+. Once
+Smelly Asserts = 0
+,
+Slow + 0 Cov = 0
+, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.

@@ -252,7 +252,11 @@ sequenceDiagram
     participant Bob
     participant Morpheus
     participant Cypher
-    Note over User,Cypher: 📅 2026-12-17
+    participant Trin
+    participant Neo
+    participant Mouse
+    participant Smith
+    Note over User,Smith: 📅 2026-12-17
     User->>All: "request"
     Note right of User: "/bob-protocol init and<br/>resume sprint"
     Bob->>All: "unpack"
@@ -263,4 +267,22 @@ sequenceDiagram
     Note right of Morpheus: "Task 4.5 re-check PASS<br/>on 2fda0e5: JS overlap<br/>note exact + jsdom<br/>tests, N8 symbols 4th-<br/>element test present<br/>(e86fd59). 29 py + 194<br/>js tests…"
     Cypher->>Bob: "handoff"
     Note right of Cypher: "AC4 amendment CONFIRMED<br/>(289): JS overlap by<br/>covered-symbol sets,<br/>within-language only,<br/>required on-page JS<br/>warning is acceptance<br/>wording,…"
+    Bob->>All: "checkpoint"
+    Note right of Bob: "Checkpoint saved in<br/>agents/bob/state.md.<br/>Sprint 29: Phase 4 done<br/>except 4.7 Trin UAT,<br/>HEAD cca90d0 verified<br/>green. Next: handoff to<br/>@Trin *…"
+    Bob->>All: "unpack"
+    Note right of Bob: "Unpacking Sprint 29 Task<br/>4.7 Phase 4 UAT from<br/>last checkpoint. Local<br/>commits only, no push."
+    Bob->>Trin: "handoff"
+    Note right of Bob: "Task 4.7 Phase 4 UAT:<br/>real-browser report<br/>screenshots (mixed/py_on<br/>ly/node_missing/--no-<br/>js), Python-only report<br/>unchanged. Gate 4 doc<br/>agents…"
+    Trin->>Neo: "handoff"
+    Note right of Trin: "rubric UAT: FAIL 4.7.<br/>make test 2414p,<br/>test-e2e 33p green. D1<br/>Medium: filter focus<br/>ring clipped<br/>(overflow:hidden,<br/>template.html:57-62).<br/>Det…"
+    Neo->>Trin: "handoff"
+    Note right of Neo: "4.7 D1 fixed (inset ring<br/>+ contrast on pressed,<br/>unit+e2e tests,<br/>committed). make<br/>test/test-js/security<br/>green, test-e2e flaky-<br/>timeouts also…"
+    Trin->>Mouse: "handoff"
+    Note right of Trin: "rubric UAT: PASS 4.7 (D1<br/>closed @791ce7c). unit<br/>33p, test-e2e 34p, focus<br/>ring visible at 200% x6.<br/>N1/N2/N4 open for<br/>Cypher. Details agents/…"
+    Trin->>Smith: "handoff"
+    Note right of Trin: "Quick look please at 6<br/>focus ring screenshots<br/>(focus2_*_200pct.png) in<br/>agents/trin/sprint29_pha<br/>se4_screenshots/, non-<br/>blocking. @Smith *user…"
+    Mouse->>Trin: "handoff"
+    Note right of Mouse: "Phase 4 complete, Phase<br/>5 GO. Task 4.7 UAT PASS<br/>(D1 closed @791ce7c),<br/>N1/N2/N4 open for<br/>Cypher. @Trin *qa Phase<br/>5 tests first"
+    Smith->>Cypher: "handoff"
+    Note right of Smith: "rubric UAT: PASS focus<br/>re-look (6 shots ring<br/>visible all sides, D1<br/>closed). N1: defect-<br/>grade copy, show 'No<br/>tests flagged' no<br/>button. N4: h…"
 ```
