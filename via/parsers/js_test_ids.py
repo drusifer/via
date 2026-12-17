@@ -20,7 +20,10 @@ TLDR:
       either is never tokenised and never matches (a runtime id is shorter than the template).
     - `MAX_PLACEHOLDERS` (32): a template with more placeholders never matches.
     - `MATCH_STEP_BUDGET` (200,000) per template and `LOOKUP_STEP_BUDGET` (1,000,000) per lookup:
-      the dynamic program counts its work; over budget it answers "no match" / "no entry".
+      the dynamic program counts its work; over budget (a template's own or the lookup's) the
+      whole lookup answers "no entry", never an earlier, less specific match (SEC-P5-4).
+    - Entries flagged `truncated` (the analyzer dropped tests at a cap) never resolve a `#n`
+      repeat through the single-entry fallback: a dropped repeat is not the first occurrence.
     - Numeric runs are computed once per start position per lookup (memo), templates that cannot
       fit (minimum length, first/last literal) skip the program, and lookups are memoised.
 """
@@ -260,6 +263,7 @@ class RuntimeIdResolver:
         self._exact: Dict[str, _Group] = {g.text: g for g in usable if not g.has_placeholder}
         self._templates: List[_Group] = [g for g in usable if g.has_placeholder]
         self._memo: Dict[str, Optional[Any]] = {}
+        self._repeat_fallback = not getattr(entries, 'truncated', False)
 
     def lookup(self, runtime_id: str) -> Optional[Any]:
         """Return the entry for *runtime_id*, or None when unknown, ambiguous or over a work cap."""
@@ -309,6 +313,8 @@ class RuntimeIdResolver:
             steps = _Steps(cap)
             matched = matches_tokens(group.tokens, text, steps, subject)
             budget.spend(cap - max(steps.left, 0))
+            if steps.left < 0:
+                raise _OutOfSteps  # this template ran out of steps: unknown, not "no match"
             if not matched:
                 continue
             if group.literal > best_literal:
@@ -318,10 +324,9 @@ class RuntimeIdResolver:
             return None, False
         return (best[0], False) if len(best) == 1 else (None, True)
 
-    @staticmethod
-    def _pick(group: _Group, occurrence: int) -> Optional[Any]:
+    def _pick(self, group: _Group, occurrence: int) -> Optional[Any]:
         found = group.by_occurrence.get(occurrence)
-        if found is None and len(group.by_occurrence) == 1:
+        if found is None and self._repeat_fallback and len(group.by_occurrence) == 1:
             # `.each` rows that expand to the same title repeat at runtime (`#2`) but are one source entry.
             found = next(iter(group.by_occurrence.values()))
         return found

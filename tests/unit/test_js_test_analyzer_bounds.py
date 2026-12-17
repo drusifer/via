@@ -196,13 +196,23 @@ def test_a_test_at_every_level_of_two_thousand_nested_describes_is_bounded(tmp_p
     assert resolver.lookup('d > t') is not None  # shallow ids still resolve
 
 
-def test_the_single_leaf_ten_thousand_deep_describe_keeps_its_entry(tmp_path):
-    """The Sprint 29 deep fixture (one leaf) stays analyzable: the cap is cumulative, not a hard depth."""
+def test_the_single_leaf_ten_thousand_deep_describe_gets_no_entry_and_does_not_crash(tmp_path):
+    """The Sprint 29 deep fixture (one leaf) is past the hard depth cap: no entry, no RecursionError (C26, P5-5)."""
     path = tmp_path / 'one_leaf.test.js'
     path.write_text("describe('d', () => {" * 10_000 + "it('leaf', () => { expect(1).toBe(2); });" + '});' * 10_000, encoding='utf-8')
-    entries = analyze_test_file(path)
-    (key, info), = entries.items()
-    assert len(key[0]) == 10_000 and info.asserts == 1
+    assert analyze_test_file(path) == {}
+
+
+def test_a_leaf_exactly_at_the_depth_cap_keeps_its_entry_and_one_level_deeper_does_not():
+    cap = analyzer_module.MAX_SCOPE_DEPTH
+    assert cap == ids_module.MAX_SUITE_DEPTH  # a deeper suite path could never be matched by the resolver anyway
+
+    def source(levels):
+        return "describe('d', () => {" * levels + "it('leaf', () => { expect(1).toBe(2); });" + '});' * levels
+
+    (key,), info = zip(*analyze_test_file('t.test.js', source(cap)).items())
+    assert len(key[0]) == cap and info[0].asserts == 1
+    assert analyze_test_file('t.test.js', source(cap + 1)) == {}
 
 
 def test_a_group_deeper_than_the_suite_depth_cap_is_unmatchable_not_tokenized(monkeypatch):
@@ -472,3 +482,232 @@ def test_the_call_graph_including_getattr_dispatch_has_no_cycle():
 def test_the_dispatch_aware_check_would_catch_a_handler_that_re_enters_the_walker():
     graph = {'run': {'_on_call'}, '_on_call': {'run'}}
     assert _reaches_itself(graph) == ['run', '_on_call']
+
+
+# ---------------------------------------------------------------- P5-5: depth-scaled hook labels and helper lookups
+
+def test_a_beforeall_at_every_level_of_a_ten_thousand_deep_describe_chain_is_bounded(tmp_path):
+    """Retained label sets used to grow as depth squared (50 million entries at 10,000 levels)."""
+    depth = 10_000
+    path = tmp_path / 'hooks_deep.test.js'
+    path.write_text(
+        "describe('d', () => { beforeAll(() => {});\n" * depth
+        + "it('leaf', () => { expect(1).toBe(2); });"
+        + '});' * depth,
+        encoding='utf-8',
+    )
+    assert path.stat().st_size < analyzer_module.MAX_FILE_BYTES
+    tracemalloc.start()
+    try:
+        started = time.perf_counter()
+        entries = analyze_test_file(path)
+        elapsed = time.perf_counter() - started
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert entries == {}  # past the hard depth cap: no entry, not an exception
+    assert peak < 64 * 1024 * 1024
+    assert elapsed < 30.0
+
+
+def test_a_beforeall_at_every_level_up_to_the_depth_cap_keeps_the_leaf_and_its_labels():
+    cap = analyzer_module.MAX_SCOPE_DEPTH
+    source = (
+        "describe('d', () => { beforeAll(() => {});\n" * cap
+        + "it('leaf', () => { expect(1).toBe(2); });"
+        + '});' * cap
+    )
+    (info,) = analyze_test_file('t.test.js', source).values()
+    assert len(info.shared_helpers) == cap
+    assert info.asserts == 1
+
+
+def test_many_distinct_deep_scopes_with_hooks_retain_a_bounded_number_of_label_elements(monkeypatch):
+    """Wide and deep: a chain at the cap, then thousands of sibling scopes with their own beforeAll."""
+    cap = analyzer_module.MAX_SCOPE_DEPTH
+    monkeypatch.setattr(analyzer_module, 'MAX_LABEL_ELEMENTS', 5_000)
+    siblings = 300  # 300 tests at depth 256 cost 77,100 path elements, under MAX_PATH_ELEMENTS
+    source = (
+        "describe('d', () => { beforeAll(() => {});\n" * (cap - 1)
+        + ''.join(
+            f"describe('s{n}', () => {{ beforeAll(() => {{}}); it('t', () => {{ expect({n}).toBe(1); }}); }});\n"
+            for n in range(siblings)
+        )
+        + '});' * (cap - 1)
+    )
+    entries = analyze_test_file('t.test.js', source)
+    assert len(entries) == siblings  # every test keeps its entry
+    distinct = {id(info.shared_helpers): info.shared_helpers for info in entries.values()}
+    assert sum(len(labels) for labels in distinct.values()) <= 5_000 + cap + 1  # the budget plus one scope's overshoot
+    assert all(info.asserts == 1 for info in entries.values())
+
+
+def test_four_hundred_thousand_helper_calls_in_a_leaf_at_the_depth_cap_finish_fast():
+    cap = analyzer_module.MAX_SCOPE_DEPTH
+    calls = 'a();' * 400_000
+    source = (
+        'function a() { expect(1).toBe(1); }\n'
+        + "describe('d', () => {" * cap
+        + f"it('leaf', () => {{ {calls} }});"
+        + '});' * cap
+    )
+    assert len(source.encode('utf-8')) < analyzer_module.MAX_FILE_BYTES  # inside the file cap: the walks must be bounded
+    entries, elapsed = _timed(lambda: analyze_test_file('t.test.js', source))
+    assert len(entries) == 1
+    assert elapsed < 60.0
+
+
+def test_four_hundred_thousand_helper_calls_in_a_ten_thousand_deep_leaf_finish_fast_with_no_entry(tmp_path):
+    depth = 10_000
+    path = tmp_path / 'calls.test.js'
+    path.write_text(
+        'function a() { expect(1).toBe(1); }\n'
+        + "describe('d', () => {" * depth
+        + f"it('leaf', () => {{ {'a();' * 400_000} }});"
+        + '});' * depth,
+        encoding='utf-8',
+    )
+    assert path.stat().st_size < analyzer_module.MAX_FILE_BYTES  # inside the file cap: the depth cap must answer
+    entries, elapsed = _timed(lambda: analyze_test_file(path))
+    assert entries == {}
+    assert elapsed < 30.0
+
+
+def _count_helper_probes(monkeypatch):
+    """Replace `_Scope` so every `helpers.get(name)` (one scope visited by a lookup) is recorded."""
+    probes = []
+
+    class Probe(dict):
+        def get(self, key, default=None):
+            probes.append(key)
+            return super().get(key, default)
+
+    real_scope = analyzer_module._Scope
+
+    class CountingScope(real_scope):
+        __slots__ = ()
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.helpers = Probe()
+
+    monkeypatch.setattr(analyzer_module, '_Scope', CountingScope)
+    return probes
+
+
+def test_helper_lookup_walks_at_most_the_hop_cap_ancestors_and_memoises_per_scope(monkeypatch):
+    source = (
+        'function a() { expect(1).toBe(1); }\n'
+        + "describe('d', () => {" * 70
+        + "it('leaf', () => { a(); a(); a(); });"
+        + '});' * 70
+    )
+    probes = _count_helper_probes(monkeypatch)
+    (info,) = analyze_test_file('t.test.js', source).values()
+    assert 0 < len(probes) <= analyzer_module.MAX_HELPER_HOPS  # three calls, one memoised walk, capped
+    assert info.asserts == 0  # the helper is 70 scopes up: past the hop cap it is an unknown name
+
+
+def test_a_helper_within_the_hop_cap_still_counts_its_assertions():
+    source = (
+        'function a() { expect(1).toBe(1); }\n'
+        "describe('d', () => { it('leaf', () => { a(); a(); }); });\n"
+    )
+    (info,) = analyze_test_file('t.test.js', source).values()
+    assert info.asserts == 2 and info.smells == []
+
+
+def test_names_that_are_never_defined_do_not_walk_the_scope_chain(monkeypatch):
+    source = (
+        "describe('d', () => {" * 100
+        + "it('leaf', () => { " + ''.join(f'x{n}();' for n in range(500)) + " expect(1).toBe(2); });"
+        + '});' * 100
+    )
+    probes = _count_helper_probes(monkeypatch)
+    (info,) = analyze_test_file('t.test.js', source).values()
+    assert probes == []
+    assert info.asserts == 1
+
+
+# ---------------------------------------------------------------- P5-4: a cap hit is always "no entry", never another entry
+
+def _two_template_resolver():
+    """`a %s` (less specific, first, 1 assertion) and `a %s b %s c` (more specific, last, 2) both match `a x b y c`."""
+    source = (
+        "it('a %s', () => { expect(1).toBe(1); });\n"
+        "it('a %s b %s c', () => { expect(2).toBe(2); expect(3).toBe(3); });\n"
+    )
+    return RuntimeIdResolver(analyze_test_file('t.test.js', source))
+
+
+def test_the_more_specific_last_template_wins_when_within_budget():
+    entry = _two_template_resolver().lookup('a x b y c')
+    assert entry is not None and entry.asserts == 2
+
+
+def test_the_last_candidate_running_out_of_its_own_steps_gives_no_entry_not_the_earlier_match(monkeypatch):
+    tokens_a, _, _ = tokenize_template('a %s')
+    steps = ids_module._Steps(10_000)
+    assert matches_tokens(tokens_a, 'a x b y c', steps)
+    cost_a = 10_000 - steps.left
+    monkeypatch.setattr(ids_module, 'MATCH_STEP_BUDGET', cost_a + 1)  # `a %s` fits, `a %s b %s c` does not
+    assert _two_template_resolver().lookup('a x b y c') is None
+
+
+def test_a_lookup_budget_drained_to_zero_by_the_last_candidate_gives_no_entry(monkeypatch):
+    tokens_a, _, _ = tokenize_template('a %s')
+    steps = ids_module._Steps(10_000)
+    matches_tokens(tokens_a, 'a x b y c', steps)
+    cost_a = 10_000 - steps.left
+    # 1 per template scanned + the first template's DP cost leaves exactly 3 steps for the second candidate
+    monkeypatch.setattr(ids_module, 'LOOKUP_STEP_BUDGET', 1 + cost_a + 1 + 3)
+    assert _two_template_resolver().lookup('a x b y c') is None
+
+
+def test_an_exhausted_template_in_the_middle_still_gives_no_entry(monkeypatch):
+    source = (
+        "it('a %s', () => { expect(1).toBe(1); });\n"
+        "it('a %s b %s c', () => { expect(2).toBe(2); });\n"
+        "it('a %s b %s c %s', () => { expect(3).toBe(3); });\n"
+    )
+    resolver = RuntimeIdResolver(analyze_test_file('t.test.js', source))
+    monkeypatch.setattr(ids_module, 'MATCH_STEP_BUDGET', 13)
+    assert resolver.lookup('a x b y c') is None
+
+
+def test_a_dropped_duplicate_does_not_resolve_to_the_first_occurrence(monkeypatch):
+    monkeypatch.setattr(analyzer_module, 'MAX_PATH_ELEMENTS', 1)
+    source = (
+        "it('dup', () => { expect(1).toBe(1); });\n"
+        "it('dup', () => { expect(2).toBe(2); });\n"
+    )
+    entries = analyze_test_file('t.test.js', source)
+    assert len(entries) == 1 and getattr(entries, 'truncated', False) is True
+    resolver = RuntimeIdResolver(entries)
+    assert resolver.lookup('dup') is not None
+    assert resolver.lookup('dup#2') is None  # the second occurrence was dropped: not the first one's analysis
+
+
+def test_a_dropped_duplicate_of_a_template_group_does_not_map_onto_the_first_occurrence(monkeypatch):
+    monkeypatch.setattr(analyzer_module, 'MAX_PATH_ELEMENTS', 1)
+    source = (
+        "it('row %d', () => { expect(1).toBe(1); });\n"
+        "it('row %d', () => { expect(2).toBe(2); });\n"
+    )
+    resolver = RuntimeIdResolver(analyze_test_file('t.test.js', source))
+    assert resolver.lookup('row 5') is not None
+    assert resolver.lookup('row 5#2') is None
+
+
+def test_the_each_rows_that_repeat_a_title_still_fall_back_to_the_one_source_entry_when_nothing_was_dropped():
+    entries = analyze_test_file('t.test.js', "it.each([1, 1])('row %d', () => { expect(1).toBe(1); });\n")
+    assert getattr(entries, 'truncated', False) is False
+    resolver = RuntimeIdResolver(entries)
+    assert resolver.lookup('row 1') is not None
+    assert resolver.lookup('row 1#2') is resolver.lookup('row 1')
+
+
+def test_a_plain_dict_of_entries_is_never_treated_as_truncated():
+    entries = dict(analyze_test_file('t.test.js', "it.each([1, 1])('row %d', () => { expect(1).toBe(1); });\n"))
+    resolver = RuntimeIdResolver(entries)
+    assert resolver.lookup('row 1#2') is not None

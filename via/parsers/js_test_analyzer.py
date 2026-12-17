@@ -20,12 +20,19 @@ TLDR:
     - `MAX_FILE_BYTES` (2 MiB): a larger file yields `{}`. The file is opened with
       `O_NOFOLLOW | O_NONBLOCK`, must be a regular file (FIFO, device, directory: `OSError`), and
       at most the cap (plus one byte) is read.
-    - `MAX_PATH_ELEMENTS` (100,000): the sum of `suite depth + 1` over all keyed tests. Deeply
-      nested suites with a test per level would cost depth-squared memory; tests past the cap
-      get no entry (a single 10,000-deep leaf is fine).
+    - `MAX_SCOPE_DEPTH` (256, the resolver's `MAX_SUITE_DEPTH`): a suite nested deeper is not
+      entered, so a test below it gets no entry (it could never be matched to a runtime id anyway).
+      This bounds every cost that scales with the scope chain (SEC-P5-5).
+    - `MAX_PATH_ELEMENTS` (100,000): the sum of `suite depth + 1` over all keyed tests (path tuples
+      are depth-sized); tests past the cap get no entry and the returned mapping is flagged
+      `truncated` so the resolver never maps a dropped repeat onto the first occurrence.
     - Hook totals are computed once per scope (own hooks + the parent's cached totals).
-    - `MAX_LABEL_DEPTH` (16): a `beforeAll`/`afterAll` label names its suite path up to this depth,
-      deeper scopes get `(suite #N)` (still unique per scope).
+    - `MAX_LABEL_DEPTH` (16) / `_LABEL_CHARS` (256): a `beforeAll`/`afterAll` label names its suite
+      path up to this depth and length, else `(suite #N)` (still unique per scope).
+    - `MAX_LABEL_ELEMENTS` (100,000): file-wide budget for retained shared-hook label sets (each
+      scope's set holds its ancestors' labels); once spent, scopes keep their parent's set as is.
+    - `MAX_HELPER_HOPS` (64): a helper name is looked up through at most this many scopes, names no
+      scope defines are not looked up at all, and every `(scope, name)` answer is memoised.
     - Failure snippets decode at most `_SNIPPET_BYTES` (1024) bytes of a node.
 """
 
@@ -42,12 +49,15 @@ from typing import AbstractSet, Any, Callable, Dict, Iterable, List, NamedTuple,
 from via.core.safe_display import safe_display
 
 from .javascript_parser import JavaScriptParser
-from .js_test_ids import RuntimeIdResolver, resolve_runtime_id
+from .js_test_ids import MAX_SUITE_DEPTH, RuntimeIdResolver, resolve_runtime_id
 
 __all__ = [
     'MAX_FILE_BYTES',
+    'MAX_HELPER_HOPS',
     'MAX_LABEL_DEPTH',
+    'MAX_LABEL_ELEMENTS',
     'MAX_PATH_ELEMENTS',
+    'MAX_SCOPE_DEPTH',
     'QUERIED_NODE_TYPES',
     'RuntimeIdResolver',
     'TestAstInfo',
@@ -57,7 +67,12 @@ __all__ = [
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PATH_ELEMENTS = 100_000
+MAX_SCOPE_DEPTH = MAX_SUITE_DEPTH  # a deeper suite path can never be matched by the resolver
 MAX_LABEL_DEPTH = 16
+MAX_LABEL_ELEMENTS = 100_000
+MAX_HELPER_HOPS = 64
+_LABEL_CHARS = 256
+_LOOKUP_MEMO_LIMIT = 50_000
 _DETAIL_LIMIT = 80
 _SNIPPET_LIMIT = 60
 _SNIPPET_BYTES = 1024  # a 60-character snippet never needs more source than this
@@ -133,6 +148,14 @@ class TestAstInfo:
 
 
 Key = Tuple[Tuple[str, ...], str, int]
+
+
+class _Entries(Dict[Key, TestAstInfo]):
+    """The analysis mapping; `truncated` is True when a cap dropped a test that has a key (SEC-P5-4)."""
+
+    truncated = False
+
+
 Entries = Dict[Key, TestAstInfo]
 
 
@@ -786,6 +809,10 @@ class _FileAnalysis:
         self._hook_counts: Dict[Tuple[int, int], _Counts] = {}
         self._scopes = 1
         self._path_budget = MAX_PATH_ELEMENTS
+        self._label_budget = MAX_LABEL_ELEMENTS
+        self._helper_names: Set[str] = set()  # every helper name any scope defines (others are never looked up)
+        self._lookups: Dict[Tuple[_Scope, str], Optional[bool]] = {}
+        self.truncated = False
 
     # ---- discovery ----------------------------------------------------------
 
@@ -804,6 +831,7 @@ class _FileAnalysis:
                 body = node.child_by_field_name('body')
                 if name and body is not None:
                     scope.helpers[name] = body
+                    self._helper_names.add(name)
                 continue
             elif kind == 'variable_declarator':
                 value = node.child_by_field_name('value')
@@ -812,6 +840,7 @@ class _FileAnalysis:
                     body = value.child_by_field_name('body')
                     if body is not None:
                         scope.helpers[name] = body
+                        self._helper_names.add(name)
                     continue
             for child in reversed(node.named_children):
                 stack.append((child, scope))
@@ -835,24 +864,38 @@ class _FileAnalysis:
         if title is None or body is None:
             return True  # dynamic title / todo / named callback: no entry, nothing inside is keyable
         if role == 'suite':
-            self._scopes += 1
-            stack.append((body, _Scope(scope, title, self._scopes)))
+            if scope.depth + 1 <= MAX_SCOPE_DEPTH:  # past the cap nothing below is keyable: do not enter
+                self._scopes += 1
+                stack.append((body, _Scope(scope, title, self._scopes)))
         elif scope.depth + 1 <= self._path_budget:
             self._path_budget -= scope.depth + 1
             tests.append(_TestCase(scope, title, body, _is_numeric_table(table, self.src)))
+        else:
+            self.truncated = True
         return True
 
     # ---- per-test analysis --------------------------------------------------
 
     def _lookup_for(self, scope: _Scope) -> HelperLookup:
         def lookup(name: str) -> Optional[bool]:
+            if name not in self._helper_names:
+                return None
+            key = (scope, name)
+            if key in self._lookups:
+                return self._lookups[key]
+            found: Optional[bool] = None
             current: Optional[_Scope] = scope
-            while current is not None:
+            for _ in range(MAX_HELPER_HOPS):
+                if current is None:
+                    break
                 body = current.helpers.get(name)
                 if body is not None:
-                    return self._helper_has_assertion(body)
+                    found = self._helper_has_assertion(body)
+                    break
                 current = current.parent
-            return None
+            if len(self._lookups) < _LOOKUP_MEMO_LIMIT:
+                self._lookups[key] = found
+            return found
         return lookup
 
     def _helper_has_assertion(self, body) -> bool:
@@ -904,7 +947,10 @@ class _FileAnalysis:
                     where = self._scope_label(scope)
                 seen[hook_name] += 1
                 labels.add(f'{hook_name}@{where}' + ('' if seen[hook_name] == 1 else f'#{seen[hook_name]}'))
-        return (total, top, mock, not_throw), (frozenset(shared | labels) if labels else shared)
+        if labels and len(shared) + len(labels) <= self._label_budget:
+            shared = frozenset(shared | labels)
+            self._label_budget -= len(shared)
+        return (total, top, mock, not_throw), shared
 
     @staticmethod
     def _scope_label(scope: _Scope) -> str:
@@ -912,7 +958,8 @@ class _FileAnalysis:
             return '(file)'
         if scope.depth > MAX_LABEL_DEPTH:
             return f'(suite #{scope.seq})'
-        return ' > '.join(scope.path())
+        label = ' > '.join(scope.path())
+        return label if len(label) <= _LABEL_CHARS else f'(suite #{scope.seq})'
 
     def analyze(self, case: _TestCase) -> TestAstInfo:
         own = _walk_body(case.body, self.src, self._lookup_for(case.scope))
@@ -993,10 +1040,11 @@ def analyze_test_file(path: Union[str, Path], source: Union[str, bytes, None] = 
     if tree.root_node.has_error:
         return {}
     analysis = _FileAnalysis(data)
-    entries: Entries = {}
+    entries = _Entries()
     seen: Counter = Counter()
     for case in analysis.discover(tree.root_node):
         suite_path = case.scope.path()
         seen[(suite_path, case.title)] += 1
         entries[(suite_path, case.title, seen[(suite_path, case.title)])] = analysis.analyze(case)
+    entries.truncated = analysis.truncated
     return entries

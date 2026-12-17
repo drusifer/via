@@ -239,11 +239,11 @@ def test_ten_thousand_deep_input_completes_without_recursion(kind, tmp_path):
         entries = analyze_test_file(path)
     finally:
         sys.setrecursionlimit(old)
-    assert len(entries) == 1
+    assert len(entries) == want.get('entries', 1)
+    if not entries:
+        return  # past the hard suite-depth cap (SEC-P5-5): "no entry", not an exception
     (key, info), = entries.items()
     assert (info.asserts, info.smells) == (want['asserts'], want['smells'])
-    if 'suite_depth' in want:
-        assert len(key[0]) == want['suite_depth']
 
 
 def test_no_function_in_the_analyzer_modules_is_recursive():

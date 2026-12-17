@@ -194,7 +194,7 @@
     "_comment": "Generated at test time by tests/js_smell_corpus.py (never committed). Each kind is wrapped as describe('deep', () => { it('<kind>', () => { ... }); }) except nested_describe. Analysis must complete without RecursionError for all kinds (C26: iterative walks).",
     "kinds": {
       "nested_if": { "asserts": 1, "smells": ["conditional-only"] },
-      "nested_describe": { "asserts": 1, "smells": [], "suite_depth": 10000 },
+      "nested_describe": { "entries": 0, "_comment": "Sprint 29 Phase 5 gate (SEC-P5-5): 10,000 levels is past the analyzer's hard suite-depth cap (256), so the leaf gets no entry; it must not raise." },
       "nested_parens": { "asserts": 1, "smells": [] },
       "member_chain_selfcompare": { "asserts": 1, "smells": ["tautology"] },
       "nested_callbacks": { "asserts": 1, "smells": [] },
