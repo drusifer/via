@@ -130,10 +130,11 @@ class JavaScriptAdapter(TestLanguageAdapter):
 
     @staticmethod
     def _build_resolver(path: str):
-        from via.parsers.js_test_analyzer import RuntimeIdResolver, analyze_test_file
+        """Per-file resolver, or None ("not available") when the file cannot be read or the grammar cannot load."""
         try:
+            from via.parsers.js_test_analyzer import RuntimeIdResolver, analyze_test_file
             return RuntimeIdResolver(analyze_test_file(path))
-        except OSError:
+        except (OSError, ImportError, RuntimeError):
             return None
 
     def overlap_sets(self, data_ref):

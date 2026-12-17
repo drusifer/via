@@ -13,15 +13,31 @@ TLDR:
     explicit stack (C26), so a 10,000-deep file cannot raise RecursionError. A file with a
     syntax error yields no entries (the parse warning is reported by `via index`).
     `RuntimeIdResolver` / `resolve_runtime_id` (js_test_ids.py) map runner ids back to entries.
+
+    Bounded work (Sprint 29 Task 5.4, SEC-P5-1/P5-2): a test file is untrusted input, so cost is
+    capped by constants, never by file content (a cap hit means "no entry" or "not available"):
+
+    - `MAX_FILE_BYTES` (2 MiB): a larger file yields `{}`. The file is opened with
+      `O_NOFOLLOW | O_NONBLOCK`, must be a regular file (FIFO, device, directory: `OSError`), and
+      at most the cap (plus one byte) is read.
+    - `MAX_PATH_ELEMENTS` (100,000): the sum of `suite depth + 1` over all keyed tests. Deeply
+      nested suites with a test per level would cost depth-squared memory; tests past the cap
+      get no entry (a single 10,000-deep leaf is fine).
+    - Hook totals are computed once per scope (own hooks + the parent's cached totals).
+    - `MAX_LABEL_DEPTH` (16): a `beforeAll`/`afterAll` label names its suite path up to this depth,
+      deeper scopes get `(suite #N)` (still unique per scope).
+    - Failure snippets decode at most `_SNIPPET_BYTES` (1024) bytes of a node.
 """
 
 from __future__ import annotations
 
+import os
+import stat
 from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
+from typing import AbstractSet, Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
 
 from via.core.safe_display import safe_display
 
@@ -29,6 +45,9 @@ from .javascript_parser import JavaScriptParser
 from .js_test_ids import RuntimeIdResolver, resolve_runtime_id
 
 __all__ = [
+    'MAX_FILE_BYTES',
+    'MAX_LABEL_DEPTH',
+    'MAX_PATH_ELEMENTS',
     'QUERIED_NODE_TYPES',
     'RuntimeIdResolver',
     'TestAstInfo',
@@ -36,9 +55,12 @@ __all__ = [
     'resolve_runtime_id',
 ]
 
-_MAX_BYTES = 10 * 1024 * 1024  # same ceiling as the parser
+MAX_FILE_BYTES = 2 * 1024 * 1024
+MAX_PATH_ELEMENTS = 100_000
+MAX_LABEL_DEPTH = 16
 _DETAIL_LIMIT = 80
 _SNIPPET_LIMIT = 60
+_SNIPPET_BYTES = 1024  # a 60-character snippet never needs more source than this
 
 # ---------------------------------------------------------------------------
 # Node types (every name here must exist in the JS, TS and TSX grammars; ADR-29-9)
@@ -102,7 +124,7 @@ class TestAstInfo:
     asserts: int
     smells: List[str] = field(default_factory=list)
     detail: str = ''
-    shared_helpers: Set[str] = field(default_factory=set)
+    shared_helpers: AbstractSet[str] = field(default_factory=frozenset)
     # True when the title came from an `.each`/`.for` table of number literals only (`%s` then means a number).
     numeric_title: bool = False
 
@@ -124,7 +146,8 @@ def _text(node, src: bytes) -> str:
 
 def _snippet(node, src: bytes) -> str:
     """Whitespace-collapsed source text, at most 60 characters (the raw detail part)."""
-    return ' '.join(_text(node, src).split())[:_SNIPPET_LIMIT]
+    window = src[node.start_byte:min(node.end_byte, node.start_byte + _SNIPPET_BYTES)]
+    return ' '.join(window.decode('utf-8', errors='replace').split())[:_SNIPPET_LIMIT]
 
 
 def _args(call) -> List[Any]:
@@ -667,12 +690,14 @@ def _walk_body(root, src: bytes, helper_lookup: HelperLookup) -> _Counts:
 # ---------------------------------------------------------------------------
 
 class _Scope:
-    __slots__ = ('parent', 'title', 'depth', 'helpers', 'hooks', '_path')
+    __slots__ = ('parent', 'title', 'depth', 'seq', 'helpers', 'hooks', 'hook_totals', '_path')
 
-    def __init__(self, parent: Optional['_Scope'], title: Optional[str]) -> None:
+    def __init__(self, parent: Optional['_Scope'], title: Optional[str], seq: int = 0) -> None:
         self.parent = parent
         self.title = title
         self.depth = 0 if parent is None else parent.depth + 1
+        self.seq = seq  # creation order in the file: a stable, unique name for deep scopes
+        self.hook_totals: Optional[Tuple[Tuple[int, int, int, int], AbstractSet[str]]] = None
         self.helpers: Dict[str, Any] = {}  # name -> helper body node
         self.hooks: List[Tuple[str, Any]] = []  # (hook name, body node)
         self._path: Optional[Tuple[str, ...]] = () if parent is None else None
@@ -759,6 +784,8 @@ class _FileAnalysis:
         self.src = src
         self._helper_asserts: Dict[Tuple[int, int], bool] = {}
         self._hook_counts: Dict[Tuple[int, int], _Counts] = {}
+        self._scopes = 1
+        self._path_budget = MAX_PATH_ELEMENTS
 
     # ---- discovery ----------------------------------------------------------
 
@@ -808,8 +835,10 @@ class _FileAnalysis:
         if title is None or body is None:
             return True  # dynamic title / todo / named callback: no entry, nothing inside is keyable
         if role == 'suite':
-            stack.append((body, _Scope(scope, title)))
-        else:
+            self._scopes += 1
+            stack.append((body, _Scope(scope, title, self._scopes)))
+        elif scope.depth + 1 <= self._path_budget:
+            self._path_budget -= scope.depth + 1
             tests.append(_TestCase(scope, title, body, _is_numeric_table(table, self.src)))
         return True
 
@@ -840,31 +869,56 @@ class _FileAnalysis:
             found = self._hook_counts[key] = _walk_body(body, self.src, self._lookup_for(scope))
         return found
 
-    def _hook_totals(self, scope: _Scope, suite_path: Tuple[str, ...]) -> Tuple[_Counts, Set[str]]:
-        """Sum the hooks that apply to a test in *scope* (own and ancestors') and name its shared hooks."""
-        total = _Counts()
-        shared: Set[str] = set()
+    def _scope_hooks(self, scope: _Scope) -> Tuple[Tuple[int, int, int, int], AbstractSet[str]]:
+        """Hook assertion totals and `beforeAll`/`afterAll` labels that apply inside *scope* (own + ancestors').
+
+        Cached per scope and built from the nearest cached ancestor, so a scope with thousands of hooks
+        is summed once, not once per test.
+        """
+        pending: List[_Scope] = []
         current: Optional[_Scope] = scope
-        while current is not None:
-            seen: Counter = Counter()
-            for hook_name, body in current.hooks:
-                hook = self._hook_result(current, body)
-                total.total += hook.total
-                total.top += hook.top
-                total.mock += hook.mock
-                total.not_throw += hook.not_throw
-                if hook_name in _SHARED_HOOKS:
-                    seen[hook_name] += 1
-                    where = ' > '.join(suite_path[:current.depth]) or '(file)'
-                    shared.add(f'{hook_name}@{where}' + ('' if seen[hook_name] == 1 else f'#{seen[hook_name]}'))
+        while current is not None and current.hook_totals is None:
+            pending.append(current)
             current = current.parent
-        return total, shared
+        counts, shared = (0, 0, 0, 0), frozenset()
+        if current is not None and current.hook_totals is not None:
+            counts, shared = current.hook_totals
+        for item in reversed(pending):
+            counts, shared = self._extend_hooks(item, counts, shared)
+            item.hook_totals = (counts, shared)
+        return counts, shared
+
+    def _extend_hooks(self, scope: _Scope, counts: Tuple[int, int, int, int], shared: AbstractSet[str]):
+        total, top, mock, not_throw = counts
+        labels: Set[str] = set()
+        seen: Counter = Counter()
+        where: Optional[str] = None
+        for hook_name, body in scope.hooks:
+            hook = self._hook_result(scope, body)
+            total += hook.total
+            top += hook.top
+            mock += hook.mock
+            not_throw += hook.not_throw
+            if hook_name in _SHARED_HOOKS:
+                if where is None:
+                    where = self._scope_label(scope)
+                seen[hook_name] += 1
+                labels.add(f'{hook_name}@{where}' + ('' if seen[hook_name] == 1 else f'#{seen[hook_name]}'))
+        return (total, top, mock, not_throw), (frozenset(shared | labels) if labels else shared)
+
+    @staticmethod
+    def _scope_label(scope: _Scope) -> str:
+        if scope.depth == 0:
+            return '(file)'
+        if scope.depth > MAX_LABEL_DEPTH:
+            return f'(suite #{scope.seq})'
+        return ' > '.join(scope.path())
 
     def analyze(self, case: _TestCase) -> TestAstInfo:
         own = _walk_body(case.body, self.src, self._lookup_for(case.scope))
-        hooks, shared = self._hook_totals(case.scope, case.scope.path())
-        total, top = own.total + hooks.total, own.top + hooks.top
-        mock, not_throw = own.mock + hooks.mock, own.not_throw + hooks.not_throw
+        (hook_total, hook_top, hook_mock, hook_not_throw), shared = self._scope_hooks(case.scope)
+        total, top = own.total + hook_total, own.top + hook_top
+        mock, not_throw = own.mock + hook_mock, own.not_throw + hook_not_throw
         smells = list(own.smells)
         if total == 0:
             if not own.no_matcher:
@@ -898,22 +952,42 @@ def _summary_smells(total: int, top: int, mock: int, not_throw: int) -> List[Tup
     return found
 
 
+def _read_regular_file(path: str) -> bytes:
+    """At most `MAX_FILE_BYTES + 1` bytes of a regular file; never follows a link or blocks on a FIFO (P5-2)."""
+    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f'not a regular file: {path}')
+        chunks: List[bytes] = []
+        remaining = MAX_FILE_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(remaining, 1 << 20))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b''.join(chunks)
+    finally:
+        os.close(fd)
+
+
 def analyze_test_file(path: Union[str, Path], source: Union[str, bytes, None] = None) -> Entries:
     """Analyze one JS/TS test file.
 
     Returns `{(suite path, title template, occurrence): TestAstInfo}` (occurrence counts repeats of the
-    same suite path and title from 1). A file with a syntax error, no tests, or over 10 MB yields `{}`.
-    Raises OSError when *source* is None and the file cannot be read (the caller decides what that means).
+    same suite path and title from 1). A file with a syntax error, no tests, or over `MAX_FILE_BYTES` yields `{}`.
+    Raises OSError when *source* is None and the file cannot be read or is not a regular file (the caller
+    decides what that means).
     """
     path_str = str(path)
     if source is None:
-        with open(path_str, 'rb') as handle:
-            data = handle.read(_MAX_BYTES + 1)
+        data = _read_regular_file(path_str)
     elif isinstance(source, str):
         data = source.encode('utf-8')
     else:
         data = bytes(source)
-    if len(data) > _MAX_BYTES:
+    if len(data) > MAX_FILE_BYTES:
         return {}
     tree = JavaScriptParser().get_tree_sitter_parser(path_str).parse(data)
     if tree.root_node.has_error:

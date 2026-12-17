@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update (Phase 5 gate fixes done, committed locally):** SEC-P5-1 (bounded resolver/analyzer work: step budgets, numeric memo, caps, cumulative path cap, per-scope hook cache, snippet window, 2 MiB file cap), P5-2 (O_NOFOLLOW|O_NONBLOCK + S_ISREG), P5-3 (ImportError/RuntimeError degrade). Details agents/neo/SPRINT29_P5_FIX.md. Awaiting Switch re-gate 5.4; Morpheus R1 diff re-check 4622678 pending.
 - **Update (Morpheus R1 done, committed locally):** JS KPI-card assertion note now conditional (no analyzed JS test). Details agents/neo/SPRINT29_R1.md. Awaiting Morpheus diff re-check, Smith wording at 5.5.
 - **Update (Phase 5 Task 5.2 done, committed locally):** `via/parsers/js_test_analyzer.py` + `js_test_ids.py`, `JavaScriptAdapter.test_ast_info` wired, `SMELL_META` +`no-matcher`/`not-throw-only`; oracle corpus (js/ts/tsx/sweep) green, 10,000-deep fixtures pass, no recursion. Details agents/neo/SPRINT29_TASK52.md. Awaiting Trin UAT 5.3 (zero-FP on tests/js; 3 predicted true hits) and Switch 5.4.
 - **Update (Phase 4 N1/N2/N4 fixed, committed locally 118a23c):** nothing-flagged empty copy, fixture-sharing sentence restored, header `N tests (M skipped)`. Details agents/neo/SPRINT29_PHASE4_N_FIX.md. Awaiting Smith text re-check, Trin cc.
