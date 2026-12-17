@@ -1,0 +1,573 @@
+/**
+ * Unit tests for the test-quality report front end (via/data/report/report.js, Task 4.3).
+ *
+ * Each test renders the real template markup into a fresh jsdom window and runs
+ * `ViaReport.initReport` against a payload shaped like the Python builder's
+ * output. Real-browser concerns (Tab order, Space/Enter, reload) live in
+ * tests/e2e/report.spec.js; everything deterministic is covered here.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { JSDOM } from 'jsdom';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { JS, PY, entries, kpis, mixed, pythonOnly } from './report_payload.js';
+
+// Built from a variable: eslint's no-script-url flags any literal that starts with "javascript:", banner text included.
+const JS_NAME = 'JavaScript';
+const DIR = resolve(import.meta.dirname, '../../via/data/report');
+const MARKUP = readFileSync(resolve(DIR, 'template.html'), 'utf8').replace(/<script>[\s\S]*<\/script>/, '');
+
+let ViaReport;
+beforeAll(async () => {
+  await import('../../via/data/report/report.js');
+  ViaReport = window.ViaReport;
+});
+
+function render(payload, hash = '') {
+  const dom = new JSDOM(MARKUP, { url: `http://localhost/report.html${hash}`, pretendToBeVisual: true });
+  const state = ViaReport.initReport(payload, dom.window.document, dom.window);
+  const d = dom.window.document;
+  return {
+    dom, d, state, w: dom.window,
+    $: sel => d.querySelector(sel),
+    $$: sel => [...d.querySelectorAll(sel)],
+    text: sel => (d.querySelector(sel) || { textContent: '' }).textContent,
+    buttons: () => [...d.querySelectorAll('#lang-filter [data-lang]')].filter(b => !b.hidden),
+    pressed: () => Object.fromEntries([...d.querySelectorAll('#lang-filter [data-lang]')].map(b => [b.dataset.lang, b.getAttribute('aria-pressed')])),
+    click: sel => d.querySelector(sel).dispatchEvent(new dom.window.Event('click', { bubbles: true })),
+    rows: () => [...d.querySelectorAll('#tests-tbody tr')],
+  };
+}
+
+const allChips = r => r.click('.chip[data-filter="all"]');
+
+describe('pure helpers', () => {
+  it('only the allow-listed languages survive', () => {
+    expect(ViaReport.safeLang('javascript')).toBe('javascript');
+    for (const bad of ['ruby', '<img>', '', null, undefined, 'JAVASCRIPT']) expect(ViaReport.safeLang(bad)).toBe('python');
+  });
+
+  it('parses the hash against the allow-list and the languages present', () => {
+    const both = ['python', 'javascript'];
+    expect(ViaReport.parseHash('#lang=javascript', both)).toBe('javascript');
+    expect(ViaReport.parseHash('#lang=python', both)).toBe('python');
+    expect(ViaReport.parseHash('#lang=all', both)).toBe('all');
+    expect(ViaReport.parseHash('#lang=javascript', ['python'])).toBe('all');
+    for (const bad of ['', '#', '#lang=', '#lang=ruby', '#lang=javascript&x=1', '#lang=<img src=x onerror=1>', '#x=lang=python', 'lang=python', null, 5]) {
+      expect(ViaReport.parseHash(bad, both)).toBe('all');
+    }
+  });
+
+  it('builds the hash only for an allow-listed language', () => {
+    expect(ViaReport.hashFor('all')).toBe('');
+    expect(ViaReport.hashFor('javascript')).toBe('#lang=javascript');
+    expect(ViaReport.hashFor('<script>')).toBe('#lang=python');
+  });
+
+  it('writes the three banner forms', () => {
+    const base = { id: 'javascript', name: 'JavaScript', ran: false, reason: 'disabled', detail: 'disabled by --no-js' };
+    expect(ViaReport.bannerText({ ...base, status: 'ran-unknown' })).toBe(`${JS_NAME}: not run (disabled by --no-js)`);
+    expect(ViaReport.bannerText({ ...base, status: 'stale', last_run: '2026-12-01T00:00:00' }))
+      .toBe(`${JS_NAME}: not run (disabled by --no-js) - showing results from 2026-12-01T00:00:00`);
+    expect(ViaReport.bannerText({ ...base, status: 'no-data' })).toBe(`${JS_NAME}: not run (disabled by --no-js) - no data`);
+    expect(ViaReport.bannerText({ ...base, ran: true })).toBeNull();
+    expect(ViaReport.bannerText({ ...base, detail: null, reason: 'not-installed', status: 'no-data' }))
+      .toBe(`${JS_NAME}: not run (tool not installed) - no data`);
+  });
+
+  it('writes the empty-state copy', () => {
+    expect(ViaReport.languageEmptyText({ name: 'JavaScript', tests: 0, ran: false, detail: 'node was not found', fix: 'install node' }))
+      .toBe('No JavaScript results: JavaScript was not run (node was not found). Fix: install node.');
+    expect(ViaReport.languageEmptyText({ name: 'JavaScript', tests: 0, ran: true, include: '**/*.test.js' }))
+      .toBe('No JavaScript tests were found. JavaScript ran and discovered 0 tests (include: **/*.test.js).');
+    expect(ViaReport.languageEmptyText({ name: 'JavaScript', tests: 3, ran: true })).toBeNull();
+    expect(ViaReport.noMatchText(7)).toBe('No tests match the current filters. Clear filters to see all 7 tests.');
+  });
+
+  it('treats a failed test as flagged and a skipped one as not', () => {
+    expect(ViaReport.isFlagged({ flag: 'ok', failed: true })).toBe(true);
+    expect(ViaReport.isFlagged({ flag: 'skipped', skipped: true })).toBe(false);
+    expect(ViaReport.isFlagged({ flag: 'slow-low' })).toBe(true);
+    expect(ViaReport.langOfId('a/b.test.tsx::x')).toBe('javascript');
+    expect(ViaReport.langOfId('tests/test_a.py::x')).toBe('python');
+  });
+});
+
+describe('language filter', () => {
+  it('is a named group of three buttons with counts, All pressed by default', () => {
+    const r = render(mixed());
+
+    expect(r.$('#lang-filter').getAttribute('role')).toBe('group');
+    expect(r.$('#lang-filter').getAttribute('aria-label')).toBe('Filter by language');
+    expect(r.buttons().map(b => b.textContent)).toEqual(['All (6)', 'Python (2)', 'JS (4)']);
+    expect(r.buttons().every(b => b.tagName === 'BUTTON' && b.type === 'button' && !b.disabled && b.tabIndex >= 0)).toBe(true);
+    expect(r.pressed()).toEqual({ all: 'true', python: 'false', javascript: 'false' });
+    expect(r.$('#lang-filter-row').hidden).toBe(false);
+  });
+
+  it('toggles aria-pressed, the URL hash and the live region', () => {
+    const r = render(mixed());
+
+    r.click('#lang-filter [data-lang="javascript"]');
+
+    expect(r.pressed()).toEqual({ all: 'false', python: 'false', javascript: 'true' });
+    expect(r.w.location.hash).toBe('#lang=javascript');
+    expect(r.text('#filter-live')).toBe('Showing 4 tests: JS');
+    expect(r.$('#filter-live').getAttribute('aria-live')).toBe('polite');
+    r.click('#lang-filter [data-lang="all"]');
+    expect(r.w.location.hash).toBe('');
+    expect(r.text('#filter-live')).toBe('Showing 6 tests: All');
+  });
+
+  it('applies one state to the KPIs, tables, files, chips and symbol lookup', () => {
+    const r = render(mixed());
+    allChips(r);
+    expect(r.rows()).toHaveLength(6);
+    expect(r.$$('.lang-kpis').map(s => s.dataset.lang)).toEqual(['python', 'javascript']);
+
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.rows().map(tr => tr.dataset.lang)).toEqual(['python', 'python']);
+    expect(r.$$('.lang-kpis').map(s => s.dataset.lang)).toEqual(['python']);
+    expect(r.$$('#files-tbody tr').map(tr => tr.dataset.lang)).toEqual(['python']);
+    expect(r.text('#c-all')).toBe('2');
+    expect(r.text('#sym-pills')).toContain('alpha');
+    expect(r.text('#sym-pills')).not.toContain('add');
+
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.rows().map(tr => tr.dataset.lang)).toEqual(Array(4).fill('javascript'));
+    expect(r.$$('.lang-kpis').map(s => s.dataset.lang)).toEqual(['javascript']);
+    expect(r.text('#c-all')).toBe('4');
+    expect(r.text('#sym-pills')).toContain('add');
+    expect(r.text('#sym-pills')).not.toContain('alpha');
+    expect(r.text('#uncov-syms-tbody')).toContain('src/m.js:sub');
+    expect(r.text('#uncov-syms-tbody')).not.toContain('lonely');
+  });
+
+  it('redraws the scatter plot for the selected language', () => {
+    const r = render(mixed());
+    const dots = () => r.$$('#scatter-box circle').length;
+
+    expect(dots()).toBe(6);
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(dots()).toBe(4);
+    r.click('#lang-filter [data-lang="python"]');
+    expect(dots()).toBe(2);
+  });
+
+  it('restores the language from the hash on load', () => {
+    const r = render(mixed(), '#lang=javascript');
+
+    expect(r.pressed().javascript).toBe('true');
+    expect(r.$$('.lang-kpis').map(s => s.dataset.lang)).toEqual(['javascript']);
+  });
+
+  it('follows hashchange (back/forward) without rewriting the hash', () => {
+    const r = render(mixed());
+    r.w.location.hash = '#lang=python';
+    r.w.dispatchEvent(new r.w.HashChangeEvent('hashchange'));
+
+    expect(r.pressed().python).toBe('true');
+    expect(r.w.location.hash).toBe('#lang=python');
+  });
+
+  it('ignores a hostile or unknown hash and never puts it in the page', () => {
+    const hostile = '#lang=%3Cimg%20src%3Dx%20onerror%3D1%3E';
+    for (const hash of [hostile, '#lang=<img src=x onerror=1>', '#lang=ruby', '#lang=javascript"onmouseover="x']) {
+      const r = render(mixed(), hash);
+      expect(r.pressed().all).toBe('true');
+      expect(r.d.body.innerHTML).not.toContain('onerror');
+      expect(r.d.body.innerHTML).not.toContain('onmouseover');
+      expect(r.$$('img')).toHaveLength(0);
+    }
+  });
+
+  it('falls back to All when the hash names a language that is not in the report', () => {
+    const r = render(pythonOnly(), '#lang=javascript');
+
+    expect(r.state.state.lang).toBe('all');
+  });
+
+  it('moves focus to the empty-state message when a filter yields no rows', () => {
+    const r = render(mixed());
+    r.click('#lang-filter [data-lang="python"]');
+    r.click('.chip[data-filter="slow-0uniq"]');
+
+    const empty = r.$('#empty-state');
+    expect(empty.textContent).toBe('No tests match the current filters. Clear filters to see all 6 tests.');
+    expect(empty.getAttribute('role')).toBe('status');
+    expect(r.d.activeElement).toBe(empty);
+    expect(r.$('.empty-clear').textContent).toBe('Clear filters');
+    r.click('.empty-clear');
+    expect(r.pressed().all).toBe('true');
+    expect(r.rows().length).toBe(6);
+    expect(r.$('#search-input').value).toBe('');
+  });
+
+  it('hides the filter, banners and JS cards for a Python-only report', () => {
+    const r = render(pythonOnly());
+
+    expect(r.$('#lang-filter-row').hidden).toBe(true);
+    expect(r.$$('.lang-banner')).toHaveLength(0);
+    expect(r.$$('.lang-kpis')).toHaveLength(0);
+    expect(r.$$('#kpi-grid .card')).toHaveLength(4);
+    expect(r.$('#overlap-lang-note').hidden).toBe(true);
+    expect(r.$('#kpi-grid').textContent).not.toContain('JavaScript');
+    expect(r.$('#safety-net-note').hidden).toBe(true);
+  });
+
+  it('sorts by the language column', () => {
+    const r = render(mixed());
+    allChips(r);
+    r.click('th[data-sort="lang"]');
+    expect(r.rows().map(tr => tr.dataset.lang)).toEqual(['javascript', 'javascript', 'javascript', 'javascript', 'python', 'python']);
+    r.click('th[data-sort="lang"]');
+    expect(r.rows()[0].dataset.lang).toBe('python');
+  });
+});
+
+describe('banners and empty states', () => {
+  const notRun = (status, extra = {}) => ({
+    languages: { javascript: { ran: false, status, reason: 'disabled', detail: 'disabled by --no-js', fix: 'via coverage run', ...extra } },
+  });
+
+  it('shows the stale banner above the KPI cards, with stale markers', () => {
+    const r = render(mixed(notRun('stale')));
+    const banner = r.$('.lang-banner');
+
+    expect(banner.textContent).toBe(`${JS_NAME}: not run (disabled by --no-js) - showing results from 2026-12-01T00:00:00`);
+    expect(banner.getAttribute('role')).toBe('status');
+    expect(r.$('#lang-banners').compareDocumentPosition(r.$('#kpi-grid')) & 4).toBeTruthy(); // banners come first
+    expect(r.$('.lang-kpis[data-lang="javascript"] h2').textContent).toContain('stale');
+    allChips(r);
+    const jsRows = r.rows().filter(tr => tr.dataset.lang === 'javascript');
+    expect(jsRows.every(tr => tr.textContent.includes('stale'))).toBe(true);
+    expect(r.rows().filter(tr => tr.dataset.lang === 'python').some(tr => tr.textContent.includes('stale'))).toBe(false);
+  });
+
+  it('shows the no-data banner and the not-run empty state, with the fix command', () => {
+    const r = render(mixed({
+      ...notRun('no-data', { tests: 0, detail: 'node was not found on PATH', fix: 'install Node.js' }),
+      payload: { tests: mixed().tests.filter(t => t.lang === 'python'), kpis_by_lang: { python: kpis() }, coverage_by_lang: { python: mixed().coverage_by_lang.python } },
+    }));
+
+    expect(r.$('.lang-banner').textContent).toBe(`${JS_NAME}: not run (node was not found on PATH) - no data`);
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.text('#empty-state')).toBe('No JavaScript results: JavaScript was not run (node was not found on PATH). Fix: install Node.js.');
+    expect(r.d.activeElement.id).toBe('empty-state');
+    expect(r.text('.lang-kpis[data-lang="javascript"]')).toContain('No JavaScript results.');
+  });
+
+  it('shows the plain not-run banner when there is neither a timestamp nor a no-data verdict', () => {
+    const r = render(mixed(notRun('stale', { last_run: null })));
+
+    expect(r.$('.lang-banner').textContent).toBe(`${JS_NAME}: not run (disabled by --no-js)`);
+  });
+
+  it('says JavaScript ran and found no tests', () => {
+    const r = render(mixed({
+      languages: { javascript: { tests: 0 } },
+      payload: { tests: mixed().tests.filter(t => t.lang === 'python'), kpis_by_lang: { python: kpis(), javascript: kpis({ total_tests: 0 }) } },
+    }));
+
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.text('#empty-state')).toBe('No JavaScript tests were found. JavaScript ran and discovered 0 tests (include: **/*.test.js).');
+    expect(r.$$('.lang-banner')).toHaveLength(0);
+  });
+
+  it('shows every banner for a Python-less run too', () => {
+    const r = render(mixed({ languages: { python: { ran: false, status: 'no-data', tests: 0, reason: 'disabled', detail: 'disabled by --js-only' } } }));
+
+    expect(r.$$('.lang-banner').map(b => b.textContent)).toEqual(['Python: not run (disabled by --js-only) - no data']);
+  });
+
+  it('uses the default flagged view without an empty state when there are flagged tests', () => {
+    const r = render(mixed());
+
+    expect(r.$('#empty-state')).toBeNull();
+    expect(r.rows().length).toBeGreaterThan(0);
+  });
+});
+
+describe('language-specific text', () => {
+  it('labels the language of every row with PY or JS and shows the path', () => {
+    const r = render(mixed());
+    allChips(r);
+
+    const badges = r.rows().map(tr => tr.querySelector('.b-lang').textContent);
+    expect(badges.filter(b => b === 'PY')).toHaveLength(2);
+    expect(badges.filter(b => b === 'JS')).toHaveLength(4);
+    expect(r.rows().some(tr => tr.textContent.includes('tests/js/m.test.js::fast add'))).toBe(true);
+    expect(r.$('.b-lang').getAttribute('title')).toMatch(/Python|JavaScript/);
+  });
+
+  it('lists failed and skipped JS tests with status text and a badge', () => {
+    const r = render(mixed());
+    allChips(r);
+    const failed = r.rows().find(tr => tr.textContent.includes('fails sub'));
+    const skipped = r.rows().find(tr => tr.textContent.includes('::skipped'));
+
+    expect(failed.querySelector('.badge').textContent).toBe('FAILED');
+    expect(failed.textContent).toContain('status: fail');
+    expect(skipped.querySelector('.badge').textContent).toBe('SKIPPED');
+    expect(skipped.textContent).toContain('status: skip');
+    expect(failed.textContent).not.toContain('OK');
+  });
+
+  it('counts a failing test with coverage in Flagged, and keeps skipped out of it', () => {
+    const r = render(mixed());
+
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.text('#c-flagged')).toBe('2'); // fails sub + slow add
+    expect(r.rows().some(tr => tr.textContent.includes('fails sub'))).toBe(true);
+    expect(r.rows().some(tr => tr.textContent.includes('::skipped'))).toBe(false);
+  });
+
+  it('never shows 0 assertions for JavaScript; it says the analysis is not available', () => {
+    const r = render(mixed());
+    r.click('#lang-filter [data-lang="javascript"]');
+    allChips(r);
+
+    const fast = r.rows().find(tr => tr.textContent.includes('fast add'));
+    expect(fast.textContent).toContain('assertion analysis: not available for JS');
+    expect(fast.querySelectorAll('td.num')[4].textContent).toBe('—');
+    expect(r.text('.lang-kpis[data-lang="javascript"]')).toContain('assertion analysis: not available for JS');
+    expect(r.text('.lang-kpis[data-lang="python"]')).toBe('');
+  });
+
+  it('shows the active slow threshold and its flag on each language card', () => {
+    const r = render(mixed());
+
+    expect(r.text('.lang-kpis[data-lang="python"]')).toContain('(≥0.5s, --slow-threshold)');
+    expect(r.text('.lang-kpis[data-lang="javascript"]')).toContain('(≥0.1s, --slow-threshold-js)');
+    expect(r.text('.lang-kpis[data-lang="javascript"] .meta')).toContain('slow threshold 0.1s (--slow-threshold-js)');
+  });
+
+  it('labels the JS headline symbol coverage and explains why there is no statement figure', () => {
+    const r = render(mixed());
+    const js = r.$('.lang-kpis[data-lang="javascript"]');
+
+    expect(js.textContent).toContain('Symbol Coverage');
+    expect(js.textContent).toContain('symbol coverage: 2/3 syms');
+    expect(js.textContent).toContain('stmts/branches: n/a (JS) - V8 provides no executable-line denominator');
+    expect(js.textContent).not.toContain('Coverage Safety Net');
+    expect(r.$('.lang-kpis[data-lang="python"]').textContent).toContain('Coverage Safety Net');
+  });
+
+  it('notes that overlap is computed within each language', () => {
+    const r = render(mixed());
+
+    expect(r.$('#overlap-lang-note').hidden).toBe(false);
+    expect(r.text('#overlap-lang-note')).toBe('Overlap is computed within each language only; a Python test and a JS test never overlap.');
+    expect(r.text('#overlap-note')).toContain('Overlap (branches for Python, symbols for JavaScript)');
+  });
+
+  it('states that JavaScript symbol coverage understates real coverage', () => {
+    const r = render(mixed());
+    const note = r.$('#safety-net-note');
+
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toContain('understates');
+    expect(note.textContent).toContain('callbacks, nested functions');
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.$('#safety-net-note').hidden).toBe(true);
+  });
+
+  it('keeps the module table Python-only and explains the JS gap', () => {
+    const r = render(mixed());
+    expect(r.text('#low-mods-tbody')).toContain('via/low.py');
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.text('#low-mods-tbody')).toContain('stmts/branches: n/a (JS) - V8 provides no executable-line denominator');
+  });
+
+  it('de-emphasises a blended All row in the All view only', () => {
+    const r = render(mixed());
+
+    expect(r.text('.kpi-blended')).toContain('All languages (blended): 6 tests');
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.$('.kpi-blended')).toBeNull();
+  });
+});
+
+describe('report-wide notes', () => {
+  it('shows the source scope in the header and on every card', () => {
+    const r = render(mixed());
+
+    expect(r.text('#scope-note')).toBe('Source scope: Python: via, app; JavaScript: src');
+    const scopes = r.$$('.kpi-scope').map(n => n.textContent);
+    expect(scopes).toHaveLength(8);
+    expect(scopes.filter(s => s === 'Source scope: via, app')).toHaveLength(4);
+    expect(scopes.filter(s => s === 'Source scope: src')).toHaveLength(4);
+  });
+
+  it('shows the fallback and whole-project scopes verbatim', () => {
+    const fallback = render(pythonOnly());
+    expect(fallback.text('#scope-note')).toBe('Source scope: via, app');
+
+    const whole = mixed({ languages: { python: { source_scope: 'whole project (fallback)' }, javascript: { source_scope: 'whole project (--source .)' } },
+      payload: { source_scope: { python: 'whole project (fallback)', javascript: 'whole project (--source .)' } } });
+    const r = render(whole);
+    expect(r.text('#scope-note')).toBe('Source scope: Python: whole project (fallback); JavaScript: whole project (--source .)');
+    expect(r.$$('.kpi-scope').map(n => n.textContent)).toContain('Source scope: whole project (--source .)');
+  });
+
+  it('says so when the scope was not recorded', () => {
+    const r = render(mixed({ languages: { python: { source_scope: null }, javascript: { source_scope: null } }, payload: { source_scope: null } }));
+
+    expect(r.text('#scope-note')).toBe('Source scope: not recorded');
+    expect(r.$$('.kpi-scope').every(n => n.textContent === 'Source scope: not recorded')).toBe(true);
+  });
+
+  it('shows source scope changed with both sides', () => {
+    const cmp = {
+      total_dur: { before: 1, after: 1.5, delta: 0.5 }, slow_dur: { before: 0, after: 0.3, delta: 0.3 }, flagged_count: { before: 1, after: 3, delta: 2 },
+      cov_pct: { before: 90, after: 91.2, delta: 1.2 }, covered_symbols: { before: 4, after: 4, delta: 0 }, file_deltas: [], prev_scatter: [],
+      by_lang: { python: { total_dur: { before: 1, after: 1, delta: 0 }, slow_dur: { before: 0, after: 0, delta: 0 }, flagged_count: { before: 1, after: 1, delta: 0 }, total_tests: { before: 2, after: 2, delta: 0 } },
+        javascript: { total_dur: { before: null, after: 0.5, delta: null }, slow_dur: { before: null, after: 0.3, delta: null }, flagged_count: { before: null, after: 2, delta: null }, total_tests: { before: null, after: 4, delta: null } } },
+      source_scope: { was: 'not recorded', now: 'Python: via', changed: true, message: 'source scope changed (was not recorded, now Python: via)' },
+    };
+    const payload = mixed();
+    payload.coverage = { ...payload.coverage, has_previous: true, comparison: cmp };
+    const r = render(payload);
+
+    expect(r.$('#before-after-card').style.display).toBe('block');
+    expect(r.text('#ba-meta')).toContain('source scope changed (was not recorded, now Python: via)');
+    expect(r.text('#ba-metrics-tbody')).toContain('source scope changed (was not recorded, now Python: via)');
+    expect(r.text('#ba-metrics-tbody')).toContain('Python duration');
+    expect(r.text('#ba-metrics-tbody')).not.toContain('JavaScript duration'); // no previous JS figure to compare with
+  });
+
+  it('shows the parse warnings count only when it is above zero', () => {
+    expect(render(mixed({ payload: { parse_warnings: 3 } })).text('#parse-warnings')).toBe('Parse warnings: 3 file(s) (run via index . to list them)');
+    expect(render(mixed({ payload: { parse_warnings: 3 } })).$('#parse-warnings').hidden).toBe(false);
+    const none = render(mixed());
+    expect(none.$('#parse-warnings').hidden).toBe(true);
+    expect(none.text('#parse-warnings')).toBe('');
+  });
+
+  it('lists the tool versions and the importer notes in the footer', () => {
+    const r = render(mixed({ payload: { import_notes: ['2 worker files ignored: not valid JSON'] } }));
+    const foot = r.text('#tool-footer');
+
+    expect(foot).toContain('Tool versions: Python (pytest 8.3.1, coverage 7.6.0, python 3.13.5); JavaScript (vitest 4.0.1, node v22.1.0)');
+    expect(foot).toContain('2 worker files ignored: not valid JSON');
+    expect(render(mixed({ languages: { python: { tool_version: null }, javascript: { tool_version: null } } })).text('#tool-footer')).toBe('Tool versions: not recorded');
+  });
+});
+
+describe('hostile content is always inert text', () => {
+  const EVIL = '</script><img src=x onerror="window.__pwn=1">';
+  const hostile = () => {
+    const p = mixed({ languages: { javascript: { source_scope: '<img onerror=1>', detail: EVIL, ran: false, status: 'stale', reason: 'run-failed' } } });
+    p.tests[2].test_id = `tests/js/${EVIL}.test.js::${EVIL} > <!--<script>`;
+    p.tests[2].smell_detail = EVIL;
+    p.tests[2].peer = EVIL;
+    p.files[1].file = EVIL;
+    p.symbols[1][0] = `src/${EVIL}.js:<b>x</b>`;
+    p.source_scope = { python: '<img onerror=1>', javascript: EVIL };
+    p.import_notes = [EVIL];
+    p.coverage.uncovered_top = [{ symbol: EVIL, type: EVIL, loc: 1 }];
+    p.coverage_by_lang.python.uncovered_top = p.coverage.uncovered_top;
+    p.coverage.low_modules = [{ file: EVIL, cover_pct: 1, stmts: 1, miss_stmts: 1, branches: 1, miss_branches: 1 }];
+    p.coverage_by_lang.python.low_modules = p.coverage.low_modules;
+    p.coverage.newly_uncovered = [EVIL];
+    return p;
+  };
+
+  it('renders titles, paths, scopes, reasons and notes as text, never as elements', () => {
+    const r = render(hostile());
+    allChips(r);
+    r.click('#lang-filter [data-lang="all"]');
+
+    expect(r.$$('img')).toHaveLength(0);
+    expect(r.$$('script')).toHaveLength(0);
+    expect(r.$$('[onerror]')).toHaveLength(0);
+    expect(r.w.__pwn).toBeUndefined();
+    expect(r.rows().some(tr => tr.textContent.includes(EVIL))).toBe(true);
+    expect(r.text('#scope-note')).toContain(EVIL);
+    expect(r.text('#tool-footer')).toContain(EVIL);
+    expect(r.text('.lang-banner')).toContain(EVIL);
+    expect(r.text('#reg-list')).toContain(EVIL);
+    expect(r.text('#uncov-syms-tbody')).toContain(EVIL);
+    expect(r.text('#low-mods-tbody')).toContain(EVIL);
+    expect(r.text('#files-tbody')).toContain(EVIL);
+  });
+
+  it('keeps a hostile language value off the allow-list out of classes and attributes', () => {
+    const p = mixed();
+    p.tests[0].lang = 'python" onmouseover="x';
+    p.files[0].lang = '<script>';
+    p.symbols[0][3] = '"><img>';
+    const r = render(p);
+    allChips(r);
+
+    expect(r.d.body.innerHTML).not.toContain('onmouseover');
+    expect(r.$$('img')).toHaveLength(0);
+    expect(new Set(r.$$('[data-lang]').map(n => n.dataset.lang))).toEqual(new Set(['all', 'python', 'javascript']));
+  });
+
+  it('never builds a link from a test id', () => {
+    const r = render(hostile());
+    allChips(r);
+
+    expect(r.$$('a[href], [href], [src], [srcdoc], [formaction]')).toHaveLength(0);
+  });
+
+  it('survives a legacy payload without any of the multi-language keys', () => {
+    const legacy = pythonOnly();
+    for (const key of ['languages', 'kpis_by_lang', 'coverage_by_lang', 'source_scope', 'overlap_modes', 'import_notes', 'parse_warnings']) delete legacy[key];
+    delete legacy.lang;
+    const r = render(legacy);
+
+    expect(r.$('#lang-filter-row').hidden).toBe(true);
+    expect(r.$$('#kpi-grid .card')).toHaveLength(4);
+    expect(r.text('#scope-note')).toBe('Source scope: not recorded');
+    expect(r.text('#tool-footer')).toBe('Tool versions: not recorded');
+  });
+});
+
+describe('before/after scatter toggle', () => {
+  const withPrev = () => {
+    const p = mixed();
+    p.coverage = {
+      ...p.coverage, has_previous: true,
+      comparison: {
+        total_dur: { before: 1, after: 1.5, delta: 0.5 }, slow_dur: { before: 0, after: 0.3, delta: 0.3 }, flagged_count: { before: 1, after: 3, delta: 2 },
+        cov_pct: { before: 90, after: 91.2, delta: 1.2 }, covered_symbols: { before: 4, after: 4, delta: 0 }, file_deltas: [], by_lang: {},
+        source_scope: null,
+        prev_scatter: [[PY + 'test_ok', 0.5, 2, 'ok'], [JS + 'old test', 0.3, 1, 'slow-low']],
+      },
+    };
+    return p;
+  };
+
+  it('offers Before/After only when there is a previous run, per language', () => {
+    expect(render(mixed()).$('#scatter-mode-toggle').style.display).toBe('none');
+    const r = render(withPrev());
+
+    expect(r.$('#scatter-mode-toggle').style.display).toBe('inline-flex');
+    expect(r.$$('#scatter-box circle')).toHaveLength(7); // 6 current + one test that only existed before
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.$$('#scatter-box circle')).toHaveLength(2);
+  });
+
+  it('switches mode and shows a tooltip for a point', () => {
+    const r = render(withPrev());
+    r.click('#scatter-mode-toggle [data-mode="before"]');
+
+    expect(r.$('#scatter-mode-toggle [data-mode="before"]').classList.contains('active')).toBe(true);
+    const circle = r.$$('#scatter-box circle')[0];
+    circle.dispatchEvent(new r.w.MouseEvent('mouseenter', { clientX: 5, clientY: 5 }));
+    expect(r.$('#scatter-tip').style.display).toBe('block');
+    expect(r.text('#scatter-tip')).toMatch(/Dur:/);
+    circle.dispatchEvent(new r.w.MouseEvent('mouseleave'));
+    expect(r.$('#scatter-tip').style.display).toBe('none');
+  });
+
+  it('clicking a dot filters the audit table to that test', () => {
+    const r = render(mixed());
+    r.$$('#scatter-box circle')[0].dispatchEvent(new r.w.Event('click'));
+
+    expect(r.rows()).toHaveLength(1);
+    expect(r.$('#search-input').value).toMatch(/::/);
+  });
+});

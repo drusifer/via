@@ -1,0 +1,975 @@
+/*
+ * Front end of the VIA test-quality report (Sprint 29, Task 4.3).
+ *
+ * This file is inlined into the generated, self-contained HTML (no network, no
+ * CDN) and is also loaded by tests/js/report.test.js under jsdom. It builds the
+ * page from the embedded payload with DOM APIs only: text goes through
+ * textContent / createTextNode and attributes through setAttribute, so test
+ * titles, paths, roots and reasons are never parsed as HTML (Switch C11).
+ * `lang` values and the URL hash are checked against an allow-list before use.
+ */
+(function (root) {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const LANGS = ['python', 'javascript'];
+  const LANG_BADGE = { python: 'PY', javascript: 'JS' };
+  const LANG_NAME = { python: 'Python', javascript: 'JavaScript' };
+  const FILTER_LABEL = { all: 'All', python: 'Python', javascript: 'JS' };
+  const SLOW_FLAG = { python: '--slow-threshold', javascript: '--slow-threshold-js' };
+  const REASON_LABEL = {
+    disabled: 'disabled',
+    'not-installed': 'tool not installed',
+    'not-runnable': 'not runnable',
+    'run-failed': 'run failed',
+    'no-tests': 'no tests found',
+    'not-detected': 'not detected in this run',
+    unknown: 'reason unknown',
+  };
+  const JS_NO_DENOMINATOR = 'stmts/branches: n/a (JS) - V8 provides no executable-line denominator';
+  const JS_NO_ASSERTS = 'assertion analysis: not available for JS';
+  const OVERLAP_NOTE = 'Overlap is computed within each language only; a Python test and a JS test never overlap.';
+  const LIMIT_ROWS = 250;
+
+  const FLAG_META = {
+    failed: { label: 'FAILED', cls: 'b-zero', color: '#dc2626', rank: -1 },
+    'slow-zero': { label: 'SLOW + 0 COV', cls: 'b-zero', color: '#ef4444', rank: 0 },
+    'slow-low': { label: 'SLOW + LOW', cls: 'b-low', color: '#f97316', rank: 1 },
+    'slow-overlap': { label: 'SLOW + OVERLAP', cls: 'b-ov', color: '#a855f7', rank: 2 },
+    'slow-0uniq': { label: 'SLOW + 0 UNIQ', cls: 'b-red', color: '#eab308', rank: 3 },
+    'mocks-only': { label: 'MOCKS ONLY', cls: 'b-low', color: '#f97316', rank: 4 },
+    'smelly-assert': { label: 'SMELLY ASSERT', cls: 'b-smell', color: '#ec4899', rank: 5 },
+    ok: { label: 'OK', cls: 'b-ok', color: '#3b82f6', rank: 6 },
+    skipped: { label: 'SKIPPED', cls: 'b-neutral', color: '#94a3b8', rank: 7 },
+  };
+  const SMELL_META = {
+    tautology: { label: 'TAUTOLOGY', cls: 'b-zero', rank: 0 },
+    'swallowed-assert': { label: 'SWALLOWED', cls: 'b-zero', rank: 1 },
+    'broad-raises': { label: 'BROAD RAISES', cls: 'b-low', rank: 2 },
+    'no-asserts': { label: 'NO ASSERTS', cls: 'b-low', rank: 3 },
+    'conditional-only': { label: 'LOOP/IF ONLY', cls: 'b-red', rank: 4 },
+    'mock-only-asserts': { label: 'MOCK ASSERTS', cls: 'b-smell', rank: 5 },
+  };
+
+  // ---- pure helpers (unit-tested) ------------------------------------------------------------
+
+  /** A language id from the payload, or 'python' when it is not on the allow-list. */
+  const safeLang = v => (LANGS.indexOf(v) >= 0 ? v : 'python');
+
+  /** `#lang=<all|python|javascript>` and nothing else; a language that is not in this report falls back to All. */
+  function parseHash(hash, available) {
+    const m = /^#lang=(all|python|javascript)$/.exec(typeof hash === 'string' ? hash : '');
+    if (!m) return 'all';
+    return m[1] === 'all' || (available || []).indexOf(m[1]) >= 0 ? m[1] : 'all';
+  }
+
+  const hashFor = lang => (lang === 'all' ? '' : '#lang=' + safeLang(lang));
+
+  const reasonText = entry => (entry && (entry.detail || REASON_LABEL[entry.reason])) || REASON_LABEL.unknown;
+
+  /** The three banner forms of ADR-29-5; null for a language that ran. */
+  function bannerText(entry) {
+    if (!entry || entry.ran) return null;
+    const base = `${entry.name || LANG_NAME[entry.id] || 'Language'}: not run (${reasonText(entry)})`;
+    if (entry.status === 'no-data') return `${base} - no data`;
+    if (entry.status === 'stale' && entry.last_run) return `${base} - showing results from ${entry.last_run}`;
+    return base;
+  }
+
+  /** The empty-state copy for a language with no tests, or null when it has tests. */
+  function languageEmptyText(entry) {
+    if (!entry || entry.tests > 0) return null;
+    const name = entry.name || LANG_NAME[entry.id] || 'Language';
+    if (!entry.ran) {
+      return `No ${name} results: ${name} was not run (${reasonText(entry)}). Fix: ${entry.fix || 'via coverage run'}.`;
+    }
+    const include = entry.include ? ` (include: ${entry.include})` : '';
+    return `No ${name} tests were found. ${name} ran and discovered 0 tests${include}.`;
+  }
+
+  const noMatchText = total => `No tests match the current filters. Clear filters to see all ${total} tests.`;
+
+  const scopeLine = text => `Source scope: ${text || 'not recorded'}`;
+
+  const num = (v, d) => (Number.isFinite(Number(v)) && v !== null ? Number(v).toFixed(d) : '—');
+  const signed = (n, unit) => `${n > 0 ? '+' : ''}${n}${unit || ''}`;
+  const isFlagged = t => Boolean(t.failed) || (t.flag !== 'ok' && t.flag !== 'skipped');
+
+  function langOfId(id, known) {
+    if (known && known.has(id)) return known.get(id);
+    return /\.[cm]?[jt]sx?::/.test(String(id)) ? 'javascript' : 'python';
+  }
+
+  // ---- DOM construction ----------------------------------------------------------------------
+
+  function builders(doc) {
+    const kids = (node, children) => {
+      for (const c of children) {
+        if (c == null || c === false) continue;
+        if (Array.isArray(c)) kids(node, c);
+        else node.appendChild(typeof c === 'object' ? c : doc.createTextNode(String(c)));
+      }
+      return node;
+    };
+    const el = (tag, attrs, ...children) => {
+      const node = doc.createElement(tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (v == null || v === false) continue;
+        if (k === 'text') node.textContent = String(v);
+        else node.setAttribute(k, v === true ? '' : String(v));
+      }
+      return kids(node, children);
+    };
+    const svg = (tag, attrs, ...children) => {
+      const node = doc.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (v != null) node.setAttribute(k, String(v));
+      }
+      return kids(node, children);
+    };
+    const badge = (text, cls, extra) => el('span', { class: `badge ${cls}`, ...extra }, text);
+    return { el, svg, badge };
+  }
+
+  // ---- the report ----------------------------------------------------------------------------
+
+  function initReport(DATA, doc, win) {
+    const { el, svg, badge } = builders(doc);
+    const $ = id => doc.getElementById(id);
+    const clear = node => { while (node.firstChild) node.removeChild(node.firstChild); return node; };
+    const fill = (node, ...children) => {
+      clear(node);
+      children.forEach(c => c != null && node.appendChild(typeof c === 'object' ? c : doc.createTextNode(String(c))));
+      return node;
+    };
+
+    const k0 = DATA.kpis || {};
+    const tests = (DATA.tests || []).map(t => ({ ...t, lang: safeLang(t.lang) }));
+    const files = (DATA.files || []).map(f => ({ ...f, lang: safeLang(f.lang) }));
+    const kpisByLang = DATA.kpis_by_lang || { python: k0 };
+    const cov = DATA.coverage || {};
+    const covByLang = DATA.coverage_by_lang || { python: { kind: 'module', ...cov } };
+    const cmp = cov.comparison || null;
+    const regs = cov.newly_uncovered || [];
+    const languages = (Array.isArray(DATA.languages) && DATA.languages.length ? DATA.languages : [{
+      id: 'python', name: 'Python', label: 'Python (pytest)', ran: true, status: 'ran', tests: tests.length,
+      slow_threshold: k0.slow_threshold,
+    }]).filter(l => LANGS.indexOf(l.id) >= 0);
+    const entryOf = id => languages.find(l => l.id === id) || null;
+    const available = languages.map(l => l.id);
+    const multi = languages.length > 1;
+    const idToLang = new Map(tests.map(t => [t.test_id, t.lang]));
+    const syms = (DATA.symbols || []).map(s => {
+      const key = String(s[0]);
+      const colon = key.indexOf(':');
+      const shortName = colon >= 0 ? key.slice(colon + 1) : key;
+      const leafName = shortName.includes('.') ? shortName.slice(shortName.lastIndexOf('.') + 1) : shortName;
+      return {
+        key, shortName, leafName, type: String(s[1]), testIds: s[2] || [], lang: safeLang(s[3]),
+        lower: key.toLowerCase(), shortLower: shortName.toLowerCase(), leafLower: leafName.toLowerCase(),
+      };
+    });
+
+    const state = { lang: 'all', flag: 'flagged', q: '', sort: { col: 'dur', dir: -1 }, focusEmpty: false };
+
+    const inView = lang => state.lang === 'all' || state.lang === lang;
+    const viewTests = () => tests.filter(t => inView(t.lang));
+    const viewLangs = () => languages.filter(l => inView(l.id));
+    const nameOf = id => (entryOf(id) && entryOf(id).name) || LANG_NAME[id];
+    const langBadge = lang => el('span', { class: 'badge b-lang', title: nameOf(lang), 'aria-label': nameOf(lang), 'data-lang': lang }, LANG_BADGE[lang]);
+    const isStale = lang => Boolean(entryOf(lang) && entryOf(lang).status === 'stale');
+    const scopeOf = id => {
+      const e = entryOf(id);
+      return (e && e.source_scope) || (DATA.source_scope && DATA.source_scope[id]) || null;
+    };
+
+    // ---- header, banners, footer --------------------------------------------------------------
+
+    function renderHeader() {
+      const modes = DATA.overlap_modes && multi
+        ? Object.entries(DATA.overlap_modes).map(([l, m]) => `${m} (${nameOf(safeLang(l))})`).join(', ')
+        : DATA.overlap_mode;
+      $('gen-meta').textContent = `Generated ${DATA.generated_at} • ${Number(k0.total_tests || 0).toLocaleString()} tests • ${k0.total_dur}s total • overlap: ${modes}`;
+      const scope = DATA.source_scope && Object.keys(DATA.source_scope).length ? DATA.source_scope : null;
+      let text = null;
+      if (scope) {
+        const ids = LANGS.filter(l => scope[l]);
+        text = ids.length === 1 && !multi ? String(scope[ids[0]]) : ids.map(l => `${LANG_NAME[l]}: ${scope[l]}`).join('; ');
+      }
+      $('scope-note').textContent = scopeLine(text);
+      const warnings = Number(DATA.parse_warnings || 0);
+      const pw = $('parse-warnings');
+      if (warnings > 0) {
+        pw.hidden = false;
+        pw.textContent = `Parse warnings: ${warnings} file(s) (run via index . to list them)`;
+      } else {
+        pw.hidden = true;
+        pw.textContent = '';
+      }
+    }
+
+    function renderBanners() {
+      const box = $('lang-banners');
+      clear(box);
+      languages.forEach(l => {
+        const text = bannerText(l);
+        if (text) box.appendChild(el('div', { class: 'lang-banner', role: 'status', 'data-lang': l.id }, text));
+      });
+    }
+
+    function renderFooter() {
+      const foot = $('tool-footer');
+      clear(foot);
+      const parts = languages.filter(l => l.tool_version).map(l => `${l.name || LANG_NAME[l.id]} (${l.tool_version})`);
+      foot.appendChild(doc.createTextNode(`Tool versions: ${parts.length ? parts.join('; ') : 'not recorded'}`));
+      const notes = DATA.import_notes || [];
+      if (notes.length) {
+        foot.appendChild(el('ul', {}, ...notes.map(n => el('li', { text: n }))));
+      }
+    }
+
+    // ---- language filter -----------------------------------------------------------------------
+
+    function counts() {
+      const c = { all: tests.length, python: 0, javascript: 0 };
+      tests.forEach(t => { c[t.lang] += 1; });
+      return c;
+    }
+
+    function renderFilterButtons() {
+      $('lang-filter-row').hidden = !multi;
+      const c = counts();
+      doc.querySelectorAll('#lang-filter [data-lang]').forEach(btn => {
+        const lang = btn.getAttribute('data-lang');
+        const offered = lang === 'all' || available.indexOf(lang) >= 0;
+        btn.hidden = !offered;
+        btn.textContent = `${FILTER_LABEL[lang]} (${c[lang]})`;
+        btn.setAttribute('aria-pressed', lang === state.lang ? 'true' : 'false');
+      });
+    }
+
+    function announce() {
+      const n = viewTests().length;
+      $('filter-live').textContent = `Showing ${n} ${n === 1 ? 'test' : 'tests'}: ${FILTER_LABEL[state.lang]}`;
+    }
+
+    function writeHash() {
+      const hash = hashFor(state.lang);
+      try {
+        win.history.replaceState(null, '', win.location.pathname + win.location.search + hash);
+      } catch (_) {
+        win.location.hash = hash;
+      }
+    }
+
+    function setLang(lang, opts) {
+      const next = lang === 'all' || available.indexOf(lang) >= 0 ? lang : 'all';
+      state.lang = next;
+      state.focusEmpty = Boolean(opts && opts.focus);
+      if (!opts || opts.hash !== false) writeHash();
+      renderAll();
+      if (!opts || opts.announce !== false) announce();
+      state.focusEmpty = false;
+    }
+
+    // ---- KPI cards -----------------------------------------------------------------------------
+
+    function card(spec) {
+      return el('div', { class: 'card' },
+        el('div', { class: 'kpi-label', text: spec.label }),
+        el('div', { class: 'kpi-row' },
+          el('div', { class: `kpi-val ${spec.cls || ''}`, text: spec.val }),
+          spec.delta != null ? el('span', { class: `kpi-delta ${spec.deltaCls || ''}`, text: spec.delta }) : null),
+        ...(spec.subs || []).map(s => el('div', { class: 'kpi-sub', text: s })),
+        el('div', { class: 'kpi-sub kpi-scope', text: scopeLine(spec.scope) }));
+    }
+
+    const deltaClass = (d, lowerIsBetter) => (d == null ? 'b-neutral' : (lowerIsBetter ? (d < 0 ? 'b-ok' : d > 0 ? 'b-zero' : 'b-neutral') : (d > 0 ? 'b-ok' : d < 0 ? 'b-zero' : 'b-neutral')));
+
+    function langCards(lang) {
+      const k = kpisByLang[lang] || {};
+      const rows = tests.filter(t => t.lang === lang);
+      const entry = entryOf(lang) || {};
+      const scope = scopeOf(lang);
+      const by = cmp && cmp.by_lang && cmp.by_lang[lang];
+      const useOverall = cmp && !multi;
+      const dur = by ? by.total_dur : (useOverall ? cmp.total_dur : null);
+      const slow = by ? by.slow_dur : (useOverall ? cmp.slow_dur : null);
+      const flg = by ? by.flagged_count : (useOverall ? cmp.flagged_count : null);
+      const hasDelta = o => o && o.delta != null;
+      const flagged = rows.filter(isFlagged).length;
+      const threshold = entry.slow_threshold != null ? entry.slow_threshold : k.slow_threshold;
+      const stale = isStale(lang);
+      const counted = k.total_tests != null ? k.total_tests : rows.length;
+      const out = [];
+      out.push({
+        label: 'Suite Duration',
+        val: `${k.total_dur != null ? k.total_dur : 0}s`,
+        cls: hasDelta(dur) && dur.delta < 0 ? 'ok' : '',
+        delta: hasDelta(dur) ? signed(dur.delta, 's') : null,
+        deltaCls: hasDelta(dur) ? deltaClass(dur.delta, true) : '',
+        subs: [`${Number(counted).toLocaleString()} tests${k.skipped_count ? ` • ${k.skipped_count} skipped (not counted)` : ''}${stale ? ' • stale' : ''}`],
+        scope,
+      });
+      out.push({
+        label: 'Slow Test Time',
+        val: `${k.slow_dur != null ? k.slow_dur : 0}s`,
+        cls: k.slow_count ? 'warn' : 'ok',
+        delta: hasDelta(slow) ? signed(slow.delta, 's') : null,
+        deltaCls: hasDelta(slow) ? deltaClass(slow.delta, true) : '',
+        subs: [`${k.slow_pct_time || 0}% share • ${k.slow_count || 0} slow (≥${threshold}s, ${SLOW_FLAG[lang]})`],
+        scope,
+      });
+      const subs = [`${k.slow_zero_count || 0} zero • ${k.slow_low_count || 0} low • ${k.slow_overlap_count || 0} overlap${k.smelly_count ? ` • ${k.smelly_count} smelly` : ''}`];
+      if (k.failed_count) subs.push(`${k.failed_count} failed`);
+      if (entry.assertion_note) subs.push(entry.assertion_note);
+      out.push({
+        label: 'Flagged Tests',
+        val: `${flagged}`,
+        cls: k.slow_zero_count || k.failed_count ? 'danger' : flagged ? 'warn' : 'ok',
+        delta: hasDelta(flg) ? signed(flg.delta) : null,
+        deltaCls: hasDelta(flg) ? deltaClass(flg.delta, true) : '',
+        subs,
+        scope,
+      });
+      const c = covByLang[lang] || {};
+      if (lang === 'javascript' || c.kind === 'symbol') {
+        out.push({
+          label: 'Symbol Coverage',
+          val: `${c.cov_pct != null ? c.cov_pct : 0}%`,
+          cls: '',
+          delta: null,
+          subs: [
+            `symbol coverage: ${c.covered_symbols || 0}/${c.total_symbols || 0} syms`,
+            JS_NO_DENOMINATOR,
+          ],
+          scope,
+        });
+      } else {
+        const cdelta = cmp && cmp.cov_pct;
+        const symDelta = cmp ? ` (${signed(cmp.covered_symbols.delta)})` : '';
+        const regText = regs.length ? `${regs.length} regressions` : (cov.has_previous ? '0 regressions' : 'baseline saved');
+        out.push({
+          label: 'Coverage Safety Net',
+          val: `${c.cov_pct != null ? c.cov_pct : 0}%`,
+          cls: regs.length ? 'danger' : 'ok',
+          delta: cdelta ? signed(cdelta.delta, '%') : null,
+          deltaCls: cdelta ? (regs.length > 0 || cdelta.delta < -0.5 ? 'b-zero' : cdelta.delta > 0 ? 'b-ok' : 'b-neutral') : '',
+          subs: [`${c.covered_symbols || 0}/${c.total_symbols || 0} syms${symDelta} • ${regText}`],
+          scope,
+        });
+      }
+      return out;
+    }
+
+    function renderKpis() {
+      const grid = $('kpi-grid');
+      clear(grid);
+      grid.classList.remove('kpis');
+      if (!multi) {
+        grid.classList.add('kpis');
+        langCards(languages.length ? languages[0].id : 'python').forEach(spec => grid.appendChild(card(spec)));
+        return;
+      }
+      viewLangs().forEach(l => {
+        const stale = isStale(l.id);
+        const head = el('h2', {}, `${l.name || LANG_NAME[l.id]}`, langBadge(l.id), stale ? badge('stale', 'b-stale') : null);
+        const meta = el('div', { class: 'meta' },
+          `slow threshold ${l.slow_threshold}s (${SLOW_FLAG[l.id]})${l.tool_version ? ` • ${l.tool_version}` : ''}`);
+        const body = el('div', { class: 'kpis' });
+        if (kpisByLang[l.id]) langCards(l.id).forEach(spec => body.appendChild(card(spec)));
+        else body.appendChild(el('div', { class: 'meta', text: `No ${l.name || LANG_NAME[l.id]} results.` }));
+        grid.appendChild(el('section', { class: 'lang-kpis', 'data-lang': l.id, 'aria-label': `${l.name} summary` }, head, meta, body));
+      });
+      if (state.lang === 'all') {
+        const flagged = tests.filter(isFlagged).length;
+        grid.appendChild(el('div', { class: 'kpi-blended', text: `All languages (blended): ${Number(k0.total_tests || 0).toLocaleString()} tests • ${k0.total_dur}s total • ${flagged} flagged. Per-language cards above use each language's own slow threshold.` }));
+      }
+    }
+
+    // ---- audit table ---------------------------------------------------------------------------
+
+    function filteredRows() {
+      const q = state.q.toLowerCase();
+      const rows = viewTests().filter(t => {
+        if (q && !String(t.test_id).toLowerCase().includes(q) && !String(t.smell_detail || '').toLowerCase().includes(q)) return false;
+        const thr = (entryOf(t.lang) || {}).slow_threshold;
+        if (state.flag === 'flagged') return isFlagged(t);
+        if (state.flag === 'smelly') return (t.smells || []).length > 0;
+        if (state.flag === 'slow-all') return t.dur >= (thr != null ? thr : k0.slow_threshold);
+        if (state.flag === 'all') return true;
+        return t.flag === state.flag;
+      });
+      const s = state.sort;
+      const rank = t => (FLAG_META[t.flag] || FLAG_META.ok).rank;
+      const smellRank = t => ((t.smells || []).length ? Math.min(...t.smells.map(x => (SMELL_META[x] ? SMELL_META[x].rank : 9))) : 9);
+      rows.sort((a, b) => {
+        if (state.flag === 'smelly' && s.col === 'dur') return (smellRank(a) - smellRank(b)) || (b.dur - a.dur);
+        if (s.col === 'flag') return (rank(a) - rank(b)) * s.dir || (b.dur - a.dur);
+        const av = a[s.col], bv = b[s.col];
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        if (typeof av === 'string') return av.localeCompare(bv) * s.dir;
+        return (av - bv) * s.dir;
+      });
+      return rows;
+    }
+
+    function signalBadges(t) {
+      const smells = t.smells || [];
+      const meta = t.failed ? FLAG_META.failed : (t.skipped ? FLAG_META.skipped : (FLAG_META[t.flag] || FLAG_META.ok));
+      const primary = (!t.failed && t.flag === 'smelly-assert' && smells.length) ? null : badge(meta.label, meta.cls);
+      const out = [];
+      if (primary) out.push(primary);
+      smells.forEach((sm, idx) => {
+        const m = SMELL_META[sm] || { label: String(sm).toUpperCase(), cls: 'b-smell' };
+        out.push(el('div', primary || idx > 0 ? { style: 'margin-top:3px' } : {}, badge(m.label, m.cls)));
+      });
+      if (isStale(t.lang)) out.push(el('div', { style: 'margin-top:3px' }, badge('stale', 'b-stale')));
+      return out;
+    }
+
+    function testRow(t) {
+      const ov = t.overlap_pct ? `${t.subsumed ? 'SUB ' : ''}${Math.round(t.overlap_pct)}%` : '—';
+      const hints = [];
+      if (t.failed || t.skipped) hints.push(el('div', { class: 'peer-hint', text: `status: ${t.status}` }));
+      if (t.smell_detail) hints.push(el('div', { class: 'peer-hint', text: `smell: ${t.smell_detail}` }));
+      if (t.shared_fixture) hints.push(el('div', { class: 'peer-hint', text: `cov via shared fixture: ${t.shared_fixture}` }));
+      if (t.peer) hints.push(el('div', { class: 'peer-hint', text: `≈ ${t.peer}` }));
+      const entry = entryOf(t.lang);
+      if (t.asserts == null && entry && entry.assertion_note) hints.push(el('div', { class: 'peer-hint', text: entry.assertion_note }));
+      return el('tr', { 'data-lang': t.lang },
+        el('td', {}, ...signalBadges(t)),
+        el('td', {}, langBadge(t.lang)),
+        el('td', {}, el('div', { class: 'mono', text: t.test_id }), ...hints),
+        el('td', { class: 'num' }, el('strong', { text: num(t.dur, 3) })),
+        el('td', { class: 'num', text: t.cov }),
+        el('td', { class: 'num', text: t.uniq }),
+        el('td', { class: 'num', text: t.sps == null ? '—' : num(t.sps, 1) }),
+        el('td', { class: 'num', text: t.asserts == null ? '—' : t.asserts }),
+        el('td', { class: 'num', text: ov }));
+    }
+
+    function emptyMessage() {
+      if (state.lang !== 'all' && !state.q) {
+        const text = languageEmptyText(entryOf(state.lang));
+        if (text) return { text, clear: false };
+      }
+      if (!state.q && state.flag === 'all' && viewLangs().length === 1) {
+        const text = languageEmptyText(viewLangs()[0]);
+        if (text) return { text, clear: false };
+      }
+      return { text: noMatchText(tests.length), clear: true };
+    }
+
+    function clearFilters() {
+      state.q = '';
+      state.flag = 'all';
+      $('search-input').value = '';
+      setLang('all', { focus: false });
+    }
+
+    function renderChips(rowsAll) {
+      const flagged = rowsAll.filter(isFlagged).length;
+      const thr = t => ((entryOf(t.lang) || {}).slow_threshold != null ? entryOf(t.lang).slow_threshold : k0.slow_threshold);
+      const set = (id, n) => { $(id).textContent = n; };
+      set('c-flagged', flagged);
+      set('c-smell', rowsAll.filter(t => (t.smells || []).length > 0).length);
+      set('c-sl', rowsAll.filter(t => t.flag === 'slow-low').length);
+      set('c-so', rowsAll.filter(t => t.flag === 'slow-overlap').length);
+      set('c-su', rowsAll.filter(t => t.flag === 'slow-0uniq').length);
+      set('c-sa', rowsAll.filter(t => t.dur >= thr(t)).length);
+      set('c-all', rowsAll.length);
+      doc.querySelectorAll('.chip').forEach(b => b.classList.toggle('active', b.dataset.filter === state.flag));
+    }
+
+    function renderTests() {
+      const view = viewTests();
+      renderChips(view);
+      const rows = filteredRows();
+      $('shown-count').textContent = rows.length > LIMIT_ROWS
+        ? `Showing top ${LIMIT_ROWS} of ${rows.length} matching tests`
+        : `${rows.length} matching tests`;
+      const body = clear($('tests-tbody'));
+      if (!rows.length) {
+        const msg = emptyMessage();
+        const box = el('div', { id: 'empty-state', role: 'status', tabindex: '-1', text: msg.text });
+        const cell = el('td', { colspan: '9' }, box);
+        if (msg.clear) {
+          const btn = el('button', { type: 'button', class: 'copy-btn empty-clear', text: 'Clear filters' });
+          btn.addEventListener('click', clearFilters);
+          cell.appendChild(btn);
+        }
+        body.appendChild(el('tr', {}, cell));
+        if (state.focusEmpty) box.focus();
+        return;
+      }
+      rows.slice(0, LIMIT_ROWS).forEach(t => body.appendChild(testRow(t)));
+    }
+
+    function renderOverlapNotes() {
+      const langNote = $('overlap-lang-note');
+      langNote.hidden = !multi;
+      langNote.textContent = multi ? OVERLAP_NOTE : '';
+      const mode = multi && DATA.overlap_modes
+        ? Object.entries(DATA.overlap_modes).map(([l, m]) => `${m} for ${nameOf(safeLang(l))}`).join(', ')
+        : DATA.overlap_mode;
+      fill($('overlap-note'),
+        el('strong', { text: `Overlap (${mode})` }),
+        ' = highest Jaccard similarity (or strict subset ',
+        el('code', { text: 'SUB' }),
+        ') against a ',
+        el('em', { text: 'faster' }),
+        ' test. Check ',
+        el('strong', { text: 'Asserts' }),
+        ' & the named faster neighbor before deleting; different assertions can justify an overlapping test.');
+    }
+
+    // ---- files, symbol lookup, safety net, comparison ----------------------------------------
+
+    function renderFiles() {
+      const body = clear($('files-tbody'));
+      files.filter(f => inView(f.lang)).slice(0, 25).forEach(f => {
+        body.appendChild(el('tr', { 'data-lang': f.lang },
+          el('td', { class: 'mono', text: f.file }),
+          el('td', {}, langBadge(f.lang)),
+          el('td', { class: 'num' }, el('strong', { text: num(f.dur, 2) })),
+          el('td', { class: 'num', text: f.tests }),
+          el('td', { class: 'num', text: f.avg_cov }),
+          el('td', { class: 'num', text: f.unique_sum }),
+          el('td', { class: 'num' }, f.zero_cov > 0 ? badge(String(f.zero_cov), 'b-zero') : '0'),
+          el('td', { class: 'num' }, f.slow_low > 0 ? badge(String(f.slow_low), 'b-low') : '0')));
+      });
+    }
+
+    function renderSafetyNet() {
+      const active = viewLangs().map(l => l.id).filter(id => covByLang[id]);
+      const parts = active.map(id => {
+        const c = covByLang[id];
+        return id === 'javascript' || c.kind === 'symbol'
+          ? `${nameOf(id)}: symbol coverage ${c.cov_pct}% (${c.covered_symbols}/${c.total_symbols} symbols)`
+          : `${nameOf(id)}: ${c.stmts || 0} stmts (${c.miss_stmts || 0} missed) • ${c.branches || 0} branches (${c.miss_branches || 0} missed) • ${c.uncovered_symbols || 0} uncovered symbols`;
+      });
+      $('cov-net-meta').textContent = parts.join(' | ') || 'no coverage data';
+
+      const note = $('safety-net-note');
+      const jsNote = (entryOf('javascript') || {}).safety_net_note;
+      if (active.indexOf('javascript') >= 0 && jsNote) {
+        note.hidden = false;
+        note.textContent = `JavaScript symbol coverage understates real coverage: it counts only ${(jsNote.symbols || []).join(', ')}. It does not see ${(jsNote.not_symbols || []).join(', ')}, so those are never reported as uncovered.`;
+      } else {
+        note.hidden = true;
+        note.textContent = '';
+      }
+
+      const low = active.indexOf('python') >= 0 ? ((covByLang.python || {}).low_modules || []) : [];
+      const lowBody = clear($('low-mods-tbody'));
+      if (low.length) {
+        low.forEach(m => lowBody.appendChild(el('tr', {},
+          el('td', { class: 'mono', text: m.file }),
+          el('td', { class: 'num' }, badge(`${m.cover_pct}%`, m.cover_pct < 60 ? 'b-zero' : 'b-low')),
+          el('td', { class: 'num', text: m.miss_stmts }),
+          el('td', { class: 'num', text: m.miss_branches }))));
+      } else {
+        const text = active.indexOf('python') >= 0 || !active.length
+          ? 'All modules meet ≥85% statement + branch coverage.'
+          : JS_NO_DENOMINATOR;
+        lowBody.appendChild(el('tr', {}, el('td', { colspan: '4', text })));
+      }
+
+      const uncovered = [];
+      active.forEach(id => ((covByLang[id] || {}).uncovered_top || []).forEach(u => uncovered.push({ ...u, lang: id })));
+      uncovered.sort((a, b) => (b.loc - a.loc) || String(a.symbol).localeCompare(String(b.symbol)));
+      const unBody = clear($('uncov-syms-tbody'));
+      uncovered.slice(0, 15).forEach(u => {
+        const tr = el('tr', { class: 'clickable-row', 'data-sym': u.symbol },
+          el('td', { class: 'mono' }, multi ? langBadge(u.lang) : null, multi ? ' ' : null, u.symbol),
+          el('td', {}, badge(u.type, 'b-ok')),
+          el('td', { class: 'num', text: u.loc }));
+        tr.addEventListener('click', () => lookup.search(u.symbol));
+        unBody.appendChild(tr);
+      });
+      if (!uncovered.length) unBody.appendChild(el('tr', {}, el('td', { colspan: '3', text: 'No uncovered production symbols.' })));
+    }
+
+    function renderRegressions() {
+      const banner = $('reg-banner');
+      if (!regs.length) { banner.style.display = 'none'; return; }
+      banner.style.display = 'block';
+      $('reg-title').textContent = `Coverage Regression Alert: ${regs.length} symbol${regs.length === 1 ? '' : 's'} lost coverage vs. previous run`;
+      fill($('reg-list'), ...regs.map(s => el('li', { text: s })));
+    }
+
+    function renderComparison() {
+      const card0 = $('before-after-card');
+      if (!cmp) { card0.style.display = 'none'; return; }
+      card0.style.display = 'block';
+      const pctSaved = cmp.total_dur.before > 0 ? Math.round((-cmp.total_dur.delta / cmp.total_dur.before) * 100) : 0;
+      const sc = cmp.source_scope;
+      const scopeMsg = sc && sc.changed ? ` • ${sc.message}` : '';
+      $('ba-meta').textContent = (cmp.total_dur.delta < 0
+        ? `${Math.abs(cmp.total_dur.delta)}s faster (${pctSaved}% reduction) • ${regs.length} coverage regressions`
+        : `${cmp.total_dur.delta >= 0 ? '+' : ''}${cmp.total_dur.delta}s runtime change • ${regs.length} coverage regressions`) + scopeMsg;
+      const rowsOut = [
+        { name: 'Total Test Duration', o: cmp.total_dur, u: 's', good: cmp.total_dur.delta <= 0 },
+        { name: `Slow Test Time (≥${k0.slow_threshold}s)`, o: cmp.slow_dur, u: 's', good: cmp.slow_dur.delta <= 0 },
+        { name: 'Flagged Tests', o: cmp.flagged_count, u: '', good: cmp.flagged_count.delta <= 0 },
+        { name: 'Coverage (Stmt + Branch)', o: cmp.cov_pct, u: '%', good: cmp.cov_pct.delta >= -0.5 },
+        { name: 'Covered Symbols', o: cmp.covered_symbols, u: '', good: cmp.covered_symbols.delta >= 0 && regs.length === 0 },
+      ];
+      if (multi) {
+        viewLangs().forEach(l => {
+          const by = cmp.by_lang && cmp.by_lang[l.id];
+          if (!by) return;
+          if (by.total_dur.delta != null) rowsOut.push({ name: `${l.name} duration`, o: by.total_dur, u: 's', good: by.total_dur.delta <= 0 });
+          if (by.flagged_count.delta != null) rowsOut.push({ name: `${l.name} flagged tests`, o: by.flagged_count, u: '', good: by.flagged_count.delta <= 0 });
+        });
+      }
+      const body = clear($('ba-metrics-tbody'));
+      rowsOut.forEach(r => body.appendChild(el('tr', {},
+        el('td', { text: r.name }),
+        el('td', { class: 'num', text: `${r.o.before}${r.u}` }),
+        el('td', { class: 'num' }, el('strong', { text: `${r.o.after}${r.u}` })),
+        el('td', { class: 'num' }, badge(signed(r.o.delta, r.u), r.good ? 'b-ok' : 'b-zero')))));
+      if (sc && sc.changed) {
+        body.appendChild(el('tr', {}, el('td', { colspan: '4', role: 'status', text: sc.message })));
+      }
+      const fbody = clear($('ba-files-tbody'));
+      (cmp.file_deltas || []).forEach(f => fbody.appendChild(el('tr', {},
+        el('td', { class: 'mono', text: f.file }),
+        el('td', { class: 'num', text: `${num(f.before, 1)}s` }),
+        el('td', { class: 'num' }, el('strong', { text: `${num(f.after, 1)}s` })),
+        el('td', { class: 'num' }, badge(`${f.delta > 0 ? '+' : ''}${num(f.delta, 1)}s`, f.delta <= 0 ? 'b-ok' : 'b-zero')))));
+      if (!(cmp.file_deltas || []).length) {
+        fbody.appendChild(el('tr', {}, el('td', { colspan: '4', text: 'No per-file duration changes ≥ 0.5s.' })));
+      }
+    }
+
+    // ---- symbol lookup -------------------------------------------------------------------------
+
+    const lookup = (function initSymbolLookup() {
+      const searchEl = $('sym-search');
+      const metaEl = $('sym-match-meta');
+      const pillsEl = $('sym-pills');
+      const sumEl = $('sym-summary');
+      const tbodyEl = $('sym-tests-tbody');
+      const copyBtn = $('copy-via-cmd-btn');
+      let selected = null;
+
+      const score = (s, q) => {
+        if (!q) return 0;
+        if (s.leafLower === q || s.shortLower === q) return 0;
+        if (s.leafLower.startsWith(q) || s.shortLower.startsWith(q)) return 1;
+        if (s.shortLower.includes(q)) return 2;
+        return 3;
+      };
+
+      function renderSelected() {
+        if (!selected) {
+          copyBtn.style.display = 'none';
+          fill(sumEl, el('span', { class: 'meta', text: 'No matching symbols.' }));
+          fill(tbodyEl, el('tr', {}, el('td', { colspan: '5', text: 'No matching symbol selected.' })));
+          return;
+        }
+        const covering = selected.testIds.map(i => tests[i]).filter(Boolean).sort((a, b) => a.dur - b.dur);
+        const safeCmd = /^[A-Za-z0-9_$.\-]+$/.test(selected.leafName);
+        copyBtn.style.display = safeCmd ? 'inline-block' : 'none';
+        copyBtn.dataset.cmd = safeCmd ? `via -mg '*' --via covers -mg '${selected.leafName}' -n 0` : '';
+        const count = covering.length
+          ? badge(`${covering.length} test${covering.length === 1 ? '' : 's'}`, 'b-ok')
+          : badge('0 tests (uncovered)', 'b-zero');
+        fill(sumEl,
+          el('div', {}, el('span', { class: 'mono' }, el('strong', { text: selected.key })), ' ', badge(selected.type, 'b-neutral'), ' ', langBadge(selected.lang)),
+          el('div', {}, count, covering.length ? [' • fastest ', num(covering[0].dur, 3), 's • slowest ', num(covering[covering.length - 1].dur, 3), 's'].join('') : null));
+        const body = clear(tbodyEl);
+        covering.forEach(t => {
+          const meta = t.failed ? FLAG_META.failed : (FLAG_META[t.flag] || FLAG_META.ok);
+          const tr = el('tr', { class: 'clickable-row' },
+            el('td', {}, badge(meta.label, meta.cls)),
+            el('td', { class: 'mono' }, langBadge(t.lang), ' ', t.test_id),
+            el('td', { class: 'num' }, el('strong', { text: num(t.dur, 3) })),
+            el('td', { class: 'num', text: t.cov }),
+            el('td', { class: 'num', text: t.asserts == null ? '—' : t.asserts }));
+          tr.addEventListener('click', () => {
+            state.q = String(t.test_id);
+            state.flag = 'all';
+            $('search-input').value = state.q;
+            renderTests();
+          });
+          body.appendChild(tr);
+        });
+        if (!covering.length) body.appendChild(el('tr', {}, el('td', { colspan: '5', text: 'No tests cover this symbol in the latest run.' })));
+      }
+
+      function render() {
+        const pool = syms.filter(s => inView(s.lang));
+        $('symbol-lookup-card').style.display = syms.length ? '' : 'none';
+        const q = (searchEl.value || '').trim().toLowerCase();
+        const matches = q
+          ? pool.filter(s => s.lower.includes(q)).sort((a, b) => score(a, q) - score(b, q) || b.testIds.length - a.testIds.length || a.key.localeCompare(b.key))
+          : pool;
+        metaEl.textContent = q
+          ? `${matches.length} of ${pool.length} symbols match`
+          : `${pool.length} production symbols (showing top 12 by test count)`;
+        if (!selected || matches.indexOf(selected) < 0) selected = matches[0] || null;
+        const top = matches.slice(0, 12);
+        const pills = clear(pillsEl);
+        top.forEach(s => {
+          const b = el('button', { type: 'button', class: `sym-pill${selected === s ? ' active' : ''}`, title: s.key },
+            el('span', { text: s.shortName }),
+            badge(String(s.testIds.length), s.testIds.length ? 'b-ok' : 'b-zero'));
+          b.addEventListener('click', () => {
+            selected = s;
+            pills.querySelectorAll('.sym-pill').forEach(x => x.classList.toggle('active', x === b));
+            renderSelected();
+          });
+          pills.appendChild(b);
+        });
+        renderSelected();
+      }
+
+      searchEl.addEventListener('input', render);
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await win.navigator.clipboard.writeText(copyBtn.dataset.cmd || '');
+          copyBtn.textContent = 'Copied!';
+          win.setTimeout(() => { copyBtn.textContent = 'Copy via CLI'; }, 1500);
+        } catch (_) {
+          copyBtn.textContent = 'Copy unavailable';
+        }
+      });
+      return {
+        render,
+        search(text) {
+          searchEl.value = text;
+          render();
+          const c = $('symbol-lookup-card');
+          if (c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        },
+      };
+    }());
+
+    // ---- scatter -------------------------------------------------------------------------------
+
+    const scatter = (function initScatter() {
+      const box = $('scatter-box');
+      const tip = $('scatter-tip');
+      const toggleEl = $('scatter-mode-toggle');
+      const prevAll = ((cmp && cmp.prev_scatter) || []).map(p => ({ test_id: p[0], dur: p[1], cov: p[2], flag: p[3] }));
+      let mode = 'after';
+      let raf = null;
+      let nodes = [];
+      let wrap = null;
+
+      const hexToRgb = hex => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+      const rgbStr = c => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+
+      function build() {
+        if (raf != null) { win.cancelAnimationFrame(raf); raf = null; }
+        if (wrap) wrap.remove();
+        tip.style.display = 'none';
+        const cur = viewTests();
+        const prev = prevAll.filter(p => inView(langOfId(p.test_id, idToLang)));
+        const hasPrev = prev.length > 0;
+        toggleEl.style.display = hasPrev ? 'inline-flex' : 'none';
+        if (!hasPrev) mode = 'after';
+        const all = hasPrev ? cur.concat(prev) : cur;
+        const thresholds = viewLangs().map(l => l.slow_threshold).filter(v => v != null);
+        const slowAt = thresholds.length ? Math.min(...thresholds) : (k0.slow_threshold || 0.5);
+
+        const W = 680, H = 265, padL = 48, padR = 20, padT = 16, padB = 34;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
+        const maxDur = Math.max(10, ...all.map(t => t.dur));
+        const minLogX = Math.log10(0.001), maxLogX = Math.log10(maxDur);
+        const maxY = Math.max(100, ...all.map(t => t.cov));
+        const sx = d => padL + ((Math.log10(Math.max(0.001, d)) - minLogX) / (maxLogX - minLogX)) * plotW;
+        const sy = c => padT + plotH - (c / maxY) * plotH;
+        const xSlow = sx(slowAt), yLow = sy(20);
+        const state1 = (t, fallback) => {
+          const src = t || fallback;
+          const isOk = src.flag === 'ok';
+          return {
+            x: sx(src.dur), y: sy(src.cov), r: t ? (isOk ? 2.6 : 4.2) : 0, op: t ? (isOk ? 0.36 : 0.9) : 0,
+            rgb: hexToRgb((FLAG_META[src.flag] || FLAG_META.ok).color), visible: Boolean(t),
+          };
+        };
+        const after = new Map(cur.map(t => [t.test_id, t]));
+        const before = new Map(prev.map(t => [t.test_id, t]));
+        nodes = [...new Set([...after.keys(), ...before.keys()])].map(id => {
+          const b = before.get(id) || null, a = after.get(id) || null;
+          const stB = state1(b, a), stA = state1(a, b);
+          return {
+            test_id: id, before: b, after: a, stBefore: stB, stAfter: stA,
+            priority: ((b && b.flag !== 'ok') || (a && a.flag !== 'ok')) ? 1 : 0,
+            cur: { x: stA.x, y: stA.y, r: stA.r, op: stA.op, rgb: [...stA.rgb] }, el: null,
+          };
+        });
+        nodes.sort((p, q) => p.priority - q.priority);
+
+        const muted = 'var(--muted-foreground,#64748b)';
+        const root1 = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: H, role: 'img', 'aria-label': 'Test duration vs symbols covered scatter plot' });
+        root1.appendChild(svg('rect', { x: xSlow, y: yLow, width: Math.max(0, W - padR - xSlow), height: padT + plotH - yLow, fill: 'rgba(239,68,68,0.09)', stroke: 'rgba(239,68,68,0.35)', 'stroke-dasharray': '4,3' }));
+        root1.appendChild(svg('text', { x: W - padR - 6, y: yLow - 5, 'text-anchor': 'end', 'font-size': 10, 'font-weight': 600, fill: '#ef4444' }, 'Slow + Low Coverage Zone'));
+        [0.001, 0.01, 0.1, 0.5, 1, 5, 10].filter(v => Math.log10(v) <= maxLogX + 0.05).forEach(v => {
+          const x = sx(v);
+          root1.appendChild(svg('line', { x1: x, y1: padT, x2: x, y2: padT + plotH, stroke: 'rgba(148,163,184,0.22)', 'stroke-dasharray': v === slowAt ? '4,3' : '' }));
+          root1.appendChild(svg('text', { x, y: H - 12, 'text-anchor': 'middle', 'font-size': 10, fill: muted }, v < 1 ? `${v * 1000}ms` : `${v}s`));
+        });
+        [0, Math.round(maxY * 0.25), Math.round(maxY * 0.5), Math.round(maxY * 0.75), maxY].forEach(v => {
+          const y = sy(v);
+          root1.appendChild(svg('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: 'rgba(148,163,184,0.18)' }));
+          root1.appendChild(svg('text', { x: padL - 6, y: y + 3, 'text-anchor': 'end', 'font-size': 10, fill: muted }, String(v)));
+        });
+        root1.appendChild(svg('text', { x: padL + plotW / 2, y: H - 1, 'text-anchor': 'middle', 'font-size': 10, fill: muted }, 'Test Duration (log scale)'));
+        root1.appendChild(svg('text', { x: 12, y: padT + plotH / 2, 'text-anchor': 'middle', 'font-size': 10, fill: muted, transform: `rotate(-90 12 ${padT + plotH / 2})` }, 'Symbols Covered'));
+        nodes.forEach(n => {
+          const c = n.cur;
+          const circle = svg('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: c.r.toFixed(2), fill: rgbStr(c.rgb), 'fill-opacity': c.op.toFixed(2) });
+          circle.style.cursor = 'pointer';
+          circle.style.pointerEvents = n.stAfter.visible ? 'auto' : 'none';
+          n.el = circle;
+          circle.addEventListener('mouseenter', e => showTip(n, e));
+          circle.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+          circle.addEventListener('click', () => {
+            state.q = String(n.test_id);
+            state.flag = 'all';
+            $('search-input').value = state.q;
+            renderTests();
+          });
+          root1.appendChild(circle);
+        });
+        wrap = el('div', {}, root1);
+        box.insertBefore(wrap, tip);
+        if (hasPrev) {
+          toggleEl.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+        }
+      }
+
+      function showTip(n, e) {
+        const t = mode === 'before' ? n.before : n.after;
+        if (!t) return;
+        const rect = box.getBoundingClientRect();
+        const lines = [
+          el('div', { class: 'mono', style: 'margin-bottom:4px' }, el('strong', { text: t.test_id }), mode === 'before' ? ' ' : null, mode === 'before' ? badge('BEFORE', 'b-low') : null),
+          el('div', {}, 'Dur: ', el('strong', { text: `${num(t.dur, 3)}s` }), ' • Syms: ', el('strong', { text: t.cov }),
+            t.uniq != null ? [' • Uniq: ', el('strong', { text: t.uniq }), ' • Asserts: ', el('strong', { text: t.asserts == null ? '—' : t.asserts })] : null),
+        ];
+        if (n.before && n.after) {
+          lines.push(el('div', { style: 'margin-top:2px;opacity:0.85', text: `Before: ${num(n.before.dur, 3)}s (${n.before.cov} syms) → After: ${num(n.after.dur, 3)}s (${n.after.cov} syms)` }));
+        }
+        if (t.peer) {
+          lines.push(el('div', { style: 'margin-top:3px;opacity:0.85' }, 'Overlap: ', el('strong', { text: `${t.subsumed ? 'SUB ' : ''}${t.overlap_pct}%` }), ' vs ', el('span', { class: 'mono', text: t.peer })));
+        }
+        fill(tip, ...lines);
+        tip.style.display = 'block';
+        tip.style.left = Math.min(rect.width - 370, Math.max(8, e.clientX - rect.left + 12)) + 'px';
+        tip.style.top = Math.max(8, e.clientY - rect.top - 76) + 'px';
+      }
+
+      function applyNode(n, x, y, r, op, rgb, visible) {
+        n.cur.x = x; n.cur.y = y; n.cur.r = r; n.cur.op = op; n.cur.rgb = rgb;
+        n.el.setAttribute('cx', x.toFixed(1));
+        n.el.setAttribute('cy', y.toFixed(1));
+        n.el.setAttribute('r', r.toFixed(2));
+        n.el.setAttribute('fill', rgbStr(rgb));
+        n.el.setAttribute('fill-opacity', op.toFixed(2));
+        n.el.style.pointerEvents = visible ? 'auto' : 'none';
+      }
+
+      function transitionTo(next) {
+        if (next === mode) return;
+        mode = next;
+        tip.style.display = 'none';
+        if (raf != null) win.cancelAnimationFrame(raf);
+        const targets = nodes.map(n => (next === 'before' ? n.stBefore : n.stAfter));
+        const reduced = win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced || !win.requestAnimationFrame) {
+          nodes.forEach((n, i) => applyNode(n, targets[i].x, targets[i].y, targets[i].r, targets[i].op, [...targets[i].rgb], targets[i].visible));
+          return;
+        }
+        const starts = nodes.map(n => ({ x: n.cur.x, y: n.cur.y, r: n.cur.r, op: n.cur.op, rgb: [...n.cur.rgb] }));
+        const t0 = win.performance.now();
+        const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+        const step = now => {
+          const raw = Math.min(1, (now - t0) / 650);
+          const e = ease(raw);
+          nodes.forEach((n, i) => {
+            const s = starts[i], tg = targets[i];
+            applyNode(n, s.x + (tg.x - s.x) * e, s.y + (tg.y - s.y) * e, s.r + (tg.r - s.r) * e, s.op + (tg.op - s.op) * e,
+              [0, 1, 2].map(j => s.rgb[j] + (tg.rgb[j] - s.rgb[j]) * e), raw === 1 ? tg.visible : (s.op > 0 || tg.op > 0));
+          });
+          raf = raw < 1 ? win.requestAnimationFrame(step) : null;
+        };
+        raf = win.requestAnimationFrame(step);
+      }
+
+      toggleEl.querySelectorAll('.seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          toggleEl.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          transitionTo(btn.dataset.mode === 'before' ? 'before' : 'after');
+        });
+      });
+      return { build, points: () => nodes.length };
+    }());
+
+    // ---- wiring --------------------------------------------------------------------------------
+
+    function renderAll() {
+      renderFilterButtons();
+      renderKpis();
+      renderTests();
+      renderOverlapNotes();
+      renderComparison();
+      renderFiles();
+      renderSafetyNet();
+      scatter.build();
+      lookup.render();
+    }
+
+    doc.querySelectorAll('#lang-filter [data-lang]').forEach(btn => {
+      btn.addEventListener('click', () => setLang(btn.getAttribute('data-lang'), { focus: true }));
+    });
+    $('search-input').addEventListener('input', () => { state.q = $('search-input').value || ''; renderTests(); });
+    doc.querySelectorAll('.chip').forEach(btn => {
+      btn.addEventListener('click', () => { state.flag = btn.dataset.filter; state.focusEmpty = true; renderTests(); state.focusEmpty = false; });
+    });
+    doc.querySelectorAll('th[data-sort]').forEach(th => {
+      th.addEventListener('click', () => {
+        const col = th.dataset.sort;
+        state.sort = state.sort.col === col
+          ? { col, dir: -state.sort.dir }
+          : { col, dir: col === 'test_id' || col === 'flag' || col === 'lang' ? 1 : -1 };
+        renderTests();
+      });
+    });
+    win.addEventListener('hashchange', () => setLang(parseHash(win.location.hash, available), { hash: false }));
+
+    const copyPlaybook = $('copy-playbook-btn');
+    copyPlaybook.addEventListener('click', async () => {
+      const source = $('agent-instructions');
+      const text = (source.innerText || source.textContent).replace(/^Agent Instructions.*?Copy Instructions\s*/s, 'Agent Instructions — Resolving Slow, Overlapping & Flaky Tests\n\n').trim();
+      try {
+        await win.navigator.clipboard.writeText(text);
+        copyPlaybook.textContent = 'Copied!';
+        win.setTimeout(() => { copyPlaybook.textContent = 'Copy Instructions'; }, 1500);
+      } catch (_) {
+        copyPlaybook.textContent = 'Copy unavailable';
+      }
+    });
+
+    state.lang = parseHash(win.location.hash, available);
+    renderHeader();
+    renderBanners();
+    renderFooter();
+    renderRegressions();
+    renderAll();
+    return { state, setLang, renderAll };
+  }
+
+  root.ViaReport = {
+    initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, scopeLine,
+    isFlagged, langOfId, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE,
+  };
+}(typeof window !== 'undefined' ? window : globalThis));

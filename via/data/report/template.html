@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIA Test Quality Report — Slow, Low-Coverage &amp; Overlapping Tests</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+    color: var(--foreground, #0f172a);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .header-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .header-row h1 { margin: 0; font-size: 16px; font-weight: 700; }
+  .meta { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+  }
+  .kpi-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .kpi-delta {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .b-neutral { background: rgba(148,163,184,0.16); color: var(--muted-foreground, #64748b); }
+  .seg-toggle {
+    display: inline-flex;
+    border: 1px solid var(--border, #cbd5e1);
+    border-radius: var(--radius, 6px);
+    overflow: hidden;
+  }
+  .seg-btn {
+    appearance: none;
+    border: none;
+    border-right: 1px solid var(--border, #cbd5e1);
+    background: transparent;
+    color: var(--muted-foreground, #64748b);
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .seg-btn:last-child { border-right: none; }
+  .seg-btn.active {
+    background: var(--primary, #1565c0);
+    color: var(--primary-foreground, #ffffff);
+  }
+  .reg-banner {
+    display: none;
+    background: rgba(220,38,38,0.10);
+    border: 1px solid var(--destructive, #dc2626);
+    border-radius: var(--radius, 8px);
+    padding: 12px 16px;
+  }
+  .reg-banner h2 {
+    margin: 0 0 6px 0;
+    font-size: 13px;
+    color: var(--destructive, #dc2626);
+  }
+  .reg-banner ul {
+    margin: 6px 0 0 18px;
+    padding: 0;
+    max-height: 160px;
+    overflow-y: auto;
+  }
+  .gaps-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 8px);
+    padding: 14px 16px;
+  }
+  .kpi-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted-foreground, #64748b);
+    margin-bottom: 4px;
+  }
+  .kpi-val {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.danger { color: var(--destructive, #dc2626); }
+  .kpi-val.warn { color: var(--warning, #d97706); }
+  .kpi-val.ok { color: var(--success, #16a34a); }
+  .kpi-sub { font-size: 11px; color: var(--muted-foreground, #64748b); margin-top: 4px; }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .section-head h2 { margin: 0; font-size: 13.5px; font-weight: 600; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted-foreground, #64748b);
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .scatter-box { position: relative; width: 100%; }
+  #scatter-tip {
+    display: none;
+    position: absolute;
+    pointer-events: none;
+    z-index: 10;
+    max-width: 360px;
+    background: var(--popover, #0f172a);
+    color: var(--popover-foreground, #f8fafc);
+    border: 1px solid var(--border, #334155);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.28);
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  input[type="search"] {
+    background: var(--background, transparent);
+    color: var(--foreground, #0f172a);
+    border: 1px solid var(--border, #cbd5e1);
+    border-radius: var(--radius, 6px);
+    padding: 5px 9px;
+    font-size: 12px;
+    min-width: 180px;
+  }
+  .chip {
+    border: 1px solid var(--border, #cbd5e1);
+    background: transparent;
+    color: var(--foreground, #334155);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .chip.active {
+    background: var(--primary, #1565c0);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #1565c0);
+  }
+  .tbl-wrap {
+    overflow-x: auto;
+    max-height: 390px;
+    overflow-y: auto;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: var(--radius, 6px);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; table-layout: fixed; }
+  th, td {
+    padding: 6px 6px;
+    text-align: left;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    background: var(--card, #f8fafc);
+    font-weight: 600;
+    font-size: 10.5px;
+    color: var(--muted-foreground, #475569);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 10.5px; overflow-wrap: anywhere; word-break: break-word; }
+  .peer-hint { font-size: 10px; color: var(--muted-foreground, #64748b); margin-top: 2px; overflow-wrap: anywhere; word-break: break-word; }
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .b-zero { background: rgba(220,38,38,0.18); color: var(--destructive, #dc2626); }
+  .b-low { background: rgba(234,88,12,0.18); color: var(--warning, #ea580c); }
+  .b-ov { background: rgba(168,85,247,0.18); color: #a855f7; }
+  .b-red { background: rgba(202,138,4,0.18); color: var(--warning, #ca8a04); }
+  .b-smell { background: rgba(236,72,153,0.18); color: #ec4899; }
+  .b-ok { background: rgba(22,163,74,0.15); color: var(--success, #16a34a); }
+  .note { font-size: 11px; color: var(--muted-foreground, #64748b); margin-top: 6px; }
+  .playbook ol { margin: 6px 0 10px 18px; padding: 0; }
+  .playbook li { margin: 4px 0; }
+  .playbook h3 { margin: 10px 0 4px 0; font-size: 12px; font-weight: 600; }
+  .playbook code {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    background: var(--secondary, rgba(148,163,184,0.16));
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .copy-btn {
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--secondary, transparent);
+    color: var(--foreground, #334155);
+    border-radius: var(--radius, 6px);
+    padding: 4px 10px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--primary, #1565c0); }
+  .sym-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .sym-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border, #cbd5e1);
+    background: transparent;
+    color: var(--foreground, #334155);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 10.5px;
+    cursor: pointer;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .sym-pill.active {
+    background: var(--primary, #1565c0);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--primary, #1565c0);
+  }
+  .sym-pill.active .badge {
+    background: rgba(255,255,255,0.22);
+    color: #ffffff;
+  }
+  .sym-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+  }
+  .clickable-row { cursor: pointer; }
+  .clickable-row:hover td { background: rgba(148,163,184,0.08); }
+  [hidden] { display: none !important; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .lang-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .lang-filter-row .seg-btn { font-size: 12px; padding: 5px 12px; }
+  .seg-btn:focus-visible, .chip:focus-visible, .copy-btn:focus-visible, .sym-pill:focus-visible,
+  #empty-state:focus-visible { outline: 2px solid var(--primary, #1565c0); outline-offset: 2px; }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--primary, #1565c0);
+    color: var(--primary-foreground, #ffffff);
+  }
+  .lang-banners { display: flex; flex-direction: column; gap: 6px; }
+  .lang-banner {
+    background: rgba(217,119,6,0.12);
+    border: 1px solid var(--warning, #d97706);
+    border-radius: var(--radius, 8px);
+    padding: 8px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .lang-kpis { display: flex; flex-direction: column; gap: 6px; }
+  .lang-kpis + .lang-kpis { margin-top: 10px; }
+  .lang-kpis h2 { margin: 0; font-size: 13.5px; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .kpi-scope { overflow-wrap: anywhere; }
+  .kpi-blended {
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: var(--muted-foreground, #64748b);
+    border-top: 1px dashed var(--border, #cbd5e1);
+    padding-top: 6px;
+  }
+  .b-lang { background: rgba(21,101,192,0.14); color: var(--primary, #1565c0); letter-spacing: 0.03em; }
+  .b-stale { background: rgba(217,119,6,0.18); color: var(--warning, #b45309); }
+  .empty-clear { margin-left: 8px; }
+  .tool-footer { font-size: 11px; color: var(--muted-foreground, #64748b); overflow-wrap: anywhere; }
+  .tool-footer ul { margin: 4px 0 0 18px; padding: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header-row">
+    <h1>VIA Test Quality Report — Slow, Low-Coverage &amp; Overlapping Tests</h1>
+    <span class="meta" id="gen-meta"></span>
+  </div>
+  <div class="meta" id="scope-note"></div>
+  <div class="meta" id="parse-warnings" hidden></div>
+
+  <div class="lang-banners" id="lang-banners"></div>
+
+  <div class="lang-filter-row" id="lang-filter-row" hidden>
+    <span class="kpi-label" id="lang-filter-label" style="margin:0">Language</span>
+    <div class="seg-toggle" id="lang-filter" role="group" aria-label="Filter by language">
+      <button class="seg-btn" type="button" data-lang="all" aria-pressed="true">All (0)</button>
+      <button class="seg-btn" type="button" data-lang="python" aria-pressed="false">Python (0)</button>
+      <button class="seg-btn" type="button" data-lang="javascript" aria-pressed="false">JS (0)</button>
+    </div>
+    <span class="sr-only" id="filter-live" aria-live="polite" role="status"></span>
+  </div>
+
+  <div class="reg-banner" id="reg-banner">
+    <h2 id="reg-title"></h2>
+    <div class="meta">These symbols were covered in the previous run and dropped to 0 coverage in this run:</div>
+    <ul id="reg-list" class="mono"></ul>
+  </div>
+
+  <div class="kpis" id="kpi-grid"></div>
+
+  <div class="card">
+    <div class="section-head">
+      <h2>Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)</h2>
+      <div class="seg-toggle" id="scatter-mode-toggle" style="display:none" role="group" aria-label="Scatter view mode">
+        <button class="seg-btn" type="button" data-mode="before">Before</button>
+        <button class="seg-btn active" type="button" data-mode="after">After</button>
+      </div>
+    </div>
+    <div class="legend" style="margin-bottom:8px">
+      <span class="legend-item"><span class="dot" style="background:#ef4444"></span>Slow + 0 cov</span>
+      <span class="legend-item"><span class="dot" style="background:#f97316"></span>Slow + Low cov</span>
+      <span class="legend-item"><span class="dot" style="background:#a855f7"></span>Slow + High overlap</span>
+      <span class="legend-item"><span class="dot" style="background:#eab308"></span>Slow + 0 unique</span>
+      <span class="legend-item"><span class="dot" style="background:#ec4899"></span>Smelly assert</span>
+      <span class="legend-item"><span class="dot" style="background:#3b82f6"></span>Healthy</span>
+    </div>
+    <div class="scatter-box" id="scatter-box">
+      <div id="scatter-tip"></div>
+    </div>
+    <div class="note">X-axis uses log scale (1ms &rarr; 10s) shared across Before/After. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the audit table.</div>
+  </div>
+
+  <div class="card" id="before-after-card" style="display:none">
+    <div class="section-head">
+      <h2>Before vs. After (vs. Previous Run)</h2>
+      <span class="meta" id="ba-meta"></span>
+    </div>
+    <div class="gaps-grid">
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">Suite Metrics</div>
+        <div class="tbl-wrap">
+          <table>
+            <colgroup>
+              <col>
+              <col style="width:64px">
+              <col style="width:64px">
+              <col style="width:78px">
+            </colgroup>
+            <thead>
+              <tr><th>Metric</th><th class="num">Before</th><th class="num">After</th><th class="num">Delta</th></tr>
+            </thead>
+            <tbody id="ba-metrics-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">Biggest Per-File Runtime Changes</div>
+        <div class="tbl-wrap">
+          <table>
+            <colgroup>
+              <col>
+              <col style="width:54px">
+              <col style="width:54px">
+              <col style="width:64px">
+            </colgroup>
+            <thead>
+              <tr><th>Test File</th><th class="num">Before</th><th class="num">After</th><th class="num">Delta</th></tr>
+            </thead>
+            <tbody id="ba-files-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-head">
+      <h2>Ranked Test Quality Audit</h2>
+      <span class="meta" id="shown-count"></span>
+    </div>
+    <div class="controls">
+      <input type="search" id="search-input" placeholder="Filter by test name or file...">
+      <button class="chip active" data-filter="flagged">Flagged (<span id="c-flagged">0</span>)</button>
+      <button class="chip" data-filter="smelly">Smelly Asserts (<span id="c-smell">0</span>)</button>
+      <button class="chip" data-filter="slow-low">Slow + Low Cov (<span id="c-sl">0</span>)</button>
+      <button class="chip" data-filter="slow-overlap">Slow + High Overlap (<span id="c-so">0</span>)</button>
+      <button class="chip" data-filter="slow-0uniq">Slow + 0 Unique (<span id="c-su">0</span>)</button>
+      <button class="chip" data-filter="slow-all">All Slow (<span id="c-sa">0</span>)</button>
+      <button class="chip" data-filter="all">All Tests (<span id="c-all">0</span>)</button>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <colgroup>
+          <col style="width:108px">
+          <col style="width:44px">
+          <col>
+          <col style="width:50px">
+          <col style="width:40px">
+          <col style="width:36px">
+          <col style="width:44px">
+          <col style="width:46px">
+          <col style="width:62px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th data-sort="flag">Signal</th>
+            <th data-sort="lang" title="Language">Lang</th>
+            <th data-sort="test_id">Test (and closest faster overlap)</th>
+            <th class="num" data-sort="dur">Dur (s)</th>
+            <th class="num" data-sort="cov">Syms</th>
+            <th class="num" data-sort="uniq">Uniq</th>
+            <th class="num" data-sort="sps">Sym/s</th>
+            <th class="num" data-sort="asserts">Asserts</th>
+            <th class="num" data-sort="overlap_pct">Overlap</th>
+          </tr>
+        </thead>
+        <tbody id="tests-tbody"></tbody>
+      </table>
+    </div>
+    <div class="note" id="overlap-lang-note" hidden></div>
+    <div class="note" id="overlap-note"></div>
+  </div>
+
+  <div class="card">
+    <div class="section-head">
+      <h2>Slowest Test Files — Time Budget vs. Coverage Yield</h2>
+      <span class="meta">Top 25 files by wall-clock time</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <colgroup>
+          <col>
+          <col style="width:44px">
+          <col style="width:82px">
+          <col style="width:46px">
+          <col style="width:66px">
+          <col style="width:76px">
+          <col style="width:48px">
+          <col style="width:56px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Test File</th>
+            <th>Lang</th>
+            <th class="num">Total Time (s)</th>
+            <th class="num">Tests</th>
+            <th class="num">Avg Syms</th>
+            <th class="num">Unique Syms</th>
+            <th class="num">0-Cov</th>
+            <th class="num">Flagged</th>
+          </tr>
+        </thead>
+        <tbody id="files-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" id="symbol-lookup-card">
+    <div class="section-head">
+      <h2>Symbol &rarr; Covering Tests Lookup</h2>
+      <span class="meta" id="sym-match-meta"></span>
+    </div>
+    <div class="controls">
+      <input type="search" id="sym-search" style="flex:1;min-width:220px" placeholder="Type a symbol, Class.method, or file path (e.g. get_symbol_coverage_counts, DatabaseStore.connect)...">
+      <button class="copy-btn" id="copy-via-cmd-btn" type="button" style="display:none">Copy via CLI</button>
+    </div>
+    <div class="sym-pills" id="sym-pills"></div>
+    <div class="sym-summary" id="sym-summary"></div>
+    <div class="tbl-wrap" style="max-height:280px">
+      <table>
+        <colgroup>
+          <col style="width:108px">
+          <col>
+          <col style="width:54px">
+          <col style="width:44px">
+          <col style="width:50px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Signal</th>
+            <th>Covering Test (click row to filter audit table)</th>
+            <th class="num">Dur (s)</th>
+            <th class="num">Syms</th>
+            <th class="num">Asserts</th>
+          </tr>
+        </thead>
+        <tbody id="sym-tests-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-head">
+      <h2>Coverage Safety Net — Risky Gaps</h2>
+      <span class="meta" id="cov-net-meta"></span>
+    </div>
+    <div class="note" id="safety-net-note" hidden></div>
+    <div class="gaps-grid">
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px" id="low-mods-label">Modules Under 85% (Stmt + Branch)</div>
+        <div class="tbl-wrap" style="max-height:280px">
+          <table>
+            <colgroup>
+              <col>
+              <col style="width:54px">
+              <col style="width:52px">
+              <col style="width:52px">
+            </colgroup>
+            <thead>
+              <tr><th>Module</th><th class="num">Cover</th><th class="num">Miss St</th><th class="num">Miss Br</th></tr>
+            </thead>
+            <tbody id="low-mods-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <div class="kpi-label" style="margin-bottom:6px">Top 15 Uncovered Symbols (by LOC)</div>
+        <div class="tbl-wrap" style="max-height:280px">
+          <table>
+            <colgroup>
+              <col>
+              <col style="width:60px">
+              <col style="width:44px">
+            </colgroup>
+            <thead>
+              <tr><th>Symbol</th><th>Type</th><th class="num">LOC</th></tr>
+            </thead>
+            <tbody id="uncov-syms-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card playbook" id="agent-instructions">
+    <div class="section-head">
+      <h2>Agent Instructions — Resolving Slow, Overlapping &amp; Flaky Tests</h2>
+      <button class="copy-btn" id="copy-playbook-btn" type="button">Copy Instructions</button>
+    </div>
+    <p class="note" style="margin-top:0">Follow this repeatable workflow when using this report to speed up and harden a test suite without losing validation coverage:</p>
+    <h3>1. Triage by Signal (Worst ROI First)</h3>
+    <ol>
+      <li><strong><code>SLOW + 0 COV</code></strong> — Confirm whether the test spawns an uninstrumented subprocess (enable <code>coverage.py</code> <code>parallel = true</code>, <code>sigterm = true</code>, <code>patch = ["subprocess"]</code>, and per-test context propagation) or truly exercises no production code.</li>
+      <li><strong><code>SLOW + LOW</code></strong> — Inspect for blind <code>time.sleep()</code> calls, slow server shutdown loops (e.g. <code>serve_forever(poll_interval=0.5)</code>), repeated heavy DB/index/HTTP setup, or unnecessary disk SQLite I/O.</li>
+      <li><strong><code>SLOW + OVERLAP</code> / <code>SLOW + 0 UNIQ</code></strong> — Compare against the named faster neighbor and <strong>Asserts</strong> column. <em>Never delete a test solely because <code>Unique = 0</code></em>; different assertions on the same branches still validate distinct contracts.</li>
+      <li><strong><code>MOCKS ONLY</code></strong> — Tests using mocks while covering <code>0</code> symbols in their imported project modules; check for hollow tests asserting only mock wiring.</li>
+      <li><strong><code>Smelly Asserts</code></strong> — Static AST checks for false-green tests: <code>TAUTOLOGY</code> (<code>assert True</code> / <code>x == x</code>), <code>BROAD RAISES</code> (<code>pytest.raises(Exception)</code> without <code>match=</code>), <code>SWALLOWED ASSERT</code> (assert inside broad <code>try/except</code>), <code>CONDITIONAL ONLY</code> (all assertions inside <code>for</code>/<code>if</code> with no non-empty guard), <code>NO ASSERTS</code> (0 assertions), and <code>MOCK ASSERTS</code> (only <code>mock.assert_called*</code> with zero value checks).</li>
+    </ol>
+    <h3>2. Apply Fixes in Order of Preference</h3>
+    <ol>
+      <li><strong>Check symbol coverage before touching a test:</strong> Use the <em>Symbol &rarr; Covering Tests Lookup</em> above (or <code>via -mg '*' --via covers -mg '&lt;symbol&gt;' -n 0</code> / <code>--via covered-by -mg '*&lt;test&gt;*'</code>) to verify what another fast test already guards.</li>
+      <li><strong>Harden smelly assertions (don't silence them):</strong> Add <code>assert len(items) &gt; 0</code> before dynamic loops (<code>LOOP/IF ONLY</code>); use <code>with pytest.raises(ConcreteError, match=...)</code> instead of <code>try/except</code> or bare <code>Exception</code> (<code>BROAD RAISES</code>); assert an observable post-condition (DB state, <code>caplog</code>, flag, or spy) even on <code>*_is_safe</code> / <code>*_does_not_raise</code> tests (<code>NO ASSERTS</code>); pair <code>assert_called*</code> with a real behavioral assertion (<code>MOCK ASSERTS</code>).</li>
+      <li><strong>Prefer lower-resource equivalents:</strong> Test pure logic in-process with <code>:memory:</code> SQLite or direct function calls instead of booting HTTP servers or OS subprocesses when process boundaries are not under test.</li>
+      <li><strong>Replace blind sleeps with event-driven waits:</strong> Launch subprocesses unbuffered (<code>python -u</code>) and wait on a condition/log line (e.g. <code>"Watching"</code>, <code>"Re-indexed:"</code>) rather than fixed delays. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.</li>
+      <li><strong>Reuse expensive resources safely (prefer live sessions over pre-fetched snapshots):</strong> Share one <code>scope="class"</code> or <code>scope="module"</code> live server, session, indexed project, or daemon while keeping each test's actual request/operation inside the test body. Avoid pre-fetching multiple test responses into one snapshot dict in a fixture &mdash; snapshot fixtures attribute all coverage and setup failures to the first test and leave sibling tests with <code>0</code> covered symbols.</li>
+      <li><strong>Prevent shared-resource flakiness (mandatory):</strong> Only share fixtures across strictly read-only tests, OR isolate side effects using disjoint target files plus output-buffer slicing (<code>mark()</code> / <code>output_since(mark)</code>) so no test can pass on an earlier test's output. Keep mutating, lifecycle, and shutdown tests isolated per test.</li>
+      <li><strong>Don't mock away real production bottlenecks:</strong> If a single shared-fixture call stays slow (e.g. a multi-second query against a real index), profile the production code rather than faking it out.</li>
+      <li><strong>Delete only proven duplicates:</strong> Remove a test only when a faster test already covers the same branch arcs <em>and</em> checks the same assertions (confirm via AST review or targeted mutation testing on the covered functions).</li>
+    </ol>
+    <h3>3. Verify Idempotently &amp; Know When to Stop</h3>
+    <ol>
+      <li>Run targeted modified files with <code>--durations=15</code> and confirm zero failures and zero pytest deprecation warnings (use <code>@classmethod</code> under <code>@pytest.fixture(scope="class")</code>).</li>
+      <li>Re-run the full self-contained, idempotent coverage pipeline (<code>via coverage run</code>: clean <code>.coverage*</code> shards &rarr; <code>via index .</code> &rarr; <code>pytest --cov-branch --cov-context=test</code> &rarr; <code>via coverage import-contexts</code> &rarr; <code>via coverage report</code>).</li>
+      <li>Confirm wall-clock time and flagged test counts dropped with <strong>0% coverage loss</strong> and <strong>0 regressions</strong>. Once <code>Smelly Asserts = 0</code>, <code>Slow + 0 Cov = 0</code>, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.</li>
+    </ol>
+  </div>
+
+  <footer class="tool-footer" id="tool-footer"></footer>
+</div>
+
+<script>
+const DATA = __REPORT_DATA__;
+__REPORT_JS__
+ViaReport.initReport(DATA, document, window);
+</script>
+</body>
+</html>
