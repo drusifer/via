@@ -9,15 +9,15 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** agents/trin/SPRINT29_PHASE6_UAT.md, evidence agents/trin/sprint29_phase6_evidence/; task.md 6.3 NOT ticked; nothing pushed; do not add .mjs scripts to the repo (eslint scan counts them).
 
 ## Current Task
-- **Status:** 6.3 UAT PASS after D1 re-check at 38b38f4, handed to Mouse
+- **Status:** Task 6.2 dogfood done (agents/trin/SPRINT29_DOGFOOD.md); handed to Cypher (backlog) and Mouse
 - **Assigned to:** Trin
 - **Description:** Sprint 29 Phase 6 UAT (Task 6.3).
 - **Progress:** D1 re-check PASS; task.md 6.3 ticked
 - **Blockers:** none
 
 ## Next Steps
-- **Immediate next action:** none; Phase 6 UAT closed (6.3 ticked). Next UAT per Mouse.
-- **Waiting on:** @Mouse sm status; optional @Cypher CHANGELOG wording nit
+- **Immediate next action:** none; 6.2 report delivered, 6.2 tick is Mouse/Cypher once backlog entries are written.
+- **Waiting on:** @Cypher write 6 backlog entries from the artifact; @Mouse tick 6.2
 
 ---
 *Last updated: 2026-12-17*
