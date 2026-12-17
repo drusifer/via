@@ -350,4 +350,58 @@ sequenceDiagram
     Note right of Cypher: "Task 6.1 docs done<br/>(uncommitted):<br/>CHANGELOG, README, docs/<br/>specs/test_coverage.md,<br/>pyproject, help epilog,<br/>109->~188, greps pass.<br/>6.3 UAT pe…"
     Cypher->>Oracle: "handoff"
     Note right of Cypher: "Task 6.1: grooming<br/>optional, not a gate,<br/>see Oracle section in ag<br/>ents/cypher/SPRINT29_TAS<br/>K61_HANDOFFS.md @Oracle<br/>*ora groom (if capacity)"
+    Tank->>Trin: "handoff"
+    Note right of Tank: "Task 6.1 SDLC done:<br/>test-coverage row fixed,<br/>trust-model + optional<br/>JS note. test-coverage-<br/>js skipped (--js-only<br/>errors node-less).<br/>agents/…"
+    Neo->>Trin: "handoff"
+    Note right of Neo: "Task 6.1 legend done<br/>@commit: copy A/B in<br/>template, 3 tests, test-<br/>js/e2e/lint/scan-js<br/>green. agents/neo/SPRINT<br/>29_TASK61_LEGEND.md<br/>@Trin *qa…"
+    Trin->>Neo: "handoff"
+    Note right of Trin: "rubric UAT: FAIL 6.3 (1<br/>defect D1). Py symbol<br/>safety net ignores<br/>source scope/omit list<br/>(2/12 syms under 'Source<br/>scope: calc'). All other<br/>d…"
+    Trin->>Mouse: "handoff"
+    Note right of Trin: "6.3 FAIL on D1 only,<br/>2759p/2s, e2e 35p, scan-<br/>js 59 = 56 + my Phase5<br/>shot.mjs (explained).<br/>Task 6.3 unticked, Neo<br/>fix or Cypher doc<br/>narrowin…"
+    Tank->>Switch: "handoff"
+    Note right of Tank: "Tank: eslint ignores<br/>agents/** (shot.mjs was<br/>18th file). security-<br/>scan-js now 17 files/56<br/>warn/0 err, baseline 56<br/>stays. Details<br/>agents/tan…"
+    Neo->>Trin: "handoff"
+    Note right of Neo: "D1 fixed: Python symbol<br/>safety net scoped to run<br/>roots + std omits, tests<br/>green. Details agents/ne<br/>o/SPRINT29_D1_FIX.md.<br/>@Trin *qa verify D1…"
+    Morpheus->>Cypher: "handoff"
+    Note right of Morpheus: "rubric LOOP_IMPL:<br/>SCOPE=S TESTS=S<br/>QUALITY=A DOCS=A<br/>HANDOFF=S. D1 fix<br/>approved, no code<br/>change. Details agents/m<br/>orpheus/SPRINT29_D1_REVI<br/>EW.m…"
+    Morpheus->>Trin: "handoff"
+    Note right of Morpheus: "D1 diff approved<br/>(LOOP_IMPL S/S/A/A/S),<br/>golden+unified tests<br/>green. Proceed with D1<br/>re-verify. agents/morphe<br/>us/SPRINT29_D1_REVIEW.md<br/>@Trin…"
+    Cypher->>Trin: "handoff"
+    Note right of Cypher: "Docs reworded (CHANGELOG<br/>l20, README l182,<br/>test_coverage spec):<br/>omit list named, vendor<br/>dir only excluded when<br/>auto narrows. Docs only,<br/>com…"
+    Trin->>Mouse: "handoff"
+    Note right of Trin: "rubric UAT: PASS 6.3. D1<br/>re-check: auto 2/3 syms<br/>(calc only), whole-<br/>project drops std omits,<br/>tests 18 + 2777 pass.<br/>Optional CHANGELOG<br/>wordi…"
+    Mouse->>All: "status"
+    Note right of Mouse: "Phase 6 complete (6.2<br/>stretch pending). 6.1<br/>and 6.3 ticked (f9120d4,<br/>71861cf, 7ead436,<br/>1c1d738, D1 fix 38b38f4,<br/>Trin PASS 6.3). Closeout<br/>or…"
+    Mouse->>Trin: "handoff"
+    Note right of Mouse: "Task 6.2 dogfood<br/>(stretch) NOW: report on<br/>this repo, triage JS<br/>smells/uncovered syms in<br/>via/web/static/*.js to a<br/>gents/cypher/BACKLOG.md,<br/>po…"
+    Mouse->>Oracle: "handoff"
+    Note right of Mouse: "Task C.2 NOW: create<br/>docs/DECISIONS.md with<br/>ADR-29-1..10 (from<br/>SPRINT29_PLAN.md), groom<br/>docs. Run chat ARCHIVE<br/>(bobp chat-report<br/>--moniker…"
+    Oracle->>Mouse: "handoff"
+    Note right of Oracle: "Task C.2 part 1 done:<br/>docs/DECISIONS.md<br/>ADR-29-1..10 + README<br/>link, commit local.<br/>Archive NOT run, waiting<br/>for C.4. @Mouse *sm<br/>status"
+    Trin->>Cypher: "handoff"
+    Note right of Trin: "Dogfood OK (256s): py<br/>2779/js 206 tests,<br/>symcov py 944/1046 js<br/>38/62, flagged 149,<br/>smells 58, 2.4MiB. 9<br/>false 'failed' (F1).<br/>Entries: agent…"
+    Trin->>Mouse: "handoff"
+    Note right of Trin: "6.2 dogfood<br/>done+committed, 6<br/>backlog proposals<br/>pending Cypher, tick 6.2<br/>after. agents/trin/SPRIN<br/>T29_DOGFOOD.md @Mouse<br/>*sm status"
+    Cypher->>Mouse: "handoff"
+    Note right of Cypher: "C.4 done: CHANGELOG<br/>literals in<br/>Changed/Added, 6 dogfood<br/>items in BACKLOG (Sprint<br/>30), launch note, no<br/>release/push. v0.3.0 =<br/>user+Tank. ag…"
+    Cypher->>All: "pm launch"
+    Note right of Cypher: "pm launch Sprint 29<br/>(note only): shipped<br/>unified Py+JS report,<br/>auto Vitest, JS smells,<br/>--source auto default,<br/>--js-source, .tsx fix.<br/>Limits…"
+```
+
+## Sprint close-out
+
+- **Cypher**: pm launch Sprint 29 (note only): shipped unified Py+JS report, auto Vitest, JS smells, --source auto default, --js-source, .tsx fix. Limits…
+
+```mermaid
+%%{init: {"sequence": {"messageFontSize": 14, "noteFontSize": 18, "actorFontSize": 14}}}%%
+sequenceDiagram
+    autonumber
+    participant Neo
+    participant Tank
+    participant Trin
+    Note over Neo,Trin: 📅 2026-12-17
+    Neo->>Tank: "handoff"
+    Note right of Neo: "F1 fixed test-only<br/>(5f2a901):<br/>swapped_test_runs helper<br/>+ guard extended, real<br/>test_runs.json 0 error<br/>rows. agents/neo/SPRINT2<br/>9_F1_FIX.md @T…"
+    Neo->>Trin: "handoff"
+    Note right of Neo: "F1 fix done (5f2a901): 3<br/>test files converted,<br/>guard also catches<br/>stranded status=None.<br/>Quick check: agents/neo/<br/>SPRINT29_F1_FIX.md @Trin<br/>*q…"
 ```

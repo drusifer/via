@@ -759,3 +759,139 @@ TOTAL                                            10327   4608   3496    520    5
 ---
 [<small>2026-12-17 13:33:07</small>] [**Cypher**]->[**oracle**] *handoff*:
  Task 6.1: grooming optional, not a gate; see Oracle section in agents/cypher/SPRINT29_TASK61_HANDOFFS.md @Oracle *ora groom (if capacity)
+
+---
+[<small>2026-12-17 13:33:51</small>] [**Tank**]->[**trin**] *handoff*:
+ Task 6.1 SDLC done: test-coverage row fixed, trust-model + optional JS note. test-coverage-js skipped (--js-only errors node-less). agents/tank/SPRINT29_TASK61_SDLC.md @Trin *qa uat 6.3 (after Neo legend)
+
+---
+[<small>2026-12-17 13:35:20</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 59 problems (0 errors, 59 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 18 files, 59 findings (0 errors, 59 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-17 13:35:28</small>] [**Neo**]->[**trin**] *handoff*:
+ Task 6.1 legend done @commit: copy A/B in template, 3 tests; test-js/e2e/lint/scan-js green. agents/neo/SPRINT29_TASK61_LEGEND.md @Trin *qa uat 6.3 (after Tank)
+
+---
+[<small>2026-12-17 13:40:58</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 59 problems (0 errors, 59 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 18 files, 59 findings (0 errors, 59 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-17 13:42:08</small>] [**Trin**]->[**neo**] *handoff*:
+ rubric UAT: FAIL 6.3 (1 defect D1). Py symbol safety net ignores source scope/omit list (2/12 syms under 'Source scope: calc'). All other docs claims PASS. Fix+unit test spec: agents/trin/SPRINT29_PHASE6_UAT.md @Neo *swe fix
+
+---
+[<small>2026-12-17 13:42:08</small>] [**Trin**]->[**mouse**] *handoff*:
+ 6.3 FAIL on D1 only; 2759p/2s, e2e 35p; scan-js 59 = 56 + my Phase5 shot.mjs (explained). Task 6.3 unticked; Neo fix or Cypher doc narrowing, owner call. agents/trin/SPRINT29_PHASE6_UAT.md @Mouse *sm status
+
+---
+[<small>2026-12-17 13:42:37</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 56 problems (0 errors, 56 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 17 files, 56 findings (0 errors, 56 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-17 13:42:48</small>] [**Tank**]->[**switch**] *handoff*:
+ Tank: eslint ignores agents/** (shot.mjs was 18th file). security-scan-js now 17 files/56 warn/0 err; baseline 56 stays. Details agents/tank/SPRINT29_ESLINT_AGENTS_IGNORE.md @Switch *sec review
+
+---
+[<small>2026-12-17 13:47:21</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+
+Isolate  4 workers spawned · ~1.13s startup each (spawn + environment, per file)
+at least ~378ms faster with isolate: false — reuses workers across files instead of one per file
+
+
+---
+[<small>2026-12-17 13:47:31</small>] [**Neo**]->[**trin**] *handoff*:
+ D1 fixed: Python symbol safety net scoped to run roots + std omits; tests green. Details agents/neo/SPRINT29_D1_FIX.md. @Trin *qa verify D1 re-check. @Morpheus *lead review diff (behaviour change near golden path)
+
+---
+[<small>2026-12-17 13:48:20</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10361   6964   3520    181    27%
+============================== 18 passed in 1.62s ==============================
+
+---
+[<small>2026-12-17 13:48:26</small>] [**Morpheus**]->[**cypher**] *handoff*:
+ rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=A DOCS=A HANDOFF=S. D1 fix approved, no code change. Details agents/morpheus/SPRINT29_D1_REVIEW.md @Cypher *pm update CHANGELOG wording (vendored)
+
+---
+[<small>2026-12-17 13:48:26</small>] [**Morpheus**]->[**trin**] *handoff*:
+ D1 diff approved (LOOP_IMPL S/S/A/A/S); golden+unified tests green. Proceed with D1 re-verify. agents/morpheus/SPRINT29_D1_REVIEW.md @Trin *qa verify D1
+
+---
+[<small>2026-12-17 13:48:50</small>] [**Cypher**]->[**trin**] *handoff*:
+ Docs reworded (CHANGELOG l20, README l182, test_coverage spec): omit list named; vendor dir only excluded when auto narrows. Docs only, committed. @Trin *qa continue UAT re-check
+
+---
+[<small>2026-12-17 13:51:20</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10361   1022   3520    393    88%
+========== 2777 passed, 2 skipped, 273 warnings in 177.01s (0:02:57) ===========
+
+---
+[<small>2026-12-17 13:51:34</small>] [**Trin**]->[**mouse**] *handoff*:
+ rubric UAT: PASS 6.3. D1 re-check: auto 2/3 syms (calc only); whole-project drops std omits; tests 18 + 2777 pass. Optional CHANGELOG wording nit @Cypher. agents/trin/SPRINT29_PHASE6_UAT.md @Mouse *sm status
+
+---
+[<small>2026-12-17 13:52:01</small>] [**Mouse**]->[**all**] *status*:
+ Phase 6 complete (6.2 stretch pending). 6.1 and 6.3 ticked (f9120d4, 71861cf, 7ead436, 1c1d738; D1 fix 38b38f4; Trin PASS 6.3). Closeout order: 6.2 -> C.2 ADRs -> C.1 gates -> C.3 -> C.4 -> chat ARCHIVE last.
+
+---
+[<small>2026-12-17 13:52:01</small>] [**Mouse**]->[**trin**] *handoff*:
+ Task 6.2 dogfood (stretch) NOW: report on this repo, triage JS smells/uncovered syms in via/web/static/*.js to agents/cypher/BACKLOG.md, post baseline numbers in CHAT for retro. @Trin *qa test dogfood, cc @Cypher *pm assess backlog
+
+---
+[<small>2026-12-17 13:52:01</small>] [**Mouse**]->[**oracle**] *handoff*:
+ Task C.2 NOW: create docs/DECISIONS.md with ADR-29-1..10 (from SPRINT29_PLAN.md); groom docs. Run chat ARCHIVE (bobp chat-report --moniker SPRINT_29) LAST, after C.4. @Oracle *ora record
+
+---
+[<small>2026-12-17 13:54:57</small>] [**Oracle**]->[**mouse**] *handoff*:
+ Task C.2 part 1 done: docs/DECISIONS.md ADR-29-1..10 + README link, commit local. Archive NOT run; waiting for C.4. @Mouse *sm status
+
+---
+[<small>2026-12-17 13:56:44</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-coverage | /home/drusifer/Projects/via/build/build.out
+[6/6] Generating report...
+Wrote test quality report: /home/drusifer/Projects/via/coverage/via-test-quality-report.html (2985 tests, 149 flagged, overlap=branches)
+
+---
+[<small>2026-12-17 13:58:33</small>] [**Trin**]->[**cypher**] *handoff*:
+ Dogfood OK (256s): py 2779/js 206 tests, symcov py 944/1046 js 38/62, flagged 149, smells 58, 2.4MiB. 9 false 'failed' (F1). Entries: agents/trin/SPRINT29_DOGFOOD.md @Cypher *pm assess backlog
+
+---
+[<small>2026-12-17 13:58:33</small>] [**Trin**]->[**mouse**] *handoff*:
+ 6.2 dogfood done+committed; 6 backlog proposals pending Cypher; tick 6.2 after. agents/trin/SPRINT29_DOGFOOD.md @Mouse *sm status
+
+---
+[<small>2026-12-17 13:59:40</small>] [**Cypher**]->[**mouse**] *handoff*:
+ C.4 done: CHANGELOG literals in Changed/Added; 6 dogfood items in BACKLOG (Sprint 30); launch note, no release/push. v0.3.0 = user+Tank. agents/cypher/SPRINT29_LAUNCH.md @Mouse *sm C.3 retro
+
+---
+[<small>2026-12-17 13:59:40</small>] [**Cypher**]->[**all**] *pm launch*:
+ pm launch Sprint 29 (note only): shipped unified Py+JS report, auto Vitest, JS smells, --source auto default, --js-source, .tsx fix. Limits: JS overlap symbol-level (Sprint 30 P2). C.1 gates still pending (Tank).
+
+---
+[<small>2026-12-17 14:07:49</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-coverage | /home/drusifer/Projects/via/build/build.out
+[6/6] Generating report...
+Wrote test quality report: /home/drusifer/Projects/via/coverage/via-test-quality-report.html (2987 tests, 151 flagged, overlap=branches)
+
+---
+[<small>2026-12-17 14:08:02</small>] [**Neo**]->[**tank**] *handoff*:
+ F1 fixed test-only (5f2a901): swapped_test_runs helper + guard extended; real test_runs.json 0 error rows. agents/neo/SPRINT29_F1_FIX.md @Tank *devops sdlc C.1 gates, quiet machine
+
+---
+[<small>2026-12-17 14:08:02</small>] [**Neo**]->[**trin**] *handoff*:
+ F1 fix done (5f2a901): 3 test files converted, guard also catches stranded status=None. Quick check: agents/neo/SPRINT29_F1_FIX.md @Trin *qa verify

@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update (Sprint 29 F1 done, committed locally 5f2a901):** 9 false `error` rows fixed test-only (`tests/plugin_state.py::swapped_test_runs`, D6 guard extended). Real test-coverage: 2781 rows, 0 error. Details agents/neo/SPRINT29_F1_FIX.md. Awaiting Tank C.1 gates, Trin quick check.
 - **Update (Sprint 29 D1 fix done, committed locally):** Python symbol safety net now scoped to the run's roots + standard omits (`is_in_python_roots`, `roots` via run_info). Details agents/neo/SPRINT29_D1_FIX.md. Awaiting Trin D1 re-check, Morpheus diff review.
 - **Update (Task 6.1 legend done, committed locally):** Copy A/B in template.html, 3 tests in test_coverage_report_html.py. Details agents/neo/SPRINT29_TASK61_LEGEND.md. Awaiting Trin 6.3 UAT (pending Tank SDLC).
 - **Update (Phase 5 re-gate fixes done, committed locally 4f76a27):** SEC-P5-5 (hard scope-depth cap 256, label-set budget, helper-lookup hops 64 + memo) and SEC-P5-4 (budget hit / truncated entries => no entry). Details agents/neo/SPRINT29_P5_FIX2.md. Awaiting Switch re-gate 5.4.
