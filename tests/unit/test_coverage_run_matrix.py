@@ -817,7 +817,9 @@ def _ctx(**kw):
 def test_run_info_for_a_python_only_project_names_only_python():
     ctx = _ctx(plan=js_runner.JsPlan(js_runner.JsDetection()), cov_sources=["app", "lib"])
 
-    assert coverage_run._report_run_info(ctx) == {"python": {"ran": True, "scope": "app, lib"}}
+    assert coverage_run._report_run_info(ctx) == {
+        "python": {"ran": True, "scope": "app, lib", "roots": ["app", "lib"]},
+    }
 
 
 def test_run_info_scope_distinguishes_the_whole_project_forms():

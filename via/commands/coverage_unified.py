@@ -38,6 +38,7 @@ from via.commands.coverage_report import (
     _resolve_shared_fixture_attribution,
     _summarize_kpis,
 )
+from via.commands.source_roots import MAX_ROOT_LENGTH, MAX_ROOTS
 from via.commands.test_languages import ADAPTERS, TestLanguageAdapter
 from via.db.store import DatabaseStore
 from via.services.indexing import PARSE_WARNINGS_KEY
@@ -110,6 +111,24 @@ def _versions_text(versions: Dict[str, str]) -> Optional[str]:
     return ', '.join(parts) or None
 
 
+def _clean_roots(value: Any) -> Optional[List[str]]:
+    """The run's Python source roots: clean, project-relative, de-duplicated and bounded; None when unusable."""
+    if not isinstance(value, list):
+        return None
+    roots: List[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item or len(item) > MAX_ROOT_LENGTH or '\\' in item or '\x00' in item:
+            continue
+        item = item[:-1] if item.endswith('/') else item
+        if item.startswith('/') or any(seg in ('', '.', '..') for seg in item.split('/')):
+            continue
+        if item not in roots:
+            roots.append(item)
+        if len(roots) >= MAX_ROOTS:
+            break
+    return roots or None
+
+
 def normalize_run_info(raw: Optional[Dict[str, Any]], root: Path) -> Optional[Dict[str, Dict[str, Any]]]:
     """Validate what the pipeline says about each language; unknown values degrade, they never raise."""
     if raw is None:
@@ -128,6 +147,7 @@ def normalize_run_info(raw: Optional[Dict[str, Any]], root: Path) -> Optional[Di
             'versions': _clean_versions(info.get('versions')),
             'include': _clean_text(info.get('include'), root, 120),
             'scope': _clean_text(info.get('scope'), root),
+            'roots': _clean_roots(info.get('roots')) if lang == 'python' else None,
         }
     return clean
 
@@ -176,6 +196,7 @@ def _analyze(
     data_ref: Any,
     threshold: float,
     allow_missing_data: bool,
+    source_roots: Optional[Sequence[str]] = None,
 ) -> _Analysis:
     """Classify one language's tests with that language's own overlap pool, threshold and KPIs."""
     result = _Analysis(adapter)
@@ -195,7 +216,7 @@ def _analyze(
         result.data_note = 'branch coverage data is not available for this stale run'
     result.mod_cov = mod_cov
     result.overlap_mode = 'branches' if lang == 'python' else 'symbols'
-    result.sym_net = _compute_symbol_safety_net(store, lang)
+    result.sym_net = _compute_symbol_safety_net(store, lang, roots=source_roots if lang == 'python' else None)
 
     dur_by_id = {t['test_id']: float(t['duration_seconds'] or 0.0) for t in eff}
     out_of_pool = {
@@ -428,7 +449,10 @@ def build_unified_quality_data(
         lang = item['lang']
         adapter = ADAPTERS[lang]()
         data_ref = branch_data_file if lang == 'python' else store
-        analyses[lang] = _analyze(adapter, store, data_ref, thresholds[lang], allow_missing_data=not item['ran'])
+        analyses[lang] = _analyze(
+            adapter, store, data_ref, thresholds[lang], allow_missing_data=not item['ran'],
+            source_roots=((info or {}).get(lang) or {}).get('roots'),
+        )
     if not analyses:
         raise ValueError(
             "No test results to report. Fix: run `via coverage run` (Python and/or JavaScript tests) first."

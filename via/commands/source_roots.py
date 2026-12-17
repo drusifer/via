@@ -15,7 +15,7 @@ import sqlite3
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Tuple
+from typing import Callable, Iterable, Optional, Tuple
 
 from via.core.safe_display import safe_display
 
@@ -67,6 +67,25 @@ def is_excluded_path(rel_path: str) -> bool:
         dirs[0] in NON_SOURCE_DIRS
         or any((d.startswith('.') and d != '..') or d.endswith('.egg-info') for d in dirs)
     )
+
+
+def is_in_python_roots(rel_path: str, roots: Optional[Iterable[str]]) -> bool:
+    """True when a project-relative POSIX path lies under a Python source root (None or `.`: everywhere).
+
+    A root may be a directory, a `.py` module (given with or without the suffix) or a dotted module name.
+    """
+    if roots is None:
+        return True
+    for root in roots:
+        if root == WHOLE_PROJECT:
+            return True
+        names = {root, root + '.py'}
+        if _DOTTED_NAME.match(root):
+            dotted = root.replace('.', '/')
+            names |= {dotted, dotted + '.py'}
+        if any(rel_path == name or rel_path.startswith(name + '/') for name in names):
+            return True
+    return False
 
 
 def _check_characters(value: str) -> None:

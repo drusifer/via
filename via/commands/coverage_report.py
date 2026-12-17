@@ -17,12 +17,12 @@ import sqlite3
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import coverage
 from coverage.results import Numbers
 
-from via.commands.source_roots import JS_NON_SOURCE_DIRS, is_excluded_path
+from via.commands.source_roots import JS_NON_SOURCE_DIRS, is_excluded_path, is_in_python_roots
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
@@ -614,8 +614,25 @@ def _is_javascript_test_path(path: str) -> bool:
     )
 
 
-def _compute_symbol_safety_net(store: DatabaseStore, language: str = 'python') -> Dict[str, Any]:
-    """Summarize production symbol coverage and top 15 uncovered symbols by LOC (one language)."""
+def _is_python_production_path(path: str, roots: Optional[Sequence[str]]) -> bool:
+    """A Python symbol file that is production source: inside the run's roots, outside the standard omits."""
+    return (
+        not path.startswith('tests/')
+        and not path.endswith('conftest.py')
+        and path not in ('<test>', '<coverage>', '<external>')
+        and not is_excluded_path(path)
+        and is_in_python_roots(path, roots)
+    )
+
+
+def _compute_symbol_safety_net(
+    store: DatabaseStore, language: str = 'python', roots: Optional[Sequence[str]] = None
+) -> Dict[str, Any]:
+    """Summarize production symbol coverage and top 15 uncovered symbols by LOC (one language).
+
+    *roots* (Python only) is the run's resolved source scope; None means the whole project. Either way the
+    standard omits (the same ones the module table applies) are dropped.
+    """
     raw_rows = store.get_symbol_coverage_counts_for(language)
     if language == 'javascript':
         prod_rows = [
@@ -626,9 +643,7 @@ def _compute_symbol_safety_net(store: DatabaseStore, language: str = 'python') -
         prod_rows = [
             r
             for r in _drop_redundant_class_rows(raw_rows)
-            if not r['file_path'].startswith('tests/')
-            and not r['file_path'].endswith('conftest.py')
-            and r['file_path'] not in ('<test>', '<coverage>', '<external>')
+            if _is_python_production_path(r['file_path'], roots)
         ]
     all_keys: Set[str] = set()
     covered_keys: Set[str] = set()

@@ -360,10 +360,10 @@ def _scope_text(roots: list[str], whole_project: bool, requested: list[str]) -> 
 
 def _python_run_info(ctx: PipelineContext) -> dict:
     if ctx.run_python and ctx.python_ran:
-        return {
-            'ran': True,
-            'scope': _scope_text(ctx.cov_sources, ctx.whole_project, ctx.requested_sources),
-        }
+        info = {'ran': True, 'scope': _scope_text(ctx.cov_sources, ctx.whole_project, ctx.requested_sources)}
+        if not ctx.whole_project and ctx.cov_sources:
+            info['roots'] = list(ctx.cov_sources)  # the report scopes its symbol safety net to these
+        return info
     if not ctx.run_python:
         return {'ran': False, 'reason': 'disabled', 'detail': 'disabled by --js-only', 'fix': 'via coverage run'}
     return {'ran': False, 'reason': 'no-tests', 'detail': 'pytest collected no tests', 'fix': 'add Python tests (test_*.py)'}

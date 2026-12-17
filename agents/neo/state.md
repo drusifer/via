@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update (Sprint 29 D1 fix done, committed locally):** Python symbol safety net now scoped to the run's roots + standard omits (`is_in_python_roots`, `roots` via run_info). Details agents/neo/SPRINT29_D1_FIX.md. Awaiting Trin D1 re-check, Morpheus diff review.
 - **Update (Task 6.1 legend done, committed locally):** Copy A/B in template.html, 3 tests in test_coverage_report_html.py. Details agents/neo/SPRINT29_TASK61_LEGEND.md. Awaiting Trin 6.3 UAT (pending Tank SDLC).
 - **Update (Phase 5 re-gate fixes done, committed locally 4f76a27):** SEC-P5-5 (hard scope-depth cap 256, label-set budget, helper-lookup hops 64 + memo) and SEC-P5-4 (budget hit / truncated entries => no entry). Details agents/neo/SPRINT29_P5_FIX2.md. Awaiting Switch re-gate 5.4.
 - **Update (Phase 5 gate fixes done, committed locally):** SEC-P5-1 (bounded resolver/analyzer work: step budgets, numeric memo, caps, cumulative path cap, per-scope hook cache, snippet window, 2 MiB file cap), P5-2 (O_NOFOLLOW|O_NONBLOCK + S_ISREG), P5-3 (ImportError/RuntimeError degrade). Details agents/neo/SPRINT29_P5_FIX.md. Awaiting Switch re-gate 5.4; Morpheus R1 diff re-check 4622678 pending.
