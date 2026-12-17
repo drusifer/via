@@ -48,7 +48,7 @@ export function mixed(over = {}) {
   ];
   return {
     generated_at: '2026-12-16 10:00 UTC', overlap_mode: 'branches', overlap_modes: { python: 'branches', javascript: 'symbols' },
-    kpis: kpis({ total_tests: 6, total_dur: 1.5, flagged_count: 3 }),
+    kpis: kpis({ total_tests: 5, total_dur: 1.5, flagged_count: 3 }), // 6 rows: the skipped JS test is outside the total (All filter = total + 1)
     kpis_by_lang: {
       python: kpis({ flagged_count: 1, smelly_count: 1, smelly_flag_count: 0 }),
       javascript: kpis({ total_tests: 3, slow_threshold: 0.1, slow_count: 1, slow_dur: 0.3, flagged_count: 2, failed_count: 1, skipped_count: 1 }),

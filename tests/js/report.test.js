@@ -84,6 +84,14 @@ describe('pure helpers', () => {
     expect(ViaReport.noMatchText(7)).toBe('No tests match the current filters. Clear filters to see all 7 tests.');
   });
 
+  it('writes the nothing-flagged copy for the default view', () => {
+    expect(ViaReport.noFlaggedText('', 3)).toBe('No tests flagged. Select All Tests to see all 3 tests.');
+    expect(ViaReport.noFlaggedText('Python', 3)).toBe('No Python tests flagged. Select All Tests to see all 3 Python tests.');
+    expect(ViaReport.noFlaggedText('JS', 4)).toBe('No JS tests flagged. Select All Tests to see all 4 JS tests.');
+    expect(ViaReport.noFlaggedText('', 1)).toBe('No tests flagged. Select All Tests to see the 1 test.');
+    expect(ViaReport.noFlaggedText('Python', 1)).toBe('No Python tests flagged. Select All Tests to see the 1 Python test.');
+  });
+
   it('treats a failed test as flagged and a skipped one as not', () => {
     expect(ViaReport.isFlagged({ flag: 'ok', failed: true })).toBe(true);
     expect(ViaReport.isFlagged({ flag: 'skipped', skipped: true })).toBe(false);
@@ -382,7 +390,7 @@ describe('language-specific text', () => {
   it('de-emphasises a blended All row in the All view only', () => {
     const r = render(mixed());
 
-    expect(r.text('.kpi-blended')).toContain('All languages (blended): 6 tests');
+    expect(r.text('.kpi-blended')).toContain('All languages (blended): 5 tests (1 skipped)');
     r.click('#lang-filter [data-lang="python"]');
     expect(r.$('.kpi-blended')).toBeNull();
   });
@@ -812,5 +820,95 @@ describe('prototype-safe lookups (Switch P4-3)', () => {
     expect(tr.textContent).toContain('OK'); // unknown flag falls back to the neutral badge
     expect(tr.textContent).toContain('CONSTRUCTOR'); // unknown smell keeps its text label
     expect(r.$$('#scatter-box circle').length).toBeGreaterThan(0);
+  });
+});
+
+describe('empty audit table and counts (Sprint 29 Phase 4: N1, N2, N4)', () => {
+  const noneFlagged = p => ({ ...p, tests: p.tests.map(t => ({ ...t, flag: t.skipped ? 'skipped' : 'ok', failed: false })) });
+  const clearButtons = r => r.$$('.empty-clear');
+  const NO_MATCH = 'No tests match the current filters. Clear filters to see all 6 tests.';
+
+  it('N1: the untouched default view with nothing flagged describes the state and has no button', () => {
+    const r = render(noneFlagged(pythonOnly()));
+
+    expect(r.$$('#tests-tbody [data-lang]')).toHaveLength(0);
+    expect(r.text('#empty-state')).toBe('No tests flagged. Select All Tests to see all 2 tests.');
+    expect(r.$('#empty-state').getAttribute('role')).toBe('status');
+    expect(r.$('#empty-state').getAttribute('tabindex')).toBe('-1');
+    expect(clearButtons(r)).toHaveLength(0);
+  });
+
+  it('N1: names the language when the language filter narrows the default view', () => {
+    const r = render(noneFlagged(mixed()));
+
+    expect(r.text('#empty-state')).toBe('No tests flagged. Select All Tests to see all 6 tests.');
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.text('#empty-state')).toBe('No Python tests flagged. Select All Tests to see all 2 Python tests.');
+    expect(clearButtons(r)).toHaveLength(0);
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.text('#empty-state')).toBe('No JS tests flagged. Select All Tests to see all 4 JS tests.');
+  });
+
+  it('N1: a single test reads "the 1 test"', () => {
+    const p = noneFlagged(pythonOnly());
+    p.tests = p.tests.slice(0, 1);
+
+    expect(render(p).text('#empty-state')).toBe('No tests flagged. Select All Tests to see the 1 test.');
+  });
+
+  it('N1: a search or any non-default chip keeps the no-match copy and the Clear filters button', () => {
+    const r = render(noneFlagged(mixed()));
+
+    r.click('.chip[data-filter="slow-0uniq"]');
+    expect(r.text('#empty-state')).toContain(NO_MATCH);
+    expect(clearButtons(r)).toHaveLength(1);
+    r.click('.chip[data-filter="flagged"]');
+    expect(r.text('#empty-state')).toContain('No tests flagged.');
+    const search = r.$('#search-input');
+    search.value = 'zzz-no-such-test';
+    search.dispatchEvent(new r.w.Event('input', { bubbles: true }));
+    expect(r.text('#empty-state')).toContain(NO_MATCH);
+    expect(clearButtons(r)).toHaveLength(1);
+  });
+
+  it('N1: Select All Tests (the All chip) shows every test again', () => {
+    const r = render(noneFlagged(pythonOnly()));
+    allChips(r);
+
+    expect(r.rows()).toHaveLength(2);
+    expect(r.$('#empty-state')).toBeNull();
+  });
+
+  it('N2: the overlap note keeps the fixture-sharing sentence in every view', () => {
+    const tail = 'Check Asserts & the named faster neighbor before deleting — high overlap with distinct assertions is a fixture-sharing candidate.';
+    const py = render(pythonOnly());
+    expect(py.text('#overlap-note')).toMatch(/^Overlap \(branches\) = highest Jaccard similarity \(or strict subset SUB\) against a faster test\. /);
+    expect(py.text('#overlap-note').endsWith(tail)).toBe(true);
+
+    const mix = render(mixed());
+    expect(mix.text('#overlap-note').endsWith(tail)).toBe(true);
+    mix.click('#lang-filter [data-lang="javascript"]');
+    expect(mix.text('#overlap-note').endsWith(tail)).toBe(true);
+    expect(mix.$('#overlap-js-note').hidden).toBe(false);
+  });
+
+  it('N4: the header and blended line show the skipped delta so the total adds up to the All filter', () => {
+    const r = render(mixed());
+
+    expect(r.text('#gen-meta')).toContain('• 5 tests (1 skipped) •');
+    expect(r.buttons()[0].textContent).toBe('All (6)');
+    expect(r.text('.kpi-blended')).toContain('All languages (blended): 5 tests (1 skipped) •');
+    expect(r.text('.lang-kpis[data-lang="javascript"]')).toContain('1 skipped (not counted)');
+  });
+
+  it('N4: a report with no uncounted skipped tests keeps the plain count', () => {
+    const py = render(pythonOnly());
+    expect(py.text('#gen-meta')).toContain('• 2 tests •');
+    expect(py.text('#gen-meta')).not.toContain('skipped');
+
+    const skippedPy = pythonOnly();
+    skippedPy.tests.push(row(PY + 'test_skipped', 'python', { status: 'skip', skipped: true, flag: 'ok', dur: 0 }));
+    skippedPy.kpis = kpis({ total_tests: 3 }); // Python skipped tests are inside total_tests
+    expect(render(skippedPy).text('#gen-meta')).not.toContain('skipped');
   });
 });

@@ -104,6 +104,15 @@ test.describe('language filter in a real browser', () => {
     await expect(page.locator('#lang-filter-row')).toBeHidden();
     await expect(page.locator('.lang-banner')).toHaveCount(0);
   });
+
+  test('a healthy Python-only report describes the empty Flagged view and offers no Clear filters button (N1)', async ({ page }) => {
+    const healthy = pythonOnly();
+    healthy.tests = healthy.tests.map(t => ({ ...t, flag: 'ok', failed: false }));
+    await page.goto(page_for('healthy', healthy));
+
+    await expect(page.locator('#empty-state')).toHaveText('No tests flagged. Select All Tests to see all 2 tests.');
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  });
 });
 
 test.describe('hostile payload in a real browser', () => {

@@ -93,6 +93,13 @@
 
   const noMatchText = total => `No tests match the current filters. Clear filters to see all ${total} tests.`;
 
+  /** The default Flagged view with nothing flagged: describes the state instead of offering a filter to clear. */
+  const noFlaggedText = (label, n) => {
+    const scope = label ? `${label} tests` : 'tests';
+    const all = n === 1 ? `the 1 ${label ? `${label} test` : 'test'}` : `all ${n} ${scope}`;
+    return `No ${scope} flagged. Select All Tests to see ${all}.`;
+  };
+
   const scopeLine = text => `Source scope: ${text || 'not recorded'}`;
 
   const num = (v, d) => (Number.isFinite(Number(v)) && v !== null ? Number(v).toFixed(d) : '—');
@@ -187,6 +194,12 @@
 
     const inView = lang => state.lang === 'all' || state.lang === lang;
     const viewTests = () => tests.filter(t => inView(t.lang));
+    /** `13 tests`, or `13 tests (1 skipped)` when skipped tests are outside the total so it still adds up to the All filter count. */
+    const testsLabel = () => {
+      const uncounted = tests.filter(t => t.skipped && SKIPPED_NOT_COUNTED.indexOf(t.lang) >= 0).length;
+      const total = `${Number(k0.total_tests || 0).toLocaleString()} tests`;
+      return uncounted ? `${total} (${uncounted} skipped)` : total;
+    };
     const viewLangs = () => languages.filter(l => inView(l.id));
     const nameOf = id => (entryOf(id) && entryOf(id).name) || LANG_NAME[id];
     const langBadge = lang => el('span', { class: 'badge b-lang', title: nameOf(lang), 'aria-label': nameOf(lang), 'data-lang': lang }, LANG_BADGE[lang]);
@@ -202,7 +215,7 @@
       const modes = DATA.overlap_modes && multi
         ? Object.entries(DATA.overlap_modes).map(([l, m]) => `${m} (${nameOf(safeLang(l))})`).join(', ')
         : DATA.overlap_mode;
-      $('gen-meta').textContent = `Generated ${DATA.generated_at} • ${Number(k0.total_tests || 0).toLocaleString()} tests • ${k0.total_dur}s total • overlap: ${modes}`;
+      $('gen-meta').textContent = `Generated ${DATA.generated_at} • ${testsLabel()} • ${k0.total_dur}s total • overlap: ${modes}`;
       const scope = DATA.source_scope && Object.keys(DATA.source_scope).length ? DATA.source_scope : null;
       let text = null;
       if (scope) {
@@ -397,7 +410,7 @@
       });
       if (state.lang === 'all') {
         const flagged = tests.filter(isFlagged).length;
-        grid.appendChild(el('div', { class: 'kpi-blended', text: `All languages (blended): ${Number(k0.total_tests || 0).toLocaleString()} tests • ${k0.total_dur}s total • ${flagged} flagged. Per-language cards above use each language's own slow threshold.` }));
+        grid.appendChild(el('div', { class: 'kpi-blended', text: `All languages (blended): ${testsLabel()} • ${k0.total_dur}s total • ${flagged} flagged. Per-language cards above use each language's own slow threshold.` }));
       }
     }
 
@@ -480,6 +493,10 @@
         const text = languageEmptyText(viewLangs()[0]);
         if (text) return { text, clear: false };
       }
+      if (!state.q && state.flag === 'flagged') {
+        const label = state.lang === 'all' ? '' : FILTER_LABEL[state.lang];
+        return { text: noFlaggedText(label, viewTests().length), clear: false };
+      }
       return { text: noMatchText(tests.length), clear: true };
     }
 
@@ -547,7 +564,7 @@
         el('em', { text: 'faster' }),
         ' test. Check ',
         el('strong', { text: 'Asserts' }),
-        ' & the named faster neighbor before deleting; different assertions can justify an overlapping test.');
+        ' & the named faster neighbor before deleting — high overlap with distinct assertions is a fixture-sharing candidate.');
     }
 
     // ---- files, symbol lookup, safety net, comparison ----------------------------------------
@@ -1036,7 +1053,7 @@
   }
 
   root.ViaReport = {
-    initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, scopeLine,
+    initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, noFlaggedText, scopeLine,
     isFlagged, langOfId, own, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
   };
 }(typeof window !== 'undefined' ? window : globalThis));
