@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update (Phase 5 Task 5.2 done, committed locally):** `via/parsers/js_test_analyzer.py` + `js_test_ids.py`, `JavaScriptAdapter.test_ast_info` wired, `SMELL_META` +`no-matcher`/`not-throw-only`; oracle corpus (js/ts/tsx/sweep) green, 10,000-deep fixtures pass, no recursion. Details agents/neo/SPRINT29_TASK52.md. Awaiting Trin UAT 5.3 (zero-FP on tests/js; 3 predicted true hits) and Switch 5.4.
 - **Update (Phase 4 N1/N2/N4 fixed, committed locally 118a23c):** nothing-flagged empty copy, fixture-sharing sentence restored, header `N tests (M skipped)`. Details agents/neo/SPRINT29_PHASE4_N_FIX.md. Awaiting Smith text re-check, Trin cc.
 - **Update (Phase 3 round 2 done):** D6 (test cleared real plugin state; fixed + autouse guard; `via coverage run` now 2299 tests -> 2299 test_runs), D1b (arrow header line credited), S-N (`read_file_under`). Awaiting Trin UAT 3.5 and Switch S-N check.
 - **Update (Phase 3 review fixes done, committed locally):** Morpheus 1-3 + nits, Switch S-I/S-J/S-K/S-L, Trin D1/D2/D4/D5 (D3 via S-I). Details in task.md Task 3.2 note. Setup .mjs changed (mid-line function starts; pins regenerated; scan-js now 25 warnings, benign numeric indexing, Switch to triage). Awaiting Switch re-gate 3.4 and Trin re-verify.
