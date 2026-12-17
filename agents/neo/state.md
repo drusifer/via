@@ -17,6 +17,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Working tree has only uncommitted checkpoint edits (`agents/CHAT.md`, `agents/neo/state.md`, `agents/tank/state.md`).
 
 ## Current Task
+- **Update (Sprint 30 JS false positives done, committed locally 48532e2 + de0fe8b):** Part B auto-scope exclusions (`is_js_auto_excluded`, report scoped to run roots) and Part A module-pattern symbols (`via/parsers/_js_scopes.py`, shared by parser and `js_body_ranges`). Slice 7 skipped and logged. Details agents/neo/JS_FALSE_POSITIVES_IMPL.md. Awaiting Switch scoped review, then Trin dogfood rerun (A10); Cypher/Oracle docs, CHANGELOG, ADR-30-1/2.
 - **Update (Sprint 29 F1 done, committed locally 5f2a901):** 9 false `error` rows fixed test-only (`tests/plugin_state.py::swapped_test_runs`, D6 guard extended). Real test-coverage: 2781 rows, 0 error. Details agents/neo/SPRINT29_F1_FIX.md. Awaiting Tank C.1 gates, Trin quick check.
 - **Update (Sprint 29 D1 fix done, committed locally):** Python symbol safety net now scoped to the run's roots + standard omits (`is_in_python_roots`, `roots` via run_info). Details agents/neo/SPRINT29_D1_FIX.md. Awaiting Trin D1 re-check, Morpheus diff review.
 - **Update (Task 6.1 legend done, committed locally):** Copy A/B in template.html, 3 tests in test_coverage_report_html.py. Details agents/neo/SPRINT29_TASK61_LEGEND.md. Awaiting Trin 6.3 UAT (pending Tank SDLC).
