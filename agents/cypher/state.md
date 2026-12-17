@@ -13,6 +13,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 - **2026-12-16:** CONFIRMED Morpheus's STORY-VIA-289 AC4 amendment (JS overlap by covered-symbol sets, required on-page warning wording, union-of-lines count dropped). Recorded in SPRINT29_USER_STORIES.md (AC4 + non-goals) and BACKLOG.md (Sprint 30: line-level JS overlap, P2).
 
+- **2026-12-17:** Decided Sprint 29 Phase 4 N1-N4 (agents/cypher/SPRINT29_PHASE4_DECISIONS.md); handed to Neo *swe fix, Smith text re-check after.
+
 ## Current Task
 - **Status:** In progress (Sprint 29 story drafting complete)
 - **Assigned to:** Cypher
@@ -28,4 +30,4 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Planned work:** Switch gate, Mouse task board in `task.md`.
 
 ---
-*Last updated: 2026-12-16*
+*Last updated: 2026-12-17*
