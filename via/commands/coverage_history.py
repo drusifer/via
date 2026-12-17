@@ -14,11 +14,15 @@ TLDR:
 
 import hashlib
 import json
+import math
 import os
 import re
 import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
+
+from via.core.safe_write import UnsafePathError, write_via_file
+from via.core.untrusted_json import UntrustedJsonError, is_clean_string, load_untrusted_json
 
 HISTORY_FILE = 'coverage_history.json'
 LEGACY_SCOPE = 'not recorded'
@@ -26,6 +30,103 @@ _WORKER_FILE = re.compile(r'[0-9]+-[0-9a-f]+\.json')
 _LANGUAGE_NAMES = {'python': 'Python', 'javascript': 'JavaScript'}
 _WHOLE_PROJECT = 'whole project'
 _MAX_FINGERPRINT_FILE = 16 * 1024 * 1024
+MAX_HISTORY_BYTES = 16 * 1024 * 1024
+MAX_HISTORY_ITEMS = 200_000
+_FLAGS = frozenset({
+    'failed', 'slow-zero', 'slow-low', 'slow-overlap', 'slow-0uniq', 'mocks-only', 'smelly-assert', 'ok', 'skipped',
+})
+_NUMBER_FIELDS = ('cov_pct', 'total_dur', 'slow_dur')
+_COUNT_FIELDS = ('slow_count', 'flagged_count', 'total_tests', 'covered_symbols')
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _clean_scatter(value: Any) -> List[List[Any]]:
+    """Only well-formed `[test_id, dur, cov, flag]` points; the report embeds them, so each one is checked."""
+    if not isinstance(value, list):
+        return []
+    points = []
+    for item in value[:MAX_HISTORY_ITEMS]:
+        if (
+            isinstance(item, list) and len(item) == 4 and is_clean_string(item[0], 1024)
+            and _is_number(item[1]) and item[1] >= 0 and _is_number(item[2]) and item[2] >= 0
+            and isinstance(item[3], str) and item[3] in _FLAGS
+        ):
+            points.append(item)
+    return points
+
+
+def _clean_by_lang(value: Any) -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(value, dict):
+        return out
+    for lang, entry in value.items():
+        if lang in _LANGUAGE_NAMES and isinstance(entry, dict) and all(
+            _is_number(entry.get(k)) for k in ('total_tests', 'total_dur', 'slow_dur', 'flagged_count')
+        ):
+            out[lang] = {k: entry[k] for k in ('total_tests', 'total_dur', 'slow_dur', 'flagged_count')}
+    return out
+
+
+def _clean_snapshot(raw: Any) -> Optional[Dict[str, Any]]:
+    """A snapshot read from disk reduced to the fields that validate; None when it is not an object.
+
+    A bad field is dropped (the comparison then uses its default), never raised on.
+    """
+    if not isinstance(raw, dict):
+        return None
+    if not _is_number(raw.get('total_dur')):
+        return None  # not a usable snapshot: treat as no previous results
+    snap: Dict[str, Any] = {k: raw[k] for k in _NUMBER_FIELDS if _is_number(raw.get(k))}
+    snap.update({k: raw[k] for k in _COUNT_FIELDS if _is_number(raw.get(k))})
+    keys = raw.get('covered_keys')
+    if isinstance(keys, list):
+        snap['covered_keys'] = [k for k in keys[:MAX_HISTORY_ITEMS] if is_clean_string(k, 2048)]
+    files = raw.get('file_durations')
+    if isinstance(files, dict):
+        snap['file_durations'] = {
+            k: v for k, v in list(files.items())[:MAX_HISTORY_ITEMS] if is_clean_string(k, 1024) and _is_number(v)
+        }
+    snap['scatter_points'] = _clean_scatter(raw.get('scatter_points'))
+    by_lang = _clean_by_lang(raw.get('by_lang'))
+    if by_lang:
+        snap['by_lang'] = by_lang
+    scope = raw.get('source_scope')
+    if isinstance(scope, dict):
+        clean = {k: v for k, v in scope.items() if k in _LANGUAGE_NAMES and is_clean_string(v, 2048)}
+        if clean:
+            snap['source_scope'] = clean
+    return snap
+
+
+def read_state(root: Path) -> Dict[str, Any]:
+    """The history file as `{current_hash, current, previous}`; anything unreadable or malformed is "no history".
+
+    The file is untrusted (a repository can ship `.via/`): no symlink is followed, the size is capped and every
+    field is validated.
+    """
+    try:
+        raw = load_untrusted_json(root / '.via' / HISTORY_FILE, MAX_HISTORY_BYTES)
+    except (UntrustedJsonError, OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    digest = raw.get('current_hash')
+    return {
+        'current_hash': digest if is_clean_string(digest, 64) else None,
+        'current': _clean_snapshot(raw.get('current')),
+        'previous': _clean_snapshot(raw.get('previous')),
+    }
+
+
+def _write_state(root: Path, state: Dict[str, Any]) -> None:
+    """Write the history without following links; a refusal only means no history is kept this run."""
+    try:
+        write_via_file(root, (HISTORY_FILE,), json.dumps(state))
+    except (UnsafePathError, OSError):
+        pass
 
 
 def _hash_file(digest, path: str) -> None:
@@ -229,15 +330,7 @@ def update_history(
     source_scope: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Compare against the prior run idempotently (rotates the snapshot only when the fingerprint changes)."""
-    hist_path = root / '.via' / HISTORY_FILE
-    state: Dict[str, Any] = {}
-    if hist_path.is_file():
-        try:
-            state = json.loads(hist_path.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            state = {}
-    if not isinstance(state, dict):
-        state = {}
+    state = read_state(root)
 
     legacy_total = (
         kpis['slow_zero_count'] + kpis['slow_low_count'] + kpis['slow_overlap_count']
@@ -271,12 +364,10 @@ def update_history(
             'current': snapshot,
             'previous': prev,
         }
-        hist_path.parent.mkdir(parents=True, exist_ok=True)
-        hist_path.write_text(json.dumps(state), encoding='utf-8')
+        _write_state(root, state)
     elif not (cur and cur.get('scatter_points') and cur.get('file_durations')):
         state['current'] = snapshot
-        hist_path.parent.mkdir(parents=True, exist_ok=True)
-        hist_path.write_text(json.dumps(state), encoding='utf-8')
+        _write_state(root, state)
 
     if not isinstance(prev, dict) or not prev:
         return _no_previous()

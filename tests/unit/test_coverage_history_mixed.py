@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+import pytest
+
 from tests.unit.test_coverage_report_unified import _write_js, _write_python
 from tests.unit.test_coverage_report_unified import root  # noqa: F401  (fixture)
 from via.commands import coverage_history as hist
@@ -201,3 +203,94 @@ def test_two_unified_runs_record_languages_and_notice_a_scope_change(root):  # n
     assert set(cmp["by_lang"]) == {"python", "javascript"}
     assert "source scope changed (was Python: app; JavaScript: src," in cmp["source_scope"]["message"]
     assert second["source_scope"] == {"python": "app", "javascript": "src, lib"}
+
+
+# --- the history file is untrusted input (Switch P4-1) ------------------------------------------
+
+def _hist(tmp_path):
+    return tmp_path / ".via" / hist.HISTORY_FILE
+
+
+def _write_hist(tmp_path, snapshot, **extra):
+    (tmp_path / ".via").mkdir(exist_ok=True)
+    _hist(tmp_path).write_text(json.dumps({"current_hash": "old", "current": snapshot, "previous": None, **extra}))
+
+
+@pytest.mark.parametrize("bad", [
+    {"scatter_points": [None]},
+    {"total_dur": []},
+    {**_legacy_snapshot(), "total_dur": []},
+    {"total_dur": "x", "cov_pct": 1},
+    [None],
+    "text",
+    None,
+])
+def test_a_malformed_previous_snapshot_means_no_previous_results_not_a_traceback(tmp_path, bad):
+    (tmp_path / ".via").mkdir()
+    _hist(tmp_path).write_text(json.dumps({"current_hash": "old", "current": bad, "previous": bad}))
+
+    result = _run(tmp_path)
+
+    assert result["has_previous"] is False and result["comparison"] is None
+
+
+def test_bad_fields_of_a_good_snapshot_are_dropped_and_the_comparison_still_works(tmp_path):
+    snap = {
+        **_legacy_snapshot(), "by_lang": {"python": 1, "ruby": {"total_tests": 1}}, "covered_keys": [[1], "app.py:alpha", None],
+        "file_durations": {"t.py": "slow", "u.py": 2.0}, "slow_dur": [], "source_scope": {"python": ["x"]},
+        "scatter_points": [None, ["a", "x", 1, "constructor"], ["t.py::a", 1.0, 1, "ok"], ["b", 1, 1, "__proto__"], ["c", -1, 1, "ok"]],
+    }
+    _write_hist(tmp_path, snap)
+
+    cmp = _run(tmp_path, scope={"python": "whole project (fallback)"})["comparison"]
+
+    assert cmp["prev_scatter"] == [["t.py::a", 1.0, 1, "ok"]]
+    assert cmp["by_lang"]["python"]["total_dur"]["before"] == 4.0  # `by_lang` was invalid: read as Python-only
+    assert cmp["source_scope"]["was"] == hist.LEGACY_SCOPE
+
+
+@pytest.mark.parametrize("flag", ["constructor", "__proto__", "toString", "", None, 5])
+def test_every_embedded_scatter_point_has_a_known_flag(tmp_path, flag):
+    _write_hist(tmp_path, {**_legacy_snapshot(), "scatter_points": [["t.py::a", 1.0, 1, flag], ["t.py::b", 1.0, 1, "slow-low"]]})
+
+    assert _run(tmp_path)["comparison"]["prev_scatter"] == [["t.py::b", 1.0, 1, "slow-low"]]
+
+
+@pytest.mark.parametrize("text", ["{not json", "[1,2]", "NaN", '{"current": {"total_dur": NaN}}', "[" * 5000, ""])
+def test_unparseable_history_is_no_history(tmp_path, text):
+    (tmp_path / ".via").mkdir()
+    _hist(tmp_path).write_text(text)
+
+    assert _run(tmp_path)["has_previous"] is False
+    assert json.loads(_hist(tmp_path).read_text())["current"]["total_tests"] == 10  # and a fresh one is written
+
+
+def test_a_symlinked_history_file_is_neither_read_nor_overwritten(tmp_path):
+    (tmp_path / ".via").mkdir()
+    victim = tmp_path / "victim.json"
+    victim.write_text(json.dumps({"current_hash": "x", "current": _legacy_snapshot(), "previous": None}))
+    _hist(tmp_path).symlink_to(victim)
+    before = victim.read_text()
+
+    result = _run(tmp_path)
+
+    assert result["has_previous"] is False  # not followed on read
+    assert victim.read_text() == before  # not followed on write
+    assert _hist(tmp_path).is_symlink()
+
+
+def test_an_oversized_history_file_is_not_read(tmp_path):
+    (tmp_path / ".via").mkdir()
+    with open(_hist(tmp_path), "wb") as handle:
+        handle.write(b'{"current_hash": "x", "pad": "' + b"a" * (hist.MAX_HISTORY_BYTES + 10) + b'"}')
+
+    assert hist.read_state(tmp_path) == {}
+    assert _run(tmp_path)["has_previous"] is False
+
+
+def test_the_history_file_is_written_privately_and_atomically_replaced(tmp_path):
+    _run(tmp_path, "h1")
+    _run(tmp_path, "h2")
+
+    assert oct(_hist(tmp_path).stat().st_mode & 0o777) == "0o600"
+    assert json.loads(_hist(tmp_path).read_text())["previous"]["total_tests"] == 10
