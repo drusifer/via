@@ -48,3 +48,7 @@
 - **Option A (HCI Focus)**: Boolean operators in queries (`AND`, `OR`, `NOT`).
 - **Option B (Architecture Tech Debt — Tier 2)**: Address `docs/DOMAIN.md` §3 drifts (`DatabaseStore` split, `SymbolType` alignment, `MatchRecord` decoupling, unified `Relation` API).
 - **Option C (Developer Productivity)**: Git history integration (`git blame` / commit ranges) or Cross-project queries.
+
+### Sprint 30 candidates (from Sprint 29 Gate 2)
+- [ ] **`--js-granularity file`** (opt-in coarse JS capture for very large jsdom suites). Per-test capture costs about 6.6-8 ms/test (about 8 s at 1000 tests; budget is unbounded off this repo, ADR-29-1 A1). Needs a UX decision: file-level `<test>` symbols, no per-test efficiency. Source: Smith R7 re-gate, Morpheus A1.
+- [ ] **Quieter "Python not run" notice for JS-only projects** (Smith Gate 4 N9). When Python was not run only because the project has no pytest tests, show a single low-key note instead of a banner plus a `Python (0)` filter button.

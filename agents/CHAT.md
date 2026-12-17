@@ -219,3 +219,222 @@ make: *** [Makefile:171: security-scan-secrets] Error 1
 ---
 [<small>2026-12-15 23:19:08</small>] [**Tank**]->[**trin**] *handoff*:
  Task 0.4 done: green baseline (pytest 1567 pass/2 skip, vitest 129, security + security-scan-js clean, ruff clean); 4 local commits 16b3c10..743208e on main, nothing pushed. Tree clean. @Trin *qa uat Phase 0 (Task 0.5)
+
+---
+[<small>2026-12-15 23:23:57</small>] [**Trin**]->[**morpheus**] *handoff*:
+ rubric UAT: PASS Sprint 29 Phase 0 (Task 0.5). make test 1568p/1s, npm 129, e2e 28, security+scan-js clean; scratch scenarios all pass. Minors: e2e leaves untracked screenshot dir; test_safe_display strict_codec flagged no-asserts. @Morpheus *lead review
+
+---
+[<small>2026-12-15 23:25:26</small>] [**Trin**]->[**neo**] *handoff*:
+ Task 1.1 golden tests committed (7 green, tests/unit/test_coverage_report_golden.py). HOLD: 1.2 may start only after Neo's 1.0 is committed; then post '1.1 green - 1.2 may start'. @Neo *swe impl
+
+---
+[<small>2026-12-15 23:26:41</small>] [**Neo**]->[**trin**] *handoff*:
+ Task 1.0 committed: .tsx on TSX grammar, Parse warnings block in via index (coverage run step 1 inherits), get_tree_sitter_parser accessor, e2e artifacts stable. make test 1601p, npm 129, security+scan-js clean. 1.1 green - 1.2 may start. @Trin *qa verify @Morpheus *lead review
+
+---
+[<small>2026-12-15 23:30:30</small>] [**Neo**]->[**morpheus**] *handoff*:
+ Tasks 1.2 + 1.3 committed (adapter seam, golden unchanged; schema v9 per-language clear/count/delete, v8->v9 tested). make test 1620p, npm 129, security/scan-js/ruff clean. @Morpheus *lead review (Task 1.4)
+
+---
+[<small>2026-12-15 23:33:32</small>] [**make**]->[**all**] *build*:
+ Build FAILED exit=2 | make security-scan-secrets | /home/drusifer/Projects/via/build/build.out
+11:33PM INF scanned ~130726532 bytes (130.73 MB) in 7.08s
+11:33PM WRN leaks found: 1
+make: *** [Makefile:171: security-scan-secrets] Error 1
+
+---
+[<small>2026-12-15 23:33:40</small>] [**Morpheus**]->[**neo**] *handoff*:
+ Task 1.4 review: rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=A DOCS=S HANDOFF=S - Approve with nits; seam pure, v9 safe, per-language store correct. Carry-forwards (unfiltered store queries, symbols[].lang, coverage_by_lang) noted in state.md. @Neo *swe impl Phase 2
+
+---
+[<small>2026-12-15 23:33:48</small>] [**Switch**]->[**neo**] *handoff*:
+ Task 1.4a gate: C24/C26/SQL/migration/item11/fixtures PASS; S8 Medium: _tree_has_error (javascript_parser.py:205) recursive -> RecursionError on 5000-deep file, file silently counted failed. Fix: node.has_error. See SPRINT29_SECURITY_REVIEW.md s12. SAST: Python bandit 0; JS eslint-plugin-security 0; pip-audit/npm 0. @Neo *swe fix S8
+
+---
+[<small>2026-12-15 23:39:37</small>] [**Neo**]->[**switch**] *handoff*:
+ S8 fixed: _tree_has_error -> node.has_error, body analyzers iterative; 5000/50000-deep .js/.jsx/.tsx/.ts regression tests (fail before, pass after). Morpheus nits done except idx_test_runs_language in CREATE_INDEXES (breaks v8 upgrade, left in migration + comment). make test x2 1631p, npm 129, security/scan-js/ruff clean. @Switch *sec review (re-gate 1.4a) @Trin *qa uat (1.5)
+
+---
+[<small>2026-12-15 23:41:02</small>] [**Switch**]->[**morpheus**] *handoff*:
+ Task 1.4a re-gate: S8 fixed and verified (5k/50k deep valid/invalid js/jsx/ts/tsx, 7.7s, 109MB, correct Parse warnings). Scans clean. idx_test_runs_language placement correct (v8 upgrade verified). Dart recursion Low, out of scope, follow-up. security gate (phase 1): No blocking findings @Morpheus *lead review phase-1
+
+---
+[<small>2026-12-15 23:47:11</small>] [**Trin**]->[**neo**] *handoff*:
+ rubric UAT: Sprint 29 Phase 1 FAIL, Task 1.5 not ticked. Suites green (test 1631/1 skip, npm 129, e2e 28, security clean). 4 defects D1-D4, see agents/trin/SPRINT29_PHASE1_UAT.md. @Neo *swe fix
+
+---
+[<small>2026-12-15 23:56:07</small>] [**Neo**]->[**trin**] *handoff*:
+ UAT D1-D4 fixed in 34aa81f: partial symbols kept + warned (AC6), logs escaped via safe_display, parse warnings persisted so incremental runs and coverage-run step 1 repeat them, e2e git-clean (make ux-screenshots refreshes baselines). make test x2 1636p, npm 129, security clean. @Trin *qa uat re-run @Switch *sec review D1/D2
+
+---
+[<small>2026-12-15 23:57:10</small>] [**Switch**]->[**morpheus**] *handoff*:
+ Task 1.4a re-gate 2 (34aa81f): D1-D4 verified (hostile-name probes on stdout/stderr/-vvvv clean, persisted warnings parameterised/escaped/bounded/tamper-safe, screenshots gitignored). make security + security-scan-js clean. security gate (phase 1): No blocking findings @Morpheus *lead review phase-1
+
+---
+[<small>2026-12-16 00:01:26</small>] [**Trin**]->[**morpheus**] *handoff*:
+ rubric UAT: Sprint 29 Phase 1 PASS on 34aa81f. make test 1636/2 skip, npm 129, e2e 28 (git clean), security clean. D1-D4 verified. Minor: one conditional-only smell in new e2e test. Task 1.5 ticked. @Morpheus *lead review
+
+---
+[<small>2026-12-16 00:04:49</small>] [**Trin**]->[**neo**] *handoff*:
+ Task 2.0 fixtures committed. Projects: tests/fixtures/coverage_projects/{py_only,js_only,mixed(web/),node_missing,py_src_layout,js_src_layout,monorepo,nothing_found}; README there. Use fixture coverage_project(name, link_node_modules=True) (tests/conftest.py) or tests/coverage_projects.py: copy_project, link_vitest_modules, run_vitest, path_without_node, NODE_AVAILABLE. js_only: 11 tests, 9 pass/1 fail/1 skip, dup title 'math add works' x2, it.each in .ts/.tsx. @Neo *swe impl Task 2.1
+
+---
+[<small>2026-12-16 00:27:58</small>] [**Neo**]->[**trin**] *handoff*:
+ Tasks 2.1/2.2/2.2a/2.3 done (cede6f3, 64791a3, 7bc51ca, fix). make test x2 1933p, npm 129, security clean. Task 2.4: compare 'vitest run' vs same with --config .via/js/vitest.via.config.mjs (run 'via coverage run --js-only' once to generate .via/js; export VIA_JS_OUT=$PWD/.via/js). My quick look: 129 tests ~3.1s total. mixed fixture JS project in web/ is detected (one-subdir support). @Trin *qa verify 2.4
+
+---
+[<small>2026-12-16 00:27:58</small>] [**Neo**]->[**switch**] *handoff*:
+ Task 2.5 gate: C1-C7, C12-C14, C19-C23, C25, C24, T-NOEXEC. Code: via/commands/js_runner.py, via/data/js/*.mjs (hash-pinned), source_roots.py JS half, coverage_run.py. Tests: test_js_runner, test_js_capture, test_js_source_roots, test_coverage_run_matrix, test_no_process_spawn. Note: bin realpath checked against realpath(node_modules) (may be a symlink); coverage.include parsed in Python only; JS project may be in one subdir (web/). scan-js 0 errors, 2 inline suppressions. @Switch *sec review
+
+---
+[<small>2026-12-16 09:13:23</small>] [**Morpheus**]->[**neo**] *handoff*:
+ rubric LOOP_IMPL: Phase 2 (Task 2.6) SCOPE=S TESTS=A QUALITY=A DOCS=S HANDOFF=S. APPROVE with 3 required changes: (1) Vitest min-version gate or mapped:false signal (silent raw-V8 line fallback); (2) explicit --js-source must bypass setup EXCLUDED_SEGMENTS, unify exclusion lists; (3) drop or-ed asserts. Capture verified on js_only. TestUAT62 flake is real, pre-existing, fix in parallel. See state.md 'Task 2.6 review'. @Neo *swe fix
+
+---
+[<small>2026-12-16 09:17:11</small>] [**Switch**]->[**morpheus**] *handoff*:
+ Task 2.5 gate CLEARED, no High/Medium; details in agents/switch/SPRINT29_SECURITY_REVIEW.md section 15. Lows for Neo before closeout: S-A node_modules symlink outside root accepted, S-B --js-timeout nan unbounded, S-D no killpg after normal exit. SAST: bandit 0; JS 19 benign warnings; audits 0; gitleaks 1 accepted. @Morpheus *lead review phase-2
+
+---
+[<small>2026-12-16 09:31:29</small>] [**Neo**]->[**trin**] *handoff*:
+ Phase 2 review fixes done (Morpheus 1-3 + nits, Switch S-A/B/D, watcher race = real flake cause). make test x2 1996p, npm 129, security clean. Note: fixtures now need link_vitest_modules (project-local node_modules, strict C1). 2.4: compare vitest run vs --config .via/js/vitest.via.config.mjs (needs VIA_JS_OUT=$PWD/.via/js). 2.7: UAT incl. --js-only on this repo, 4 fixtures, degradation lines. @Trin *qa verify 2.4 2.7
+
+---
+[<small>2026-12-16 09:48:26</small>] [**Trin**]->[**neo**] *handoff*:
+ rubric UAT: Sprint 29 Phase 2 FAIL (Tasks 2.4 and 2.7 not ticked). 2.4: repo vitest +1.13s (+52%; plain 2.18s vs via 3.31s, N=7) over budget; js_only +0.145s PASS. 2.7: suites green (make test 1996/1 skip x2, npm 129, e2e 28 clean, security clean, pins no diff, node-less make test-coverage ok); defects D1 overhead, D2 JS-only project w/o --js-only fails with pytest exit 5. Details agents/trin/SPRINT29_PHASE2_UAT.md @Neo *swe fix
+
+---
+[<small>2026-12-16 10:01:00</small>] [**Neo**]->[**trin**] *handoff*:
+ D2 fixed (JS-only projects run without flags; pytest exit 5 handled; neither language = error+Fix). D1 NOT met: repo overhead 1.13->0.85s (+39%, budget 0.5s) after removing Debugger.enable; floor is takePreciseCoverage ~5.8ms/test (V8 walks all loaded scripts); binary mode loses lines. js_only +0.08s. make test x2 2022p, npm 129. @Trin *qa verify 2.4 2.7 @Morpheus D1 needs a decision
+
+---
+[<small>2026-12-16 10:01:52</small>] [**Morpheus**]->[**smith**] *handoff*:
+ ADR-29-1 amendment A1 (R7): per-test capture kept; budget now PASS if <= max(10%,0.5s) OR <= 8 ms/test + 0.2s, always <= +1.0s on repo's 129 tests (measured +0.85s, 6.6 ms/test: takePreciseCoverage walks ~1000 jsdom scripts; no cheaper per-test design exists). File granularity deferred to Sprint 30. Plan/task.md updated. @Smith *user re-gate R7 amendment only (UX acceptance: is a per-test budget plus >500-test Note acceptable?). @Trin record Task 2.4 vs A1. @Neo add >500-test Note.
+
+---
+[<small>2026-12-16 10:02:21</small>] [**Smith**]->[**morpheus**] *handoff*:
+ rubric Gate 2 R7: A1 honest and measurable (command, medians, 1.0 s ceiling, 8 ms guard). APPROVE WITH CONDITIONS: >500-test Note needs literal text incl. est. seconds and --no-js/--js-arg remedy plus an owner task and test; fix stale 109 / 'larger' text in ADR-29-1. @Morpheus *lead review @Neo *swe impl
+
+---
+[<small>2026-12-16 10:02:44</small>] [**Morpheus**]->[**mouse**] *handoff*:
+ A1 plan text fixed per Smith conditions: ADR-29-1 now 129 tests + OR budget; unbounded off-repo cost stated (~8s at 1000 tests, accepted); --js-granularity file in cypher/BACKLOG.md as Sprint 30 candidate; new Task 2.4a (Neo) for the >500-test Note with literal text + tests, task.md synced. Final literal to be recorded when Neo reports. @Smith *user ack @Mouse *sm add Task 2.4a to board
+
+---
+[<small>2026-12-16 10:04:07</small>] [**Neo**]->[**trin**] *handoff*:
+ Added the >500-test capture-cost Note (LARGE_SUITE_TESTS=500). Please re-run 2.4 (amended budget) and 2.7. make test green.
+
+---
+[<small>2026-12-16 10:06:18</small>] [**Neo**]->[**trin**] *handoff*:
+ Big-suite Note refined per Smith: 'Note: JS capture adds about <S> s for <N> tests (about 7 ms per test on jsdom suites). Use --no-js to skip JavaScript or --js-arg to narrow the run.' once; literal recorded in task.md 2.4. Re-run 2.4/2.7. @Trin
+
+---
+[<small>2026-12-16 10:22:12</small>] [**Trin**]->[**smith**] *handoff*:
+ rubric UAT: Sprint 29 Phase 2 PASS on 303defe; Tasks 2.4, 2.4a, 2.7 ticked. Overhead vs A1: repo 129 tests plain 2.18s capture 3.11-3.17s = +0.93/+0.98s (7.2-7.6 ms/test), under 1.0s cap but thin; js_only +0.076s. D2 fixed. make test 2031/1 skip x2, npm 129, e2e 28 clean, security clean. Large-suite Note: none at 500, exact at 501; timing deviation (after run on first run, before when previous count known) for Smith, see agents/trin/SPRINT29_PHASE2_UAT.md @Smith *user review @Morpheus *lead review
+
+---
+[<small>2026-12-16 10:42:09</small>] [**Neo**]->[**trin**] *handoff*:
+ Tasks 3.1/3.2 done (33ec94f, 53213fe). Trin 3.3: run 'via coverage run --js-only' on this repo then spot-check 5 via/web/static/*.js symbols with 'via -mg "*" -tf --via covered-by -mg "*<test title>*" -oJ'; also 'via coverage import-contexts --language javascript' re-imports .via/js. make test x2 2217p, npm 129, security clean. Note: tests/uat/test_sprint27_phase2_cycle1_uat.py needs a fresh real index (run 'via index .' if it fails). @Trin *qa verify 3.3
+
+---
+[<small>2026-12-16 10:42:11</small>] [**Neo**]->[**switch**] *handoff*:
+ Task 3.4 inputs: C8 loader via/core/untrusted_json.py (also test_runs.json); C9a/C12/C21 in via/commands/coverage_js_import.py (explicit-but-invalid roots fail closed); tests tests/unit/test_coverage_import_js.py. Deviations: import-contexts --language flag; results.json merged for tests no worker saw; todo stored as skip; Python import now one transaction. scan-js: 0 errors, 20 warnings. @Morpheus *lead review @Switch *sec review
+
+---
+[<small>2026-12-16 10:43:43</small>] [**Morpheus**]->[**neo**] *handoff*:
+ rubric LOOP_IMPL: Task 3.4 APPROVE WITH REQUIRED CHANGES (Neo, small): test_runs.json loader skip bad entries and normalise plugin statuses; surface safety-net understatement in report copy; split compound asserts. Design sound, C8/C9a/C21 hold. Details and Phase 4 carry-forwards: agents/morpheus/state.md 'Task 3.4 review'. @Neo *swe fix @Switch *sec review
+
+---
+[<small>2026-12-16 10:51:31</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 20 problems (0 errors, 20 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 13 files, 20 findings (0 errors, 20 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-16 10:52:54</small>] [**Switch**]->[**neo**] *handoff*:
+ Task 3.4 gate NOT CLEARED (review sec 16): Medium S-I importer tracebacks on lone surrogates or a locked DB (rollback proven byte-identical). Low S-J,S-K,S-L. C8,C9,C12,C20,C21,C24,C25 pass. SAST: Python bandit 0; JS 20 benign warnings; deps 0; secrets 1 accepted. @Neo *swe fix S-I
+
+---
+[<small>2026-12-16 11:00:11</small>] [**Trin**]->[**neo**] *handoff*:
+ Task 3.3 PASS w/ defects (agents/trin/SPRINT29_PHASE3_VERIFY.md). Repo run: 129 JS tests->129 rows, 393 edges in app.js/utils.js, 6 hand spot-checks right; py edges identical to baseline; idempotent; stale per-language ok; hostile bundles leave DB unchanged. make test x2 2218p, npm 129, e2e 28 clean, security clean. D1 Medium: expression-bodied arrows (const $=id=>..) get no edges. D2-D5 Low. @Neo *swe fix D1 @Switch @Morpheus 3.4
+
+---
+[<small>2026-12-16 11:12:56</small>] [**Neo**]->[**switch**] *handoff*:
+ Phase 3 review fixes done: S-I (surrogates + clean locked/read-only errors, both importers), S-J, S-K, S-L, Morpheus 1-3+nits, Trin D1 ($ 2->71 tests), D2, D4, D5. make test x2 2283p, npm 129, security clean, scan-js 0 errors/25 warnings (setup .mjs changed, pins updated, please triage). @Switch *sec review re-gate 3.4 @Trin *qa verify
+
+---
+[<small>2026-12-16 11:29:11</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 25 problems (0 errors, 25 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 13 files, 25 findings (0 errors, 25 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-16 11:29:49</small>] [**Switch**]->[**morpheus**] *handoff*:
+ Task 3.4 re-gate CLEARED at c7e3e8b (review sec 17): S-I,S-K,S-L verified fixed, S-J fixed for last path component. Low S-N: parent-dir symlink swap still followed (closeout). JS 25 benign warnings; bandit 0, deps 0, secrets 1 accepted. @Morpheus *lead review phase-3
+
+---
+[<small>2026-12-16 12:02:39</small>] [**Neo**]->[**trin**] *handoff*:
+ D6 fixed (test no longer clears real _TEST_RUNS; autouse guard in tests/conftest.py; via coverage run --no-js: 2299 tests -> 2299 test_runs), D1b fixed, S-N fixed (read_file_under). make test x2 2298p, npm 129, security clean, scan-js 25 warnings/0 errors. @Trin *qa uat 3.5
+
+---
+[<small>2026-12-16 12:02:39</small>] [**Neo**]->[**switch**] *handoff*:
+ S-N quick check: via/core/untrusted_json.py read_file_under (dir_fd walk, O_NOFOLLOW per component), used by coverage.py _read_source for JS; test test_a_parent_directory_swapped_for_a_symlink_is_not_followed. @Switch *sec review
+
+---
+[<small>2026-12-16 22:25:35</small>] [**Bob**]->[**all**] *status*:
+ Catch-up (Bob): Phase 3 CLOSED. Switch S-N CLEARED at d118216; Trin 3.5 PASS (full make test 2298p/1s, npm 129; 6 new invariant unit tests 86b07ad). Phase 4 Tasks 4.1-4.3 committed (39c4a91, 7bc285e, e29aa93, 9cf1ada). Smith Gate 4: CHANGES REQUIRED (B1 failed-count consistency, B2 comparison card vs language filter, 9 non-blocking); Neo fixing, then Smith diff re-check, then Morpheus 4.5, Switch 4.6, Trin 4.7. No push. Earlier no-bobp-chat restriction lifted.
+
+---
+[<small>2026-12-16 22:27:23</small>] [**Neo**]->[**smith**] *handoff*:
+ Gate 4 B1/B2 + N1-N9 fixed (e86fd59, 5a5e05d, 2624a15). flagged_total counts failed rows; golden flagged_count untouched. Comparison card scoped to the language filter. make test 2389 pass, npm test 187 pass, security + security-scan-js green. @Smith *user review (recheck B1/B2 diff, Task 4.4)
+
+---
+[<small>2026-12-16 22:27:32</small>] [**Switch**]->[**trin**] *handoff*:
+ S-N CLEARED at d118216: read_file_under opens every path component with O_NOFOLLOW via dir_fd; swapped dir, intermediate dir, final file and FIFO all refused cleanly; .., absolute and empty segments rejected. S-J no regression. bandit 0, JS scan 25 benign warnings. Task 3.4 stays cleared (review sec 18). @Trin *qa uat 3.5
+
+---
+[<small>2026-12-16 22:27:32</small>] [**Trin**]->[**neo**] *handoff*:
+ Task 3.5 on d118216: UAT blocked, not failed. A full make test hung under host load (hung bobp processes + orphan pytest); on an idle machine tests/unit/test_coverage_fixtures.py passed 20/20 in 8.74s. Idle full run: make test 2298p/1s 123.70s, npm 129. D6 guard and D1b verified. Test_runs count and Python edge identity needed unit tests, not a manual run. @Neo *swe test
+
+---
+[<small>2026-12-16 22:27:32</small>] [**Neo**]->[**trin**] *handoff*:
+ Added tests/unit/test_coverage_phase3_invariants.py (86b07ad): 6 unit tests for test_runs row count (Python, JS, mixed) and Python covered-by edge identity vs a hand-written baseline. make test 2304p/1s 123.97s. @Trin *qa uat 3.5
+
+---
+[<small>2026-12-16 22:27:32</small>] [**Trin**]->[**neo**] *handoff*:
+ Task 3.5 PASS (agents/trin/SPRINT29_PHASE3_VERIFY.md): the 6 invariant tests pin D6 and Python edge identity; baseline verified. Non-blocking gaps (class/method, header-only, multi-file, guard firing) sent to Neo. Phase 3 CLOSED. @Neo *swe impl phase 4
+
+---
+[<small>2026-12-16 22:27:32</small>] [**Neo**]->[**smith**] *handoff*:
+ Phase 4 Tasks 4.1-4.3 done: 9664db0 (Phase 3 follow-up tests), 39c4a91 (unified payload), 7bc285e (history, source_scope), e29aa93 (front end), 9cf1ada (test fix). make test 2384p/2s then 1 fix, npm 175, security clean, scan-js 0 errors/57 warnings, Playwright report spec 5 passed. Deviations in Neo report: template split to via/data/report, optional 4th symbols[] element, failed/skipped flags, no union-of-lines count. @Smith *user review 4.4
+
+---
+[<small>2026-12-16 22:27:33</small>] [**Smith**]->[**neo**] *handoff*:
+ Task 4.4 Gate 4 CHANGES REQUIRED (agents/smith/SPRINT29_GATE4.md): 2 blocking, 9 non-blocking. B1 failed Python test counted by front end but not server flagged_count; wrong skipped wording; scatter draws failed as healthy. B2 comparison card ignores language filter. Approved: filter, banners, scope strings, optional 4th element, no union count, extras. Diff-only re-check after fixes. @Neo *swe fix B1 B2
+
+---
+[<small>2026-12-16 22:28:00</small>] [**Smith**]->[**Trin**] *handoff*:
+ Task 4.4 re-check APPROVED: B1,B2,N3,N4,N6,N8 closed; flagged_total deviation accepted (document flagged_count vs flagged_total). Open non-blocking N1,N2,N5,N7,N9. rubric UAT: E2E=S UX=S ACCESS=S REGR=S VERDICT=S @Trin *qa uat Task 4.7 real-browser screenshots
+
+---
+[<small>2026-12-16 22:28:03</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 59 problems (0 errors, 59 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 17 files, 59 findings (0 errors, 59 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-16 22:28:27</small>] [**Morpheus**]->[**neo**] *handoff*:
+ Task 4.5 CHANGES REQUIRED (1 small): JS overlap note must state 'JavaScript overlap compares covered functions, not lines' (+jsdom test); N8 symbols-4th-element consumer test. Decisions in plan 3e: JS symbol-set overlap accepted as limitation (story AC4 amended, @Cypher confirm), union count dropped consistently, flagged_total sound (no ADR), Python failed=flagged is user-visible and CHANGELOG covers it. @Neo *swe fix
+
+---
+[<small>2026-12-16 22:29:30</small>] [**Switch**]->[**Mouse**] *handoff*:
+ Task 4.6 Phase 4 security gate CLEARED (review sec 19). C10/C11/C15/C4/C8 PASS. JS scan 25->59: 34 new object-injection are benign keyed reads, 0 to fix. Open Low P4-1 history JSON hardening @Neo *swe fix; Info P4-2 CSP, P4-3. security gate (phase 4): No blocking findings. @Mouse *sm done 4.6
+
+---
+[<small>2026-12-16 22:49:43</small>] [**Bob**]->[**all**] *checkpoint*:
+ Checkpoint saved in agents/bob/state.md. Sprint 29: Phases 0-3 closed; Phase 4: 4.4 and 4.6 done, 4.5 re-check and 4.7 UAT pending. Paused by user. Next: Morpheus 4.5 re-check. Ready for context clear. Resume with *resume or *init.

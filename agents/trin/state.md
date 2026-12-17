@@ -4,20 +4,20 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
-- **Recent decisions:** Sprint 29 Task 2.0 done: eight fixture projects under tests/fixtures/coverage_projects (py_only, js_only, mixed, node_missing + py_src_layout, js_src_layout, monorepo, nothing_found); helpers tests/coverage_projects.py, fixture `coverage_project` in tests/conftest.py.
-- **Key findings:** vitest 5 uses `oxc.jsx` (classic, local h()) for .tsx; node_modules symlinked per tmp copy; 20 fixture tests in 8 s; make test 1657 pass/1 skip.
-- **Important notes:** pyproject norecursedirs added so repo pytest ignores fixture projects. Conditional-only smell in parse-warnings e2e test fixed.
+- **Recent decisions:** Phase 3 UAT PASS on 86b07ad by review of tests/unit/test_coverage_phase3_invariants.py; Task 3.5 ticked.
+- **Key findings:** make test 2298p/1 skip 123.7 s (d118216; Neo 2304p on 86b07ad), npm 129. Non-blocking gaps: baseline fixture lacks class/method/header-only/multi-file; no test that the conftest _TEST_RUNS guard fires.
+- **Important notes:** agents/trin/SPRINT29_PHASE3_VERIFY.md last section. No `rubric UAT:` chat post yet (bobp chat barred by run rules).
 
 ## Current Task
 - **Status:** Complete
 - **Assigned to:** Trin
-- **Description:** Sprint 29 Task 2.0 fixtures.
+- **Description:** Task 3.5 Phase 3 UAT.
 - **Progress:** 100%
 - **Blockers:** None
 
 ## Next Steps
-- **Immediate next action:** Neo uses fixtures for Tasks 2.1-2.3; Trin verifies Phase 2 afterwards.
-- **Waiting on:** Neo
+- **Immediate next action:** Post `rubric UAT:` to CHAT when allowed; Switch/Morpheus gate 3.4.
+- **Waiting on:** Switch, Morpheus
 
 ---
 *Last updated: 2026-12-16*

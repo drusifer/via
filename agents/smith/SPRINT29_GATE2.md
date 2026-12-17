@@ -127,3 +127,18 @@ Task 4.4 real-browser sign-off stays.
 
 ### Verdict: APPROVE
 No conditions remain. Task 4.4 real-browser sign-off stays at sprint close. Nit (non-blocking): task.md carries only the Python instance of the Note and not the `<Python|JS>` template; add a JS-instance assertion in Task 2.2a.
+
+---
+
+## R7 amendment re-gate (Smith, 2026-12-16; ADR-29-1 A1, Task 2.4, plan R7 row)
+
+**Honest and measurable: yes.** The amendment replaces a unit that did not fit (percent of wall time) with the measured cause (about 6.6 ms per test, one `takePreciseCoverage` per test). It reports the failing case openly (+0.85 s, +39%) and states a mechanism. Task 2.4 has a command (`vitest run` vs the wrapper config, median of at least 3), requires recording plain, capture, per-test ms and script count, and keeps a hard +1.0 s ceiling on this repo (0.15 s of headroom). The 8 ms figure is a named regression guard, with a Phase 5 re-measure.
+
+**Not a rubber stamp, with caveats.**
+1. The per-test clause is an OR with the percent clause, and the 1.0 s ceiling applies only to this repo. For any other suite the budget is effectively 8 ms x tests; a 1000-test suite may pay about 8 s and still pass. That is acceptable only because the user is told (item 2). Say so in A1.
+2. The ">500 tests" Note is the user-facing half of this decision, and it has no owner task, literal text or assertion in Task 2.4 or the Neo tasks. As worded ("per-test capture adds about 7 ms/test on jsdom suites") it states a rate but not the consequence or the escape. Required wording: `Note: <N> JS tests; per-test capture adds about 7 ms per test (about <S> s here). Use --no-js to skip JS or --js-arg <file> to scope the run.` Print it before the JS step starts (so the wait is explained), once, to the same stream as `Detected:`, and escape through `safe_display`. Add a test with a fixture of 501 tests (or a patched count) asserting the literal and that it is absent at 500. 500 tests is only about 3.5 s, so the threshold is reasonable.
+3. Stale numbers: plan ADR-29-1 line 25 still says 109 tests and "whichever is larger"; unify on 129 and A1.
+4. `--js-granularity file` is deferred; list it as a Sprint 30 backlog item with the 1000-test cost so the decision is traceable.
+
+### Verdict: APPROVE WITH CONDITIONS
+Conditions 2 (Note text, owner and test) and 3 (stale numbers) before Task 2.4 closes; 1 and 4 are one-line edits. Trin's recorded numbers on the real repo remain the pass/fail evidence.

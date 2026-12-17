@@ -41,3 +41,15 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 ## Update (Gate 2 final confirm)
 D4, D6, D2 all PASS by literal grep. Gate 2 verdict: APPROVE. Next: Mouse builds board; Smith Task 4.4 browser sign-off at sprint close.
+
+## Sprint 29 R7 amendment re-gate (done, 2026-12-16)
+- ADR-29-1 A1 honest and measurable; APPROVE WITH CONDITIONS: >500-test Note needs literal text (with est. seconds + --no-js/--js-arg remedy), owner task and test; unify stale 109/"larger" text; note OR-clause unbounded off-repo; log --js-granularity file for Sprint 30.
+
+## Sprint 29 Task 4.4 UX gate (done, 2026-12-16)
+- Verdict CHANGES REQUIRED: agents/smith/SPRINT29_GATE4.md. Read-only review, nothing executed; real-browser evidence deferred to Trin Task 4.7.
+- Rulings: 1 APPROVE behaviour / REJECT impl (B1: Python failed not in server flagged_count; "skipped (not counted)" false for Python; scatter colours failed as healthy); 2 APPROVE; 3 APPROVE substitute (but AC4 JS overlap uses symbols not lines: needs recorded decision); 4 APPROVE no heatmap / REJECT comparison card unfiltered (B2: blended slow label, JS coverage under Stmt+Branch); 5 APPROVE + fix ADR rounding text; 6 APPROVE.
+- Task 4.4 NOT ticked. Next: Neo fixes B1, B2; Smith diff re-check; then Task 4.7 screenshots.
+
+## Sprint 29 Task 4.4 Gate 4 re-check (done)
+- B1, B2, N3, N4, N6, N8 closed; flagged_total deviation ACCEPTED. Verdict APPROVED. See SPRINT29_GATE4.md.
+- Open non-blocking: N1, N2, N5, N7, N9. Next: Trin Task 4.7 real-browser screenshots.

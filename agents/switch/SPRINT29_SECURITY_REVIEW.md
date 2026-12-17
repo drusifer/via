@@ -287,3 +287,275 @@ Probes were run in the scratchpad, not the repo. Targeted unit suites: 140 passe
 
 ### Verdict: **CLEARED** for Task 0.3 (Phase 0 may proceed to commit once the user authorizes).
 Residuals: S5 (Info, optional Note), CDN pin/SRI (Phase 6), `.continue` key rotation (owner).
+
+## 12. Task 1.4a gate (2026-12-15): Phase 1 (`743208e..HEAD`, committed)
+
+Scope: `.tsx` grammar routing, `via/core/parse_warnings.py`, `_relative_warnings` in `index.py`, schema v9 and per-language store methods, `test_languages.py` adapter seam, golden tests. Probes ran in the scratchpad (`probe.py`, `sec14/`), not the repo.
+
+### Scans
+| Scan | Result |
+|---|---|
+| `make security` (bandit) | 0 issues |
+| `make security-scan-js` | `SAST: JS/TS: eslint-plugin-security, 11 files, 0 findings` |
+| `make security-scan-python` (pip-audit) | No known vulnerabilities |
+| `make security-scan-npm` (high+) | 0 vulnerabilities |
+| `make security-scan-secrets` | 1 finding, the accepted pre-existing `.continue` one. Count unchanged; nothing new. |
+
+### Checks
+| ID | Result | Evidence |
+|---|---|---|
+| C24 terminal hygiene | **PASS** | `format_parse_warnings` runs both path and message through `safe_display`. Probe with `ESC]0;t BEL`, U+202E, lone surrogate `\ud800`, and `ESC[2J` printed all as escaped literals. The message text is built from fixed strings plus an int line, so raw tree-sitter text never reaches output. |
+| C25 warnings cap | **PASS** | 100001 warnings gave 22 lines (header + 20 + `+99981 more`) in <0.01s. Residual (Info): the `stats.parse_warnings` list is unbounded, but it holds only (path, short message) per file. `_relative_warnings` calls `resolve()` for every warning, not just the 20 shown. |
+| C26 grammar key | **PASS** | Routing is by extension only. `_get_parser` allow-lists `javascript`, `typescript`, `tsx`, and `_get_parser('../x')` raises `ValueError`. Three class-level singletons; no content-derived key. |
+| C25 iterative walks | **FAIL (S8, Medium)** | `_first_error_line` is iterative, but `_tree_has_error` (`javascript_parser.py:201-205`) is still recursive. A 5000-deep valid `.tsx`, `.js`, and JSX file raised `RecursionError` (traceback at line 205). `indexing.py:184` catches it, so there is no crash or rollback. The file counts as `failed_files` and never appears in `Parse warnings`. A hostile repo can hide a file from the index with no visible warning. The recursion pre-dates this diff (blame: initial JS support), but ADR-29-9 and C25 place it in scope. |
+| SQL safety | **PASS** | `upsert_test_run`, `clear_test_runs`, `delete_test_symbols`, `count_test_symbols` all bind `language` as `?`. There is no f-string SQL. The last two reject empty or non-str language and cannot express "all languages". Residual (Info): values are not allow-listed to `{python, javascript}`. Callers pass constants and the value is only bound, so it is safe. Allow-listing would be defence in depth. |
+| Migration v8 to v9 | **PASS** | Additive only: `ALTER TABLE ADD COLUMN` guarded by a `PRAGMA table_info` check, `CREATE INDEX IF NOT EXISTS`, and an `UPDATE` scoped to `symbol_type='test' AND language IS NULL`. No DROP or DELETE, no data loss, and the migration is idempotent. |
+| Item 11 (plan section 5) | **PASS** | No dependency change (`pyproject.toml`, lockfiles and `package*.json` untouched). `language_tsx` comes from the existing `tree_sitter_typescript`. Warnings are bounded and escaped. |
+| Golden fixtures | **PASS** | `tests/fixtures/golden/coverage_report_payload.json` is the only fixture. No secrets, tokens, home paths or absolute paths. The diff's 27 `test-finished-1.png` entries are deletions of stale test artifacts, none added. |
+
+### S8 (Medium): recursive `_tree_has_error`
+Patch for Neo: in `_tree_has_error`, use `return bool(node.has_error)` (tree-sitter's native flag, no Python recursion), or an explicit stack. Trin: a regression test parsing a 5000-deep `[`-nested `.tsx` and `.js` file that expects no `RecursionError` and a `parse_error` of None. Optional follow-up: count exception-failed files in `Parse warnings` as "could not be parsed" so they are not silent.
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 11 files, 0 findings; deps: pip-audit and npm audit, 0 vulnerabilities; secrets: gitleaks, 1 pre-existing accepted.
+security gate (phase 1): Blocked SEC-S8 (Medium, small fix; clears on re-probe)
+Severity: Medium | Verdict: Blocked | Owner: @Neo
+
+## 13. Task 1.4a re-gate (2026-12-15): Neo's fix, commit `6cad8a1`
+
+Probes ran in the scratchpad (`gen.py`, `rg/`, `dt/`), not the repo; the CLI path was `via index .`.
+
+### Scans
+| Scan | Result |
+|---|---|
+| `make security` (bandit) | 0 issues (Low/Medium/High: 0) |
+| `make security-scan-js` | `SAST: JS/TS: eslint-plugin-security, 11 files, 0 findings` (1 suppressed inline, the reviewed Task 0.3 one) |
+| `make security-scan-python` (pip-audit) | No known vulnerabilities |
+| `make security-scan-npm` (high+) | 0 vulnerabilities |
+
+### S8 verification: **PASS**
+Mixed tree of 18 files through `via index`: for each of depth 5000 and 50000, valid `.js`, `.jsx`, `.ts`, `.tsx` with nested arrays and a deep call argument, a 50000-deep JSX-in-`.tsx`, a 50000-deep nested-call `.ts`, deep INVALID `.tsx` and `.js`, plus a shallow invalid `.ts` and a valid `.ts`.
+- No `RecursionError`. `Failed files: 0`; all 18 files discovered and handled. Valid deep files raise no warning.
+- `Parse warnings: 5 file(s)`: exactly the 4 deep-invalid files and `bad0.ts`, each `syntax error near line 1`. Correct and complete.
+- Bounded: whole run 7.7s wall, peak RSS 109 MB for 18 files including ten 50000-deep inputs.
+- Fix review: `_tree_has_error` now returns `bool(node.has_error)` (native flag, covers ERROR and MISSING). `_js_body.py` analyzers use an explicit stack in `collect()` with a `_visit` that returns children. Document order is preserved via `reversed`. The function-boundary pruning logic matches the old behavior (call_expression, string and XMLHttpRequest `new_expression` cases preserved).
+- Recursion grep (AST-based self-call scan of `via/parsers/*.py`): `javascript_parser.py` has no recursive tree walk. Its `extract` hits are dispatcher method calls, one level per top-level node, not depth-recursive (`_ExportDeclarationHandler` goes one export wrapper deep; `export export ...` is not valid grammar and a deep chain is not reachable beyond the parser's own limits; probe showed no failure). `_js_body.py`: none. `via/core/parse_warnings.py`: none. Remaining recursive functions are Dart (below) and Python `_emit_annotation_ref` (pre-existing, outside Sprint 29, Python `ast` input is already bounded by CPython's own parser limits).
+
+### Dart assessment (probe): Low, pre-existing, out of Sprint 29 scope, not a gate blocker
+`dart_parser.py` `_first_descendant`, `_descendants`, `_call_sites`, `_type_identifiers_excluding_type_args` are recursive. Probe: 5000- and 50000-deep valid `.dart` (nested lists, nested calls) all raised `maximum recursion depth exceeded`. Behavior: no crash, no rollback; other files indexed normally (`Files indexed 1`, `Failed files 4`). The failure is NOT silent in the sense S8 was: the run prints `Failed files: 4`, an `ERROR: Failed to index <path>: maximum recursion depth exceeded` line per file, and `Warning: 4 files failed to index`. It is absent from the `Parse warnings` block, because that block is fed by `parse_error`, and the exception path bypasses it. Phase 1 code does not route Dart through new behavior beyond the generic `parse_error` to warnings path (Dart syntax errors do appear there). So the same skip-by-hostile-repo class exists for Dart but with visible failure counts. Recommendation: log as follow-up (Low) for a later sprint: convert the four Dart helpers to explicit stacks (or `has_error`-style flags) and add a deep-file regression test; optionally have `indexing.py` add exception-failed files to `Parse warnings` as "could not be parsed" for all languages (also closes the S8 optional follow-up). Not Sprint 29.
+
+### idx_test_runs_language not in CREATE_INDEXES: **CORRECT**
+`initialize_schema` runs `ALL_TABLES`, then `CREATE_INDEXES`, then `_apply_schema_migrations`. On a v8 DB `test_runs` already exists without `language`, so an index on that column in `CREATE_INDEXES` would raise `no such column` before `_migrate_v9` could ALTER. Placing it in `_migrate_v9` after the guarded ADD COLUMN is the right order. Empirically verified: a fresh DB gets the column and index (current_version 0 runs every migration, v9 included); a simulated v8 DB (index and column dropped, schema_version=8) upgrades, and running `initialize_schema` twice is idempotent. The v9 data `UPDATE` stays scoped to `symbol_type='test' AND language IS NULL`. Residual (Info): a DB already marked v9 that lost the index would not recreate it; that is a performance matter only, not security.
+
+### Verdict: **CLEARED** for Task 1.4a. S8 closed. Residuals (Info/Low, none blocking): Dart recursion follow-up, unbounded `stats.parse_warnings` list, `language` not allow-listed, `.continue` key rotation (owner).
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 11 files, 0 findings; deps: pip-audit and npm audit, 0 vulnerabilities; Dart: GAP, no scanner (reviewed by hand and probed, Low recursion issue noted)
+security gate (phase 1): No blocking findings
+Severity: Low | Verdict: No blocking findings | Owner: @Morpheus
+
+## 14. Task 1.4a re-gate 2 (2026-12-15): UAT fixes, commit `34aa81f`
+
+Scope: `git show 34aa81f` only. Probes in the scratchpad (`hs/`): files named with ESC+OSC+BEL, CR, U+202E, ESC[2J, a lone-surrogate (invalid UTF-8) name, and a directory with ESC/BEL; every file has a syntax error with a valid prefix. NUL cannot occur in a POSIX filename; it is covered by `safe_display` (Cc class).
+
+| Item | Result | Evidence |
+|---|---|---|
+| D2 escaping | **PASS** | Ran `via index` twice plus `-vvvv` (DEBUG). stdout, stderr and log output contain no raw control bytes except the fixed `\rDiscovering files` progress line (not path-derived), no raw U+202E, no raw surrogate. Warnings print as `a\x1b]0;PWN\x07.py`, `c‮evil.ts`, `dir\x1b[31mRED\x07/z.py`. The surrogate-named file fails to index (sqlite cannot encode it), is counted in `Failed files`, and its ERROR line is escaped (`d\udced...`). No crash. Residual (Info): `logger.exception` at `watch.py:156` logs a listener traceback unescaped, but it carries no path. |
+| D1 partial-parse symbols | **PASS** | `_has_entities` gates storage; symbols come through the same `_store_parsed_file` path as fully parsed files, so the existing `DEFAULT_MAX_FILE_SIZE` cap bounds count and size, and SQL stays parameterised. No new print sink: names are printed (or not) exactly as for valid files. Valid-prefix symbols were stored for the broken files. Residual (Info): symbol names from hostile files are only as escaped as the pre-existing display paths. |
+| D3 persisted warnings | **PASS** | `set_metadata` binds both values (`?`). Stored value is `json.dumps` of path to fixed-template message (733 bytes for 5 files); size scales with the number of broken files and is bounded by discovery. Read back with `json.loads`, type-checked (dict, str keys and values), and kept only if the path is still discovered and not re-indexed, so deleted or fixed files drop out. Tamper probe: I rewrote the stored value with ESC/BEL/U+202E and a 100000-char message plus a non-discovered path. The output was escaped and truncated (1.5 KB total) and the non-discovered path was dropped. Corrupt JSON: no crash. Residual (Info): corrupt stored JSON silently drops persisted warnings until `--force` re-parses; requires write access to the local DB. |
+| D4 screenshots | **PASS** | Normal runs write to `tests/e2e/test-results/ux`, which `.gitignore:228` ignores; tracked baselines (8 files) are only refreshed with `UX_SNAPSHOTS=1`. Commit touches no PNGs. Makefile change is a new phony target with a fixed env var, no injection surface. |
+
+Scans: `make security` 0 issues (Low/Medium/High 0); `make security-scan-js` 11 files, 0 findings (1 inline suppression, the reviewed one).
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 11 files, 0 findings; Dart: GAP, not in diff
+security gate (phase 1, re-gate 2): No blocking findings
+Severity: Info | Verdict: No blocking findings | Owner: @Morpheus
+
+## 15. Task 2.5 gate (2026-12-16): Phase 2, commits `34aa81f..1aca159`
+
+Scope: `js_runner.py`, `via/data/js/{vitest.via.config.mjs,via_vitest_setup.mjs}`, `source_roots.py` (JS half), `coverage_run.py`, `coverage.py` CLI, `safe_write.ensure_via_subdir`. Probes ran in the scratchpad (`t25/p1..p6.py`) against copies of the committed fixtures, using the repo's real vitest 5.1.1 and node v24. Nothing in the repo was edited.
+
+### Scans
+| Scan | Result |
+|---|---|
+| `make security` (bandit) | 0 issues (Low/Medium/High 0) |
+| `make security-scan-js` | `13 files, 19 findings (0 errors, 19 warnings, 2 suppressed inline)`. All 19 are `eslint-plugin-security` warnings in the two new `.mjs` files; triaged below, none needs remediation |
+| `make security-scan-python` (pip-audit) | No known vulnerabilities |
+| `make security-scan-npm` (high+) | 0 vulnerabilities |
+| `make security-scan-secrets` | 1 finding, the accepted pre-existing `.continue/agents/config.yaml:10` (owner action open, never allowlisted) |
+
+JS warning triage (setup file): 4x `detect-non-literal-fs-filename` on `realpathSync` (inputs are `VIA_JS_OUT`/`cwd`, both set by via, or `fileURLToPath` of a V8 script URL that is then required to sit inside `ROOT`); 12x `detect-object-injection` on numeric loop indexes into arrays/maps built in the file; 1x on `lines[rel]` (see S-G); `openSync`/`renameSync` names are `<pid>-<hex>` under `COV_DIR` (O_EXCL|O_NOFOLLOW, 0600); wrapper `openSync` is the fixed `roots.json` under `VIA_JS_OUT`. Not suppressed and not baselined. Hygiene: Tank/Neo may add reviewed inline justifications so the gate stays low-noise; do not blanket-disable the rules.
+
+### Conditions
+| Cond | Result | Evidence |
+|---|---|---|
+| C1 | **PASS with Low (S-A)** | `grep` for `npx`/`npm` in `via/`: only fixed-text `Fix:` strings, never executed. Probes: `.bin/vitest` symlink to an outside file, to `/etc/passwd`, dangling, and `.bin` dir symlinked out: all rejected. `node_modules` itself symlinked to a directory outside the project root: **accepted** (`modules_real` is never checked against the root). PATH shadowing: `shutil.which` returns `./node` only when the user's own PATH holds `.`; PATH is not project-controlled (Info). |
+| C2 | **PASS with Info (S-C)** | argv list, `shell=False`, `start_new_session`. Denied (probed): `--config`, `--config=x`, `--no-config`, `-c`, `-cfoo`, `-c=x`, `--root`, `--reporter`, `--pool`, `--outputFile` and `--output-file` (case/dash-insensitive), `--coverage*`, `--setupFiles`, `-w`, repeated flags, control chars, over-length, over-64 count. Not in the deny-list: grouped short flags (`-uc x`), dotted forms (`--outputFile.json=x`, `--poolOptions.*`, `--config.x`, `--browser.enabled`), `--api.host`, `--maxWorkers`, `--mode`. With the real vitest, `-uc other.config.mjs`, `--outputFile.json=/tmp/...` and `--browser.enabled=false` did NOT override via's config or write outside `.via/js` (results identical to baseline; no file at the target path); `--poolOptions` is rejected by vitest itself as unknown. Values come from the invoking user, so this is integrity, not a trust boundary. |
+| C3 | **PASS with Low (S-B, S-D)** | `run` is hard-coded first; watch cannot be enabled (`--watch` denied, wrapper forces `watch=false`). Timeout probe: hung test plus a plain `spawn('sleep')` grandchild, 1 s limit: stopped in 1.0 s, whole process group killed, no leftover. KeyboardInterrupt path also kills the group. Gaps: a `detached` (own session) grandchild survives the timeout; a background child left by a test that exits normally survives (no sweep after a normal exit); `--js-timeout nan` makes `proc.wait` effectively unbounded. |
+| C4 | **PASS with Info (S-E)** | Env is the whole parent environment plus `VIA_JS_OUT` (and `VIA_JS_ROOTS`/`VIA_USER_CONFIG` when set); a stale inherited `VIA_JS_OUT=/stale` is replaced. A canary secret in the parent env appears nowhere under `.via/` (results.json, roots.json, cov/*.json, setup, wrapper) and in no via output line. The plan text said "filtered"; the code is "parent env", same as the pytest path. Wording to fix in docs (below). |
+| C5 | **PASS** | Wrapper and setup are static; nothing is interpolated. Paths travel only in argv or `VIA_JS_OUT`/`VIA_USER_CONFIG`/`json.dumps` `VIA_JS_ROOTS`. A project path containing `'`, `"`, backtick, `${process.exit(9)}`, a newline, `$(id)`, accents and CJK ran end to end with real vitest: 11 tests, 2 worker files, no breakout. |
+| C6 | **PASS** | Probed: symlinked `.via`, `.via/js`, `.via/js/cov` all refused, nothing written to or removed from the targets. Pre-planted symlinks at the setup/wrapper names refused with the victim file intact. A hardlink at the setup name: unlink then O_EXCL create, victim content intact. A pre-planted regular file with hostile content is replaced; the SHA-256 of the written setup equals the packaged one. FIFO at `results.json` or at the setup name: refused (`non-regular`). |
+| C7 | **PASS** | `_remove_generated` deletes regular files only and refuses other types; `cov/` cleanup unlinks regular files only. Note S-F. |
+| C9a/b, C19-C23 | **PASS** | `validate_source_root(language='javascript')`: rejected `../outside`, `/etc`, `//server/x`, `C:/x`, `C:\x`, NUL, `src/../..`, symlink to outside (`resolves outside the project`), backslash, spaces, `, : =`, leading `-`, ESC, U+202E, `.` (without the flag), globs; an in-root symlink is allowed. Index discovery: read-only URI, `LIMIT 200000`, truncation Note, every candidate re-validated, cap 64. `coverage.include`: only literal, `dir/**`, `**/*.ext`, `dir/**/*.ext`; `**/*`, `../**`, `/etc/**`, `{a,b}/**`, `!x`, `src/(a+)+$`, 10 KiB, `*`x200, newline, `node_modules/**`, `tests/**`, non-strings all dropped, each in under 3 ms (no regex is built from a pattern; `path_matches_include` with 100000-char input: instant). tsconfig: comments, trailing commas, `//` and `/*` inside strings handled; cyclic, absolute, package-name, outside-root, symlink-to-outside `extends`, 6-deep (limit 5) all ignored; 4-deep works; 100000-deep brackets and 2000-deep `include` return nothing without `RecursionError` (0.02 s); 300 KiB file ignored; `strip_jsonc` is linear. Python never imports or executes `vitest.config.*`/`vite.config.*` (only `is_file()`); the wrapper loads the user config inside the node process, which is the intended trust model. Minor (Info, S-H): an unusable tier or an outside-root `extends` produces no Note in some paths. |
+| C12-C14 | **PASS** | Setup writes `<pid>-<12 hex>.json.tmp` with O_EXCL|O_NOFOLLOW 0600 then renames; Python counts only `^[0-9]+-[0-9a-f]+\.json$` regular files (symlink, FIFO and `.tmp` are ignored, probed). "capture produced no data" path exists and is an error under `--js-only`. Hash pin: `test_packaged_setup_and_wrapper_match_their_pinned_hashes`; `pyproject` ships `via/data/js/*.mjs`; setup and wrapper are rewritten from the package each run. No `child_process`/`net`/`http` in either file. |
+| C24/C25 | **PASS** | Every print of an untrusted string goes through `safe_display`/`safe_display_list`: roots, patterns, `extends`, `rel_dir`, `others`, `exc`, `result.reason`. Live: `--js-source $'\e[31mx\e]0;PWN\a'` printed as `\x1b[31mx\x1b]0;PWN\x07`; `--js-arg=$'--root\e[1m'` rejected without echo; a hostile `coverage.include` pattern note is escaped. Fix lines and `skipped_line` are fixed text. Both `Auto-detected JS sources` paths (pre-run, and post-run from `coverage.include`) use `safe_display_list`. Raw output that is NOT via's: vitest's own lines (for example `JSON report written to <path>`) and the project's test output stream to the terminal unescaped, the same as pytest. |
+| T-NOEXEC | **PASS** | `strace -f -e execve,vfork,clone` over a project with vitest installed: `via index .`, `via ask`, `via stats`, `via coverage import-contexts`, `via mcp --help` each show exactly 1 `execve` (strace's own launch of python) and 0 forks. AST test `test_only_the_coverage_run_modules_can_spawn_processes` allows only `coverage_run.py` and `js_runner.py`; `coverage.py`/`coverage_report.py` mention `subprocess` only in text. |
+
+### Source-map decoding (setup file): **PASS (Info)**
+It never reads a `.map` file or any `sources` entry from disk: the map is the `data:` URL on the script or the worker's own in-memory module map, and only `mappings` is used (`srcIdx === 0` filter). No path traversal surface. Memory and time scale with the map, which is generated from the project's own code that is already executing; a deliberately huge map is no worse than a test with `while(true)`. Shift overflow in the VLQ loop yields Infinity, not a hang. If a map is missing or malformed the code falls back to raw V8 lines (Morpheus is tracking the silent fallback as a correctness item).
+
+### Findings
+| ID | Sev | Finding | Fix | Owner |
+|---|---|---|---|---|
+| S-A | Low | C1: `resolve_tooling` accepts a `node_modules` symlink that leaves the project root (only `.bin/vitest` is checked against `modules_real`). Hoisted monorepo layouts are a legitimate reason, so this is a policy call. | Either `commonpath([modules_real, root_real])` check, or record the exception and print a Note naming the resolved location. Test with a symlink to a sibling directory. | @Neo (decision @Morpheus) |
+| S-B | Low | `--js-timeout nan` is not clamped; `proc.wait(timeout=nan)` never expires. | In `_timeout_seconds`, reject non-finite values (fall back to the default). Regression test for `nan`. | @Neo, @Trin |
+| S-C | Info | Deny-list is by name; grouped short, dotted, and abbreviated forms are outside it (none overrode the config in tests). | Add tests pinning the observed behaviour with the pinned vitest, and a doc line that `--js-arg` is for filters and run options only. Consider denying any token with `.` after a denied stem. | @Trin, @Neo |
+| S-D | Low | Process-tree cleanup covers only the timeout and interrupt paths. | After `proc.wait()` returns, `killpg` the group (ESRCH tolerant) before reading results. Document that tests that `setsid` escape the timeout. | @Neo |
+| S-E | Info | Whole parent env reaches project test code. | Docs wording below; no code change. | @Oracle |
+| S-F | Info | Stale non-regular entries (FIFO, symlink, directory) in `cov/` are skipped, not removed. | Safe today; the Phase 3 importer must use `lstat`+regular+strict-name (C12) and must not follow symlinks. Carry to the 3.4 gate. | @Neo (3.2), @Switch (3.4) |
+| S-G | Info | `lines[rel]` in the setup file is a plain object; a module named `__proto__` would only drop its own data. | `Object.create(null)` or a `Map`. | @Neo |
+| S-H | Info | When a vitest `coverage.include` tier is unusable, or a tsconfig `extends` resolves outside the root, the "falling through" Note is not printed. | Print collected notes in `_step_vitest` regardless of `roots`. | @Neo |
+
+### Trust-model wording for the docs (for @Oracle)
+"`via coverage run` executes your project's own test code. For JavaScript it runs the Vitest installed in your project's `node_modules`, with your environment variables, your vitest/vite config (which can run arbitrary code), and your test files, exactly as if you had typed `vitest run` yourself, plus via's coverage setup file. Only run it on projects you trust. via never runs `npx` or `npm`, never installs anything, and the commands that read or serve the index (`index`, `ask`, `stats`, `mcp`, `import-contexts`) never start another process. A timeout (default 600 s, `--js-timeout`) stops vitest and its process group, but a test that deliberately starts a detached process is not contained. Output written by your tests is shown as the tests print it. Generated files live in `.via/js/` and are rewritten on every run."
+
+### Verdict: **CLEARED** for Task 2.5 (no High or Medium). Low items S-A, S-B, S-D to be fixed by Neo before Sprint 29 closeout; Info items optional. Phase 3 carries S-F.
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 13 files, 19 findings (0 errors, 19 warnings, all triaged as benign, 0 to fix; 2 suppressed inline); deps: pip-audit and npm audit, 0 vulnerabilities; secrets: gitleaks, 1 pre-existing accepted
+security gate (phase 2): No blocking findings
+Severity: Low | Verdict: No blocking findings | Owner: @Neo
+
+## 16. Task 3.4 gate (2026-12-16): Phase 3 `33ec94f`, plus Phase 2 follow-ups `99b1185 fa8787c c1e0d2d 303defe`
+
+Scope: `via/core/untrusted_json.py`, `via/commands/coverage_js_import.py`, `coverage.py` (`_js_body_ranges`, `_load_test_runs`, single-transaction import, `--language`), `store.py` language filters, `via_vitest_setup.mjs` (module-record fast path), `coverage_run.py` (`detect_python_tests`). Probes ran in the scratchpad (`t34/p1..p12.py`) against throwaway projects indexed with the real `via index`; nothing in the repo was edited.
+
+### Scans
+| Scan | Result |
+|---|---|
+| `make security` (bandit) | 0 issues |
+| `make security-scan-js` | `13 files, 20 findings (0 errors, 20 warnings, 2 suppressed inline)`; +1 vs section 15 is the new `readFileSync(OUT/config.json)` at setup:21 (exclusion list from via, `Array` of strings capped at 256, can only narrow the capture; benign). Nothing to fix |
+| `make security-scan-python` (pip-audit) | No known vulnerabilities |
+| `make security-scan-npm` (high+) | 0 vulnerabilities |
+| `make security-scan-secrets` | 1 finding, the accepted pre-existing `.continue/agents/config.yaml:10` |
+
+### Conditions
+| Cond | Result | Evidence |
+|---|---|---|
+| C8 loader | **PASS** | Rejected with DB unchanged: NaN, Infinity, `1e999`, 5000-digit int, 100000-deep nesting, UTF-8 BOM, invalid UTF-8, bool/float line numbers, list/dict type confusion, unhashable `test_id`, 1025-char and NUL ids, negative/bool duration, duplicate keys (last wins, harmless), 244,756 tests in 16 MiB (cap 200k). Oversize, symlink, FIFO, dir, hardlink, `.tmp`, uppercase/Unicode-digit/trailing-newline names: only strict `^[0-9]+-[0-9a-f]+\.json$` regular files read (hardlink accepted: JSON only, never echoed; Info). |
+| C8 validate-before-write, all-or-nothing | **PASS** | Validation precedes the first write; the write phase is one `BEGIN`..`COMMIT` with `BaseException` rollback. A forced failure on the 2nd `upsert_test_run` (after `delete_test_symbols`, `clear_test_runs`, `insert_symbol`, edges) left `index.db` byte-identical and logically identical (p9, p10); `KeyboardInterrupt` rolls back; a competing write lock gives `database is locked` after 5 s with the file unchanged. No `commit()` escapes the transaction (`_in_transaction` honoured). **But see S-I (crash, not corruption).** |
+| C9a/b | **PASS** | `../x`, `/etc/passwd`, `C:/x`, `c:x`, `//srv`, `src//x`, `src/./x`, `src/../src/x`, NUL, backslash, empty, 5000-char, trailing space, `node_modules/`, `.via/index.db`, case-mismatch, missing: 0 edges, 0 reads. Symlink to outside, symlinked directory, directory named `.js`, FIFO, 5 MiB+ file: 0 edges, 0 reads. In-root symlink and in-root hardlink resolve inside the project and are read (correct). **TOCTOU: see S-J.** |
+| C12 | **PASS** | See C8; artefact names strict, `fullmatch`, `lstat`, `O_NOFOLLOW|O_NONBLOCK`, inode compare after open (S-F closed for the importer). Atomicity is the writer side (2.5). |
+| C20/C21 | **PASS** | `resolve_import_roots`: explicit `../x`, `/etc`, symlink-to-outside, ctrl/ESC/NUL/drive: dropped and counted, "no valid source roots" Note, `roots=[]` so no path is accepted (fail closed); mixed list keeps the valid root; 65 roots truncated with a count. `VIA_JS_ROOTS`: not JSON, 5000-deep, non-strings, dict, 3 MB: ignored with a Note, never raises. `roots.json`: 2 MiB, deep, symlink to `/etc/passwd`, FIFO, non-list, control entries: ignored with a Note; hostile `coverage.include` patterns go through the whitelist parser. Info: an unusable `roots.json` falls through to "no restriction" (still bounded by C9a and exclusions, never outside the project); the 65-pattern case prints "not a list of strings" (wording only). |
+| C24/C25 | **PASS** | The importer prints counts and fixed text only; every variable string (`reasons`, notes, `db_path`, missing-path warning) goes through `safe_display`. `--language` uses argparse `choices=("python","javascript")`: `JavaScript`, `javascript' OR 1=1--` and `$'\e]0;PWN\a'` are rejected with argparse's `%r` echo (ESC shown as `\x1b`). |
+| SQL | **PASS** | All new store methods bind `language` with `?`; the only f-string (`get_symbol_coverage_counts_for`) interpolates literal clauses chosen by `==` against `'javascript'`, never the caller's text. `delete_test_symbols`/`clear_test_runs` filter by exact language. |
+| Phase 2 follow-ups | **PASS (Info)** | `99b1185`: `infoFromVitest` does only `Map.get` on Vitest's in-memory module records keyed by `fileURLToPath(url)`; no fs access, no path used to open a file; every recorded path still passes `relativeSource` (`realpath` + `insideRoot` + exclusions). Errors fall back to the Debugger path. A test could forge `__vitest_worker__`, which is the same trust as writing the cov JSON directly (importer revalidates). `SHA256SUMS` verified. `fa8787c`: `detect_python_tests` is `os.walk` (no symlink following), 20,000-entry cap, hidden/vendored dirs skipped, executes nothing; Info: it reads a whole `pyproject.toml` before slicing 1 MB. `c1e0d2d`/`303defe`: output text only. Spot-verified earlier Lows: S-A (symlinked `node_modules` refused), S-B (`clamp_timeout(nan)` and `inf` rejected); S-D: `sweep_descendants` present (behaviour not re-probed). |
+| T-NOEXEC | **PASS** | The importer imports no `subprocess`; `coverage_js_import.py` is outside the spawn allow-list and the AST test still holds. |
+
+### Findings
+| ID | Sev | Finding | Fix | Owner |
+|---|---|---|---|---|
+| S-I | **Medium** | Violates the C8 acceptance "never crash the pipeline". `is_clean_string` and `check_coverage_path` accept lone surrogates (`"a\ud800"` in `test_id`, a `lines` key, or a Python `test_runs.json` key). The failure surfaces at the sqlite bind inside the transaction: `UnicodeEncodeError` traceback from `import_js_contexts` and `via coverage import-contexts --language javascript` (rollback proven, DB unchanged). Same crash class for `sqlite3.OperationalError: database is locked` (5 s, MCP/web writer) which also tracebacks. Same precedent as S8 (crash on hostile input blocks the gate). | (1) Reject surrogates in `is_clean_string` (`value.encode('utf-8')` in try) and in `check_coverage_path`. (2) Wrap the write phase: `except (sqlite3.Error, UnicodeError)` after rollback, print `Error: JavaScript import failed, the index is unchanged: <safe_display>`, `EXIT_ERROR`; same in `import_contexts`. (3) Tests: surrogate id, surrogate path, surrogate key in `test_runs.json`, locked DB; each asserts rc 1, no traceback, DB identical. | @Neo, @Trin |
+| S-J | Low | `_link_file_covered_symbols` calls `Path(file_path).resolve()` and `abs_path.read_bytes()` again after validation: no `lstat`, no size cap, follows symlinks. Probed: swapping `src/math.js` for a symlink to an outside file after `_resolve_paths` made the importer read the outside file (twice, also in `_js_body_ranges`). A swap to a FIFO hangs it, to `/dev/zero` exhausts memory. Needs a live detached process of the project during import; only the symbols of the indexed path are linked, nothing is echoed, so no disclosure. Shared with the Python path. | Read once through a helper that opens `O_RDONLY|O_NOFOLLOW|O_NONBLOCK`, `fstat` regular, `st_size <= 5 MiB`, reads from the fd (`untrusted_json.read_regular_file` already does this); parse those bytes and give the same bytes to `_js_body_ranges`. Regression test with a patched `_build_registry` that swaps the file. | @Neo, @Trin |
+| S-K | Low | `test_runs.test_id` is the primary key across languages and `upsert_test_run` does `ON CONFLICT(test_id) DO UPDATE SET language = excluded.language`. A JS id equal to an existing Python id (`tests/unit/test_x.py::test_y`) flips the Python row to `javascript` (probed, p5); the next JS import then deletes it. Duplicate `test` symbols with the same name are also created. Integrity only. | In the JS importer require the id to be `<validated test path>::<title>` (path with `.test|.spec` JS/TS suffix); in `upsert_test_run` skip the update when the stored language differs and count it. | @Neo |
+| S-L | Low | Memory amplification: caps are per file (16 MiB, 200k tests, 200k lines per test) plus 256 MiB aggregate bytes, with no cap on total tests or lines. Measured: 64 MiB of dense line lists = 1.37 GB RSS and 8 s; the 256 MiB aggregate extrapolates to about 5.5 GB. A project can already exhaust memory itself, so this is hardening. | Aggregate caps across files (for example 1,000,000 tests and 20,000,000 line numbers) raising `BundleRejected`; build the per-file set from the list without keeping the list. | @Neo |
+| S-M | Info | (a) Unusable `roots.json` widens to "no restriction" rather than failing closed (bounded by C9a). (b) `results.json` tests with control characters in the title are dropped without a count. (c) `via index` hangs on a FIFO named `*.js` in the project tree (indexer, pre-existing; hit while building the probe). (d) hardlinks to outside files are accepted in `cov/` and the project tree (JSON-only, never echoed; unavoidable without `st_nlink` checks). | (a) add a Note "roots.json unusable, scope is the whole project"; (b) count them in the footer; (c) `lstat` regular-file check in the indexer walk. | @Neo, @Tank |
+
+### Phase 4 hand-off (what the report builder must escape; C10/C11)
+Stored `test_id`, `symbol_name`, `file_path` and `last_run_at` are NOT sanitised beyond C0/DEL controls and 1024 characters. They may still contain `<`, `>`, `&`, quotes, `</script>`, `<!--`, U+2028/2029, C1 controls (U+0080-009F), bidi controls (U+202A-202E, U+2066-2069), zero-width characters, and NFC/NFD twins (`caf\u00e9` vs `cafe\u0301` are two ids, probed). Required in Task 4.3: (1) JSON embedded in `<script>`: serialize with `<`, `>`, `&`, U+2028 and U+2029 escaped as `\uXXXX`, `type="application/json"`, parse at runtime; (2) DOM insertion only via `textContent`/`createTextNode`, never `innerHTML`, never inline handlers or `href`/`src` built from ids; (3) attributes (`title`, `data-*`) set with `setAttribute` after the same escaping; (4) render control, bidi and C1 characters visibly (`\u202e`) in the id column and in any CSV/clipboard export, with a code-point-based truncation; (5) key rows by the raw id, never by the escaped or normalised text, and show a collision marker when two ids normalise equal; (6) keep the `Content-Security-Policy` / no-network posture from C10. Test with the hostile ids above in a real browser parse (`</script><img onerror=...>` must render as text).
+
+### Verdict: **NOT CLEARED** for Task 3.4. No Critical/High. One Medium (S-I, small fix, same class as S8) blocks; S-J, S-K, S-L Low; S-M Info. C8, C9a/b, C12, C20, C21, C24, C25, SQL and S-F (importer) PASS. Re-gate after S-I; S-J/S-K/S-L before sprint closeout. Phase 4 must meet the escaping list above (gate 4.3).
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 13 files, 20 findings (0 errors, 20 warnings, all triaged benign, 0 to fix; 2 suppressed inline); Dart: GAP, not in diff; deps: pip-audit and npm audit, 0 vulnerabilities; secrets: gitleaks, 1 pre-existing accepted
+security gate (phase 3): Blocked SEC-S-I
+Severity: Medium | Verdict: Blocked | Owner: @Neo
+
+## 17. Task 3.4 re-gate (2026-12-16): commit `c7e3e8b` (S-I, S-J, S-K, S-L fixes)
+
+Probes in the scratchpad (`t34/q1..q7.py`, plus re-runs of `p2`, `p4`, `p12`); nothing in the repo edited.
+
+### Scans
+`make security` 0 issues; `make security-scan-js` `13 files, 25 findings (0 errors, 25 warnings, 2 suppressed inline)`; `make security-scan-python` no known vulnerabilities; `make security-scan-npm` 0 vulnerabilities; `make security-scan-secrets` 1 finding (the accepted `.continue/agents/config.yaml:10`).
+
+New JS warnings (+5, all `detect-object-injection`, setup file lines 221, 236, 237 x2, 240): numeric indexes into `lineStarts` / `info.source` / `ranges` built in the same file inside `addMidLineFunctions` and `lineIndexOf`; no user-controlled key reaches an object property. Benign, 0 to fix.
+
+### Verification
+| Item | Result | Evidence |
+|---|---|---|
+| S-I | **FIXED** | Surrogate in `test_id`: whole file ignored ("invalid test id"), rc 1, DB unchanged. Surrogate in a `lines` key: path ignored, count printed, valid test imported. Python `test_runs.json` with a surrogate key: that entry dropped with a counted warning, others kept. Write lock held by a second connection: rc 1 after 5.3 s, `Error: ... the index is unchanged: database is locked` and a `Fix:` line, no traceback. Read-only `index.db`: rc 1, "attempt to write a readonly database" plus a Fix line. |
+| S-J | **FIXED for the last component; residual Low (S-N)** | Swapping `src/math.js` for a symlink to an outside file after validation: "coverage path not readable (symlinks are not followed)", nothing read outside. Swap to a FIFO: refused, no hang. 6 MiB file: refused by the size cap. **Residual:** swapping the parent directory (`src` becomes a symlink to a directory outside the project) is still followed, because `O_NOFOLLOW` covers only the final component: the outside `src/math.js` was read and linked (probed). Same prerequisite as before (a live detached process of the project during import), no echo of content. |
+| S-K | **FIXED** | Ids must be `<validated JS/TS path>::title`: `plain`, `tests/unit/test_x.py::test_y`, `../x.test.js::a` are rejected. A pre-existing python `test_runs` row with the same id as a JS test is left untouched (`1 test id(s) ignored: already recorded for another language`); efficiency join now also matches on language. |
+| S-L | **FIXED** | 9 files of dense lines (19.8M numbers, under the 20M cap): imported, 255 MB RSS, 15 s. 10 files (22M): rejected `more than 20000000 line numbers`, 263 MB peak. 5 x 200k tests (1,000,000, at cap): imported, 481 MB, 31 s. 6 x 200k: rejected `more than 1000000 tests`, 519 MB, 23 s load. Before the fix the same shape was 5.5 GB at the byte cap. |
+| Setup file / digests | **PASS** | `addMidLineFunctions` is pure arithmetic over V8 offsets and in-memory strings: no fs, no spawn, no path use; one anchored regex on a fixed 80-character slice (no ReDoS); output still capped by `MAX_LINES_PER_TEST`. `SHA256SUMS` verifies both files. |
+| C8/C9/C12/C21/S-F spot-check | **PASS** | Path battery (`../`, absolute, drive, UNC, `//`, `.`, NUL, backslash, symlink out, symlinked dir, directory, FIFO, 5 MiB+, `node_modules`, `.via`): 0 edges, 0 outside reads; in-root symlink/hardlink read correctly. Artefact names: FIFO, symlink, directory, `.tmp`, bad names ignored. Roots now fail closed everywhere: explicit `../x`, ESC root, bad `VIA_JS_ROOTS`, hostile `roots.json` patterns each give rc 1, "index is unchanged", a `Fix:` line, DB identical; an oversize `roots.json` is ignored with a Note. Note: a project can now make the import fail by writing a bad `roots.json`; that is a denial of its own import, not a bypass. |
+| Other changes | **PASS (Info)** | `pytest_plugin` unknown outcomes map to `error` (safer). `js_body_ranges` moved without behavioural change; reads use the checked bytes. `import-contexts --language javascript` rejecting an invalid `coverage_include` is consistent with fail-closed. |
+
+### Remaining findings
+| ID | Sev | Finding | Fix | Owner |
+|---|---|---|---|---|
+| S-N | Low | Parent-directory swap between validation and read is still followed (see S-J). | After opening, compare `os.path.realpath(f"/proc/self/fd/{fd}")` (Linux) or re-`realpath` the path and require it to be inside the root before parsing; or open per component with `dir_fd` and `O_NOFOLLOW`. Test by swapping `src` for a symlink via the patched registry hook. | @Neo (before closeout, not blocking) |
+| S-M | Info | Unchanged: `via index` hangs on a FIFO named `*.js`; hardlinks accepted. | `lstat` regular-file check in the indexer walk. | @Tank / @Neo |
+
+### Verdict: **CLEARED** for Task 3.4. S-I, S-J (final component), S-K, S-L verified fixed; no Critical, High or Medium open. Low S-N and Info S-M carry to closeout. Phase 4 escaping list (section 16) still applies at gate 4.3.
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 13 files, 25 findings (0 errors, 25 warnings, all triaged benign, 0 to fix; 2 suppressed inline); Dart: GAP, not in diff; deps: pip-audit and npm audit, 0 vulnerabilities; secrets: gitleaks, 1 pre-existing accepted
+security gate (phase 3): No blocking findings
+Severity: Low | Verdict: No blocking findings | Owner: @Morpheus
+
+## 18. S-N check (2026-12-16): commit `d118216`
+
+Probes: scratchpad `t34/r1.py`; nothing in the repo edited.
+
+- `read_file_under(root, rel, max)` (`untrusted_json.py:107`): rejects empty, `.`, `..`, empty segments and absolute paths up front; opens the root, then each directory with `O_DIRECTORY|O_NOFOLLOW` via `dir_fd`, then the file with `O_NONBLOCK|O_NOFOLLOW`; `fstat` regular and size cap on the checked fd; all fds closed in `finally`. Direct probes: `../x`, `src/../src/math.js`, `/etc/passwd`, `src//math.js`, `src/./math.js`, `` refused; `lnk/x.js` (symlinked directory) and `src/f.js` (final symlink) refused; directory refused (not regular); missing file reported as not found.
+- Swap in the validation-to-read window (hook in `build_registry`): `src` replaced by a symlink to an outside directory, intermediate `src/deep` replaced, final `math.js` replaced by a symlink, replaced by a FIFO: each gives a clean "coverage path not readable" warning, nothing read outside, no hang. A 6 MiB file is read (link cap is 10 MiB, `MAX_LINK_SOURCE_BYTES`; bounded, Info). S-J regression: none.
+- Usage: `import_js_contexts` passes `root=root_real`; `_read_source` uses `read_file_under` for JavaScript and `read_regular_file` (final-component no-follow) for the Python path, which still resolves its path first (residual Info, same as before). `js_body_ranges` and `_python_body_ranges` receive the already-read bytes; their own `read_bytes` runs only when no content is given (no import caller). Artefact files use `load_untrusted_json` (`lstat` + `O_NOFOLLOW` + inode check) as before.
+- D1b (`js_body_ranges.py`, tree-sitter ranges) and D6 (`tests/conftest.py` autouse guard): no I/O, no input trust change; test-only guard.
+- Scans: `make security` 0 issues (6 existing `nosec`); `make security-scan-js` 13 files, 25 warnings (unchanged, all triaged in section 17). `bobp make` stalled in disk wait on this host, so both were run with `make` directly.
+
+S-N: **FIXED**. Task 3.4 stays CLEARED.
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 13 files, 25 findings (0 errors, 25 warnings, benign, 0 to fix); Dart: GAP, not in diff
+security gate (phase 3): No blocking findings
+Severity: Info | Verdict: No blocking findings | Owner: @Morpheus
+
+## 19. Phase 4 gate (Task 4.6, 2026-12-16): commits `39c4a91`, `7bc285e`, `e29aa93`, `9cf1ada`, `9664db0`, `e86fd59`, `5a5e05d`, `2624a15`
+
+Method: source read of `via/data/report/report.js`, `template.html`, `coverage_report.py` (render path), `coverage_unified.py`, `coverage_history.py`, `pyproject.toml`; `make security`, `make security-scan-js`, and one test file (`tests/unit/test_coverage_report_html.py`, 29 passed). No probes written.
+
+### Conditions
+| Cond | Result | Evidence |
+|---|---|---|
+| C10 `</script>`/`<!--`/U+2028/2029 | **PASS** | `_script_safe_json` maps `<`, `>`, `&`, U+2028, U+2029 to `\uXXXX` after `json.dumps` (which is also `ensure_ascii`). One `str.replace('__REPORT_DATA__', ...)`; the sentinel is absent from `report.js` and `</script`/`<!--` are absent from it (asserted by `test_coverage_report_html.py` lines 95-97, and `__REPORT_JS__` is substituted first in a single pass, so data cannot re-enter the template). HTML-parser round-trip test (one script, `JSON.parse` equals payload, no extra elements) passes. |
+| C11(a) no `innerHTML`, DOM APIs only | **PASS** | `report.js` has no `innerHTML`, `outerHTML`, `insertAdjacent*`, `document.write`, `eval`, `new Function`, `srcdoc`, `href`, `src` assignment, `createContextualFragment` (grep, plus a static test asserting `innerHTML` absent). Elements come from `el()`/`svg()` using `createElement`, `createTextNode`, `textContent`, and `setAttribute` with `String(v)`. Dynamic attribute names are code-literal; SVG attrs are numeric `toFixed`. |
+| C11(b) `lang` allow-list | **PASS** | Python: `LANGUAGE_ALLOW_LIST`, `REASONS` closed enum. JS: `safeLang` re-validates every `t.lang`, `f.lang`, `s[3]`, `languages` filtered by `LANGS`; unknown falls back to `python` (never used raw as class/data attribute). |
+| C11(c) hash | **PASS** | `parseHash` checks the value against `available`, else `all`; the only write is `hashFor` which emits `#lang=` plus an allow-listed value via `history.replaceState`; hash text never reaches the DOM (unit and E2E tests with `<img onerror>` and attribute-breakout hashes). |
+| C11(d) reason/detail | **PASS** | `_clean_text` strips Cc/Cf/Zl/Zp/Cs (ESC, CR/LF, bidi U+202E, zero width), collapses whitespace, caps 200 (300 for notes), replaces project root and `$HOME`; notes capped at 10. Display is `textContent`. |
+| C11(e) | **PASS** | No `javascript:` URLs, no ids in `href`, no template-literal selectors built from data. |
+| C15 / C4 report half | **PASS** | Tool versions: names allow-listed (`TOOL_NAMES`), values must fullmatch `[0-9A-Za-z.+\-]{1,32}` else `unknown` (stricter than `safe_display`; no install paths). Notes and details have root and home replaced. Canary-env and no-`str(root)`/`$HOME` tests exist. Env is never read into the payload. |
+| C8 footer | **PASS** | Import footer is `_clean_text`-ed, capped, text only. |
+| Parse warnings | **PASS (Info)** | The report shows only the integer count (`len(warnings)`); path and error strings are never embedded. Terminal text paths use `safe_display` (`coverage_report.py`, `coverage_run.py`). The HTML path does not call `safe_display`; `_clean_text` is equivalent for HTML text, so no gap. |
+| `pyproject.toml` package data | **PASS** | `data/report/*.html` and `data/report/*.js` added next to `data/js/*.mjs`; static, no wildcard widening beyond those two extensions; the template is read from the package directory at import (not user-writable path), no network. Content is inert at install. |
+| `[hidden]` CSS and template split | **PASS** | `[hidden] { display: none !important }` only restores UA behaviour for elements the author styles with `display`; no data-driven selector, no remote CSS/`url()`, no external `<script>`/`<link>`/`<img>` (only inline `<style>` and one inline `<script>`). The split into `template.html` plus `report.js` is joined at import by exact-token `str.replace`; both files are repo-owned. |
+
+### JS SAST: 25 to 59 warnings (0 errors; 2 suppressed inline)
+17 files now scanned. All 59 are warnings; 34 new are `detect-object-injection` in `report.js` (the rest are the existing `via_vitest_setup.mjs` / config / test lines triaged in sections 14-17). Classification of every `report.js` hit (35 lines listed in the scan, 1 of them a pre-listed function-call form):
+
+- **Benign, closed-key reads, 31:** lookups keyed by `lang` after `safeLang` or `LANGS`/`available` filtering (`LANG_NAME`, `FILTER_LABEL`, `LANG_BADGE`, `SLOW_FLAG`, `kpisByLang`, `covByLang`, `cmp.by_lang`, `c[lang]`, `scope[l]` with `l` from `LANGS`), array indexing by numeric loop index (`targets[i]`, `starts[i]`, `s.rgb[j]`, `[0,1,2]`), and `tests[i]` over server-produced integer ids (a bad index yields `undefined`, which is `filter(Boolean)`-ed).
+- **Prototype-key reads, no write, 3 sites (Info P4-3):** `SMELL_META[x]` (lines 408, 435) and `FLAG_META[key]` (834) are keyed by payload strings, so a key such as `constructor` returns an inherited function. Effect is `undefined` text or a thrown `hexToRgb(undefined)` (report fails to draw), never injection. Source is the Python classifier (closed vocabulary) or, for the previous-run scatter, the local history file (see P4-1).
+- **Writes:** the only dynamic-key write is `c[t.lang] += 1` (line 238), with `c` a fixed literal and `t.lang` already `safeLang`-ed. No `obj[k] = v` from payload keys, no `Object.assign`, no `__proto__`, no merge or deep-copy helper; spreads (`{...t}`, `{...u}`) copy own enumerable keys into fresh objects, which cannot pollute `Object.prototype`. A JSON key named `__proto__` inside the `const DATA = {...}` literal sets that one object's prototype only (local, not global).
+
+Conclusion: **0 real prototype-pollution or injection risk; 0 to fix.** The 34 new warnings are the expected cost of keyed lookup tables. A cheap hygiene option (not required): `Object.hasOwn(META, k)` before the lookup, or `Object.create(null)` tables, which would clear the 3 Info sites.
+
+Scans: `make security` (bandit): 0 issues. `make security-scan-js`: 17 files, 59 warnings, 0 errors. Dart: GAP, not in diff. (`bobp make` worked this time, both via `bobp make`.) pip-audit/npm audit/gitleaks: no dependency or lockfile change in these commits (`pyproject.toml` package-data only), so not rerun; last results (0 vulnerabilities) stand.
+
+### Findings
+| ID | Sev | Finding | Fix | Owner |
+|---|---|---|---|---|
+| P4-1 | Low | `.via/coverage_history.json` is untrusted (a repo can ship `.via/`) and is parsed with no size cap, no symlink check, and no schema check. `build_comparison` does `float()`/`int()`/`set()`/`.get()` on raw values: a non-numeric string raises `ValueError` (caught, clean error), but a list/dict/null raises `TypeError`/`AttributeError` (traceback, no report). `prev_scatter` is copied into the payload unvalidated, so a malformed point (`null`, flag `constructor`) makes the front end throw while drawing the ghost points (availability only; text is still `textContent`, no XSS). `hist_path.write_text` follows a symlinked history file (arbitrary overwrite with via's JSON). Pre-existing behaviour moved from `coverage_report.py` (not a regression), but Sprint 29 now adds `by_lang`/`source_scope` fields to the same trust surface. | Neo: use `lstat` regular-file and size cap (16 MiB) for the read, refuse a symlinked history on write (same helper as C6/C8); coerce or drop a bad previous snapshot to "no previous" on any `TypeError`/`ValueError`/`AttributeError`; validate `prev_scatter` entries (`[str, number, number, known-flag]`, cap 20000) before embedding. | @Neo `*swe fix` (carry, not blocking) |
+| P4-2 | Info | The report has no CSP. Everything is already inert, so this is defense in depth for a file that gets shared. | Add `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">` to `template.html` (re-run E2E; nothing external is loaded). | @Neo, optional |
+| P4-3 | Info | `SMELL_META`/`FLAG_META` prototype-key lookups (see above). | `Object.hasOwn` guard. | @Neo, optional |
+
+**Test requests for Neo (no probes run here):** (1) history with `scatter_points`: `[null]`, `[["a","x",1,"constructor"]]`, `total_dur: []`, `by_lang: {"python": 1}`, `covered_keys: [[1]]` produces no traceback and a "no previous" comparison; (2) `.via/coverage_history.json` as a symlink and a >16 MiB file are not followed/read; (3) payload `prev_scatter` entry shape is validated.
+
+### Verdict: **CLEARED** for Task 4.6. No Critical, High or Medium open. C10, C11, C15, C4 and C8 report halves verified. Low P4-1 and Info P4-2, P4-3 carry to closeout (Task C.1).
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 17 files, 59 findings (0 errors, 59 warnings, benign, 0 to fix, 34 new object-injection reads classified above); Dart: GAP, not in diff
+security gate (phase 4): No blocking findings
+Severity: Low | Verdict: No blocking findings | Owner: @Neo (P4-1), @Morpheus
