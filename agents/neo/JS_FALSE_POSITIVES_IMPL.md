@@ -48,7 +48,7 @@ The "symbols not extractable" line needs an additive payload field, `report.js` 
 4. Untrusted names into the index and printed notes: names are stored only via the parameterised `insert_symbol`, capped at 256 chars in the walker; the new Note prints only a count.
 
 ## For Trin (A10, later)
-One `via coverage run` on this repo: before/after table of JS flagged (19 before), JS symbols and coverage, `report.test.js` should no longer be `slow + 0 cov`, harness and `agents/**` absent from scope, `scripts` present. Report, do not tune. Note: `.via/index.db` must be re-indexed (`via index .`) for the new symbols; `coverage run` does that in step 1.
+One `via coverage run` on this repo: before/after table of JS flagged (19 before), JS symbols and coverage, `report.test.js` should no longer be `slow + 0 cov`, harness and `agents/**` absent from scope, `scripts` present. Report, do not tune. Note: `.via/index.db` must be re-indexed for the new symbols. CORRECTION (Trin D1, fixed in agents/neo/JS_FALSE_POSITIVES_FIX2.md): the earlier claim that `coverage run` step 1 re-indexes old files was wrong, because the index is mtime-based and skips unchanged files. A parser version stamp now forces the re-parse.
 
 ## For Cypher / Oracle
 CHANGELOG `[Unreleased]` text and `docs/specs/test_coverage.md` are as in plan section 7 (not edited by Neo). ADR-30-1/2 to record. Add the Slice 7 backlog item above.
