@@ -1,0 +1,217 @@
+VIA Test Quality Report — Slow, Low-Coverage & Overlapping Tests
+Generated 2026-12-17 18:28 UTC • 22 tests (1 skipped) • 0s total • overlap: branches (Python), symbols (JavaScript)
+Source scope: Python: calc; JavaScript: web/src
+LANGUAGE
+All (23)
+Python (3)
+JS (20)
+Python
+PY
+slow threshold 0.5s (--slow-threshold) • pytest 9.2.0, coverage 7.13.4, python 3.13.5
+SUITE DURATION
+0s
+3 tests
+Source scope: calc
+SLOW TEST TIME
+0s
+0% share • 0 slow (≥0.5s, --slow-threshold)
+Source scope: calc
+FLAGGED TESTS
+0
+0 zero • 0 low • 0 overlap
+Source scope: calc
+COVERAGE SAFETY NET
+90%
+2/3 syms • baseline saved
+Source scope: calc
+JavaScript
+JS
+slow threshold 0.1s (--slow-threshold-js) • vitest 5.1.1, node v24.13.0
+SUITE DURATION
+0s
+19 tests • 1 skipped (not counted)
+Source scope: web/src
+SLOW TEST TIME
+0s
+0% share • 0 slow (≥0.1s, --slow-threshold-js)
+Source scope: web/src
+FLAGGED TESTS
+8
+0 zero • 0 low • 0 overlap • 7 smelly
+1 failed
+Source scope: web/src
+SYMBOL COVERAGE
+50%
+symbol coverage: 4/8 syms
+stmts/branches: n/a (JS) - V8 provides no executable-line denominator
+Source scope: web/src
+All languages (blended): 22 tests (1 skipped) • 0s total • 8 flagged. Per-language cards above use each language's own slow threshold.
+Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)
+Slow + 0 cov
+Slow + Low cov
+Slow + High overlap
+Slow + 0 unique
+Smelly assert
+Failed (dark outline)
+Healthy
+Python: slow + low coverage (≥0.5s)
+JavaScript: slow + low coverage (≥0.1s)
+1ms
+10ms
+100ms
+500ms
+1s
+5s
+10s
+0
+25
+50
+75
+100
+Test Duration (log scale)
+Symbols Covered
+X-axis uses log scale (1ms → 10s) shared across Before/After. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the audit table.
+Ranked Test Quality Audit
+8 matching tests
+Flagged (8)
+Smelly Asserts (7)
+Slow + Low Cov (0)
+Slow + High Overlap (0)
+Slow + 0 Unique (0)
+All Slow (0)
+All Tests (23)
+Signal	Lang	Test (and closest faster overlap)	Dur (s)	Syms	Uniq	Sym/s	Asserts	Overlap
+FAILED	JS	
+web/tests/math.test.ts::math > clamp > deliberately fails
+status: fail
+	0.014	1	0	72.9	1	—
+
+MOCK ASSERTS
+	JS	
+web/tests/smells.test.ts::smells > mock only
+smell: 1 mock assert(s) only (no value checks)
+	0.002	0	0	0.0	1	—
+
+NOT-THROW ONLY
+	JS	
+web/tests/smells.test.ts::smells > only not-throw
+smell: 1 .not.toThrow() assert(s) only (nothing is checked)
+	0.002	1	0	617.6	1	—
+
+NO ASSERTS
+	JS	
+web/tests/smells.test.ts::smells > has no assertions
+smell: 0 assertions, expects or assert helpers
+	0.001	1	0	974.7	0	—
+
+TAUTOLOGY
+	JS	
+web/tests/smells.test.ts::smells > tautology
+smell: expect(true).toBe(true)
+	0.001	0	0	0.0	1	—
+
+SWALLOWED
+	JS	
+web/tests/smells.test.ts::smells > swallowed
+smell: expect(add(1, 1)).toBe(2)
+	0.000	1	0	2580.4	1	—
+
+LOOP/IF ONLY
+	JS	
+web/tests/smells.test.ts::smells > conditional only
+smell: all 1 assertion(s) inside if/loop/catch/uninvoked callback
+	0.000	1	0	3878.2	1	—
+
+NO MATCHER
+	JS	
+web/tests/smells.test.ts::smells > dangling expect
+smell: expect(add(1, 2))
+	0.000	1	0	3107.9	0	—
+Overlap is computed within each language only; a Python test and a JS test never overlap.
+JavaScript overlap compares covered functions, not lines; it can over-report overlap. Check the neighbour before deleting.
+Overlap (branches for Python, symbols for JavaScript) = highest Jaccard similarity (or strict subset SUB) against a faster test. Check Asserts & the named faster neighbor before deleting — high overlap with distinct assertions is a fixture-sharing candidate.
+Slowest Test Files — Time Budget vs. Coverage Yield
+Top 25 files by wall-clock time
+Test File	Lang	Total Time (s)	Tests	Avg Syms	Unique Syms	0-Cov	Flagged
+web/tests/math.test.ts	JS	0.02	7	1	0	0	1
+tests/test_ops.py	PY	0.01	3	1	1	0	0
+web/tests/smells.test.ts	JS	0.01	9	0.8	0	2	7
+web/tests/Greeting.test.tsx	JS	0.00	3	1.7	0	0	0
+Symbol → Covering Tests Lookup
+11 production symbols (showing top 12 by test count)
+Copy via CLI
+add
+12
+h
+3
+divide
+2
+Greeting
+2
+clamp
+2
+add
+1
+never_called
+0
+GreetingProps
+0
+Fragment
+0
+VNode
+0
+neverCalled
+0
+web/src/math.ts:add function JS
+12 tests • fastest 0.000s • slowest 0.002s
+Signal	Covering Test (click row to filter audit table)	Dur (s)	Syms	Asserts
+SMELLY ASSERT	JS web/tests/smells.test.ts::smells > conditional only	0.000	1	1
+SMELLY ASSERT	JS web/tests/smells.test.ts::smells > dangling expect	0.000	1	0
+OK	JS web/tests/math.test.ts::math > add > adds 2 and 3	0.000	1	1
+SMELLY ASSERT	JS web/tests/smells.test.ts::smells > swallowed	0.000	1	1
+OK	JS web/tests/math.test.ts::math > add > works	0.000	1	1
+OK	JS web/tests/smells.test.ts::hooked > relies on the hook	0.000	1	1
+OK	JS web/tests/smells.test.ts::smells > good test with two assertions	0.000	1	2
+OK	JS web/tests/math.test.ts::math > add > adds 1 and 1	0.001	1	1
+OK	JS web/tests/math.test.ts::math > add > works#2	0.001	1	1
+SMELLY ASSERT	JS web/tests/smells.test.ts::smells > has no assertions	0.001	1	0
+SMELLY ASSERT	JS web/tests/smells.test.ts::smells > only not-throw	0.002	1	1
+OK	JS web/tests/math.test.ts::math > add > adds two numbers	0.002	1	1
+Coverage Safety Net — Risky Gaps
+Python: 8 stmts (1 missed) • 2 branches (0 missed) • 1 uncovered symbols | JavaScript: symbol coverage 50% (4/8 symbols)
+JavaScript symbol coverage understates real coverage: it counts only function, arrow function assigned at module level, class, method. It does not see callbacks, nested functions, class-field arrows, object-literal methods, function expressions assigned to const, generator functions, module-level const values, so those are never reported as uncovered.
+MODULES UNDER 85% (STMT + BRANCH)
+Module	Cover	Miss St	Miss Br
+All modules meet ≥85% statement + branch coverage.
+TOP 15 UNCOVERED SYMBOLS (BY LOC)
+Symbol	Type	LOC
+JS web/src/h.ts:VNode	class	5
+JS web/src/Greeting.tsx:GreetingProps	class	4
+JS web/src/h.ts:Fragment	function	3
+JS web/src/math.ts:neverCalled	function	3
+PY calc/ops.py:never_called	function	2
+Agent Instructions — Resolving Slow, Overlapping & Flaky Tests
+Copy Instructions
+
+Follow this repeatable workflow when using this report to speed up and harden a test suite without losing validation coverage:
+
+1. Triage by Signal (Worst ROI First)
+SLOW + 0 COV — Confirm whether the test spawns an uninstrumented subprocess (enable coverage.py parallel = true, sigterm = true, patch = ["subprocess"], and per-test context propagation) or truly exercises no production code.
+SLOW + LOW — Inspect for blind time.sleep() calls, slow server shutdown loops (e.g. serve_forever(poll_interval=0.5)), repeated heavy DB/index/HTTP setup, or unnecessary disk SQLite I/O.
+SLOW + OVERLAP / SLOW + 0 UNIQ — Compare against the named faster neighbor and Asserts column. Never delete a test solely because Unique = 0; different assertions on the same branches still validate distinct contracts.
+MOCKS ONLY — Tests using mocks while covering 0 symbols in their imported project modules; check for hollow tests asserting only mock wiring.
+Smelly Asserts — Static AST checks for false-green tests: TAUTOLOGY (assert True / x == x), BROAD RAISES (pytest.raises(Exception) without match=), SWALLOWED ASSERT (assert inside broad try/except), CONDITIONAL ONLY (all assertions inside for/if with no non-empty guard), NO ASSERTS (0 assertions), and MOCK ASSERTS (only mock.assert_called* with zero value checks).
+2. Apply Fixes in Order of Preference
+Check symbol coverage before touching a test: Use the Symbol → Covering Tests Lookup above (or via -mg '*' --via covers -mg '<symbol>' -n 0 / --via covered-by -mg '*<test>*') to verify what another fast test already guards.
+Harden smelly assertions (don't silence them): Add assert len(items) > 0 before dynamic loops (LOOP/IF ONLY); use with pytest.raises(ConcreteError, match=...) instead of try/except or bare Exception (BROAD RAISES); assert an observable post-condition (DB state, caplog, flag, or spy) even on *_is_safe / *_does_not_raise tests (NO ASSERTS); pair assert_called* with a real behavioral assertion (MOCK ASSERTS).
+Prefer lower-resource equivalents: Test pure logic in-process with :memory: SQLite or direct function calls instead of booting HTTP servers or OS subprocesses when process boundaries are not under test.
+Replace blind sleeps with event-driven waits: Launch subprocesses unbuffered (python -u) and wait on a condition/log line (e.g. "Watching", "Re-indexed:") rather than fixed delays. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.
+Reuse expensive resources safely (prefer live sessions over pre-fetched snapshots): Share one scope="class" or scope="module" live server, session, indexed project, or daemon while keeping each test's actual request/operation inside the test body. Avoid pre-fetching multiple test responses into one snapshot dict in a fixture — snapshot fixtures attribute all coverage and setup failures to the first test and leave sibling tests with 0 covered symbols.
+Prevent shared-resource flakiness (mandatory): Only share fixtures across strictly read-only tests, OR isolate side effects using disjoint target files plus output-buffer slicing (mark() / output_since(mark)) so no test can pass on an earlier test's output. Keep mutating, lifecycle, and shutdown tests isolated per test.
+Don't mock away real production bottlenecks: If a single shared-fixture call stays slow (e.g. a multi-second query against a real index), profile the production code rather than faking it out.
+Delete only proven duplicates: Remove a test only when a faster test already covers the same branch arcs and checks the same assertions (confirm via AST review or targeted mutation testing on the covered functions).
+3. Verify Idempotently & Know When to Stop
+Run targeted modified files with --durations=15 and confirm zero failures and zero pytest deprecation warnings (use @classmethod under @pytest.fixture(scope="class")).
+Re-run the full self-contained, idempotent coverage pipeline (via coverage run: clean .coverage* shards → via index . → pytest --cov-branch --cov-context=test → via coverage import-contexts → via coverage report).
+Confirm wall-clock time and flagged test counts dropped with 0% coverage loss and 0 regressions. Once Smelly Asserts = 0, Slow + 0 Cov = 0, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.
+Tool versions: Python (pytest 9.2.0, coverage 7.13.4, python 3.13.5); JavaScript (vitest 5.1.1, node v24.13.0)

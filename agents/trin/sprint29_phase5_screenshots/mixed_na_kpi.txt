@@ -1,0 +1,42 @@
+Python
+PY
+slow threshold 0.5s (--slow-threshold) • pytest 9.2.0, coverage 7.13.4, python 3.13.5
+SUITE DURATION
+0s
+3 tests
+Source scope: not recorded
+SLOW TEST TIME
+0s
+0% share • 0 slow (≥0.5s, --slow-threshold)
+Source scope: not recorded
+FLAGGED TESTS
+0
+0 zero • 0 low • 0 overlap
+Source scope: not recorded
+COVERAGE SAFETY NET
+90%
+2/6 syms • baseline saved
+Source scope: not recorded
+JavaScript
+JS
+slow threshold 0.1s (--slow-threshold-js)
+SUITE DURATION
+0s
+19 tests • 1 skipped (not counted)
+Source scope: not recorded
+SLOW TEST TIME
+0s
+0% share • 0 slow (≥0.1s, --slow-threshold-js)
+Source scope: not recorded
+FLAGGED TESTS
+1
+0 zero • 0 low • 0 overlap
+1 failed
+assertion analysis: not available for JS
+Source scope: not recorded
+SYMBOL COVERAGE
+0%
+symbol coverage: 0/0 syms
+stmts/branches: n/a (JS) - V8 provides no executable-line denominator
+Source scope: not recorded
+All languages (blended): 22 tests (1 skipped) • 0s total • 1 flagged. Per-language cards above use each language's own slow threshold.

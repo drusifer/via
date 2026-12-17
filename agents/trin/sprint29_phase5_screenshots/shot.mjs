@@ -1,0 +1,30 @@
+import { chromium } from '/home/drusifer/Projects/via/node_modules/playwright/index.mjs';
+import fs from 'fs';
+const [,, file, outprefix, mode] = process.argv;
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+const errors = []; const reqs = [];
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', e => errors.push('pageerror ' + e.message));
+page.on('request', r => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:')) reqs.push(r.url()); });
+await page.goto('file://' + file);
+await page.waitForTimeout(500);
+const text = await page.evaluate(() => document.body.innerText);
+fs.writeFileSync(outprefix + '.txt', text);
+await page.screenshot({ path: outprefix + '_full.png', fullPage: true });
+if (mode === 'mixed') {
+  const kpi = await page.evaluate(() => document.querySelector('#kpi-grid').innerText);
+  fs.writeFileSync(outprefix + '_kpi.txt', kpi);
+  await page.screenshot({ path: outprefix + '_fold.png' });
+  await page.click('#lang-filter button:has-text("JS")');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: outprefix + '_js_full.png', fullPage: true });
+  const rows = await page.evaluate(() => [...document.querySelectorAll('#files-tbody tr')].map(r => r.innerText.replace(/\s+/g, ' ')));
+  fs.writeFileSync(outprefix + '_jsrows.txt', rows.join('\n'));
+  console.log('hash', await page.evaluate(() => location.hash), 'live', await page.evaluate(() => document.querySelector('#filter-live').innerText));
+  await page.click('#lang-filter button:has-text("Python")');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: outprefix + '_py_full.png', fullPage: true });
+}
+console.log('errors', JSON.stringify(errors), 'network', JSON.stringify(reqs));
+await browser.close();
