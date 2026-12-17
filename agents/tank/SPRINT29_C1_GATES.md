@@ -19,7 +19,7 @@ Machine quiet before start: no pytest/vitest/playwright processes (only the harn
 
 Compared sha256 of every file under `via/data/` and `via/web/static/` in `dist/via_index-0.2.0-py3-none-any.whl` to the repo copy: all 6 identical (`via_vitest_setup.mjs`, `vitest.via.config.mjs`, `report.js`, `template.html`, `app.js`, `utils.js`). Both packaged `.mjs` also equal the `SHA256SUMS` pins (`ac97e905...`, `82478666...`), and the sdist copies of both match the repo. Hash-pin test `test_packaged_js_matches_the_pinned_digests` is green (inside the 2780).
 
-Gap (not fixed, needs a Switch audit before it touches the release path): no `dist`/`release` step performs this wheel-vs-repo comparison automatically, so "release rejected on mismatch" is currently enforced only by the repo-vs-pin unit test plus this manual check. `SHA256SUMS` is not packaged (package-data lists only `data/js/*.mjs`). Recorded in `docs/SDLC.md` section 9; proposal: a small script run by `dist` that fails on any wheel/repo digest difference. Hand to `@Switch *sec audit` then Neo/Tank if wanted for Sprint 30.
+Historical proposal, declined by the user on 2026-12-17: `dist`/`release` do not compare the wheel against the repo automatically; the repo-vs-pin test and this manual check were accepted. `SHA256SUMS` is not packaged (package-data lists only `data/js/*.mjs`). No scripted wheel-equals-repo check or associated Switch audit is pending. Current accepted policy is recorded in `docs/SDLC.md` section 9.
 
 ## SDLC conformance (`docs/SDLC.md` section 10)
 
