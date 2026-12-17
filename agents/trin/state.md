@@ -9,15 +9,15 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** agents/trin/SPRINT29_PHASE6_UAT.md, evidence agents/trin/sprint29_phase6_evidence/; task.md 6.3 NOT ticked; nothing pushed; do not add .mjs scripts to the repo (eslint scan counts them).
 
 ## Current Task
-- **Status:** 6.3 UAT FAIL (D1), handed to Neo/Mouse
+- **Status:** 6.3 UAT PASS after D1 re-check at 38b38f4, handed to Mouse
 - **Assigned to:** Trin
 - **Description:** Sprint 29 Phase 6 UAT (Task 6.3).
-- **Progress:** UAT done; re-check after fix
-- **Blockers:** D1 fix (Neo) or owner decision to narrow docs (Cypher)
+- **Progress:** D1 re-check PASS; task.md 6.3 ticked
+- **Blockers:** none
 
 ## Next Steps
-- **Immediate next action:** After D1 fix, re-run one scratch `via coverage run` on a `mixed` copy with extra dirs plus the new unit test, then tick 6.3 and hand to @Mouse.
-- **Waiting on:** @Neo D1 fix (or @Cypher doc narrowing)
+- **Immediate next action:** none; Phase 6 UAT closed (6.3 ticked). Next UAT per Mouse.
+- **Waiting on:** @Mouse sm status; optional @Cypher CHANGELOG wording nit
 
 ---
 *Last updated: 2026-12-17*

@@ -1,0 +1,17 @@
+D1 re-check at 38b38f4 (scratch copy of tests/fixtures/coverage_projects/mixed + extra dirs:
+build dist .venv venv x.egg-info .tox test scripts vendor_x .hidden, each with m.py `def f(): return 1`)
+
+AUTO run (`via coverage run`):  Auto-detected Python sources: calc
+  source_scope.python = calc
+  coverage.total_symbols = 3, covered = 2, uncovered = 1   (calc has add/divide/never_called)
+  symbol files = ['calc/ops.py'] ; uncovered_top = ['calc/ops.py:never_called']
+  (before fix: 2/12 syms, 9 extra PY rows from .hidden .tox .venv build scripts test vendor_x venv x.egg-info)
+
+WHOLE run (`--source . --js-source .`): source_scope.python = whole project (--source .)
+  total_symbols = 5, covered = 2
+  symbol files = ['calc/ops.py', 'scripts/m.py', 'vendor_x/m.py']
+  dropped: .hidden .venv venv build dist x.egg-info .tox test  (standard omits)
+  kept: scripts/, vendor_x/ (not in the documented omit list)
+
+Suites: bobp make test FILE=tests/unit/test_coverage_python_scope.py 18 passed;
+        bobp make test 2777 passed, 2 skipped, exit 0 (e2e not run: no template change)

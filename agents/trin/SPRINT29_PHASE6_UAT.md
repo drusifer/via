@@ -2,7 +2,7 @@
 
 Date: 2026-12-17. HEAD 7ead436 (f9120d4 Cypher docs, 71861cf Tank SDLC, 7ead436 Neo legend). venv active, make targets only via `bobp make`, nothing pushed, `.continue/` untouched. Every command that executes project code ran on scratch copies of `tests/fixtures/coverage_projects/*` under the session scratchpad, never on the repo. Evidence in `agents/trin/sprint29_phase6_evidence/`.
 
-## Verdict: FAIL on one narrow docs-vs-behaviour defect (D1). Everything else PASS. `rubric UAT: FAIL 6.3 (D1)`
+## Verdict: initial run FAIL on D1 (superseded). RE-CHECK at 38b38f4: PASS. `rubric UAT: PASS 6.3` (see Re-check section at the end)
 
 D1 is deterministic and small; after Neo's fix (or a Cypher doc correction, owner's choice) 6.3 can close with a re-check of the single item.
 
@@ -57,3 +57,17 @@ Routing:
 
 ## Handoff
 FAIL 6.3 on D1 to @Neo `*swe fix` (code + unit test, spec above) or @Cypher doc narrowing at the owner's call; task.md 6.3 stays unticked. After the fix, Trin re-checks D1 (one scratch run plus the new unit test), then ticks 6.3 and hands to @Mouse.
+
+## Re-check of D1 at 38b38f4 (Neo fix): PASS
+Evidence: `agents/trin/sprint29_phase6_evidence/D1_recheck.txt`. Scratch copy of `mixed` with the same extra dirs (plus `dist/`), never the repo.
+
+| Run | Result |
+|---|---|
+| Auto (`via coverage run`, `Auto-detected Python sources: calc`) | `Source scope: calc`; safety net 2/3 symbols covered (calc has add, divide, never_called); only `calc/ops.py` symbols; uncovered list = `never_called`. Before: 2/12 plus 9 foreign rows. Note: the handoff said "2 symbols, 1 covered"; the correct figure is 3 symbols, 2 covered. |
+| Whole project (`--source . --js-source .`) | 5 symbols, 2 covered. `.hidden`, `.venv`, `venv`, `build`, `dist`, `x.egg-info`, `.tox`, `test` dropped. `scripts/` and `vendor_x/` remain. |
+| `bobp make test FILE=tests/unit/test_coverage_python_scope.py` | 18 passed |
+| `bobp make test` | 2777 passed, 2 skipped, exit 0 |
+
+Docs vs behaviour: README, CHANGELOG and spec promise the standard omit list (tests, `.venv`/`venv`, `node_modules`, `.git`, `.via`, `build`, `dist`, `*.egg-info`, `.tox`, hidden dirs) for both auto and `--source .`, and "vendored code no longer appears" only in the auto-detection sentence. Whole-project behaviour matches that exact list; `scripts/` and `vendor_x/` are not in it, so no mismatch. Optional wording nit for @Cypher: the CHANGELOG phrase "so test files and vendored code no longer appear" could say "vendored code in omitted directories" to avoid implying arbitrary vendor directories are dropped in whole-project mode. Not a gate.
+
+Final verdict: `rubric UAT: PASS 6.3`. task.md 6.3 ticked; handed to @Mouse.
