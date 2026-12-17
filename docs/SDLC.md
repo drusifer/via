@@ -47,7 +47,7 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `install-system` | `pipx install --editable . --force` | optional global editable `via` CLI install |
 | `test` | `pytest $(or $(FILE),tests/) $(ARGS)` | full Python suite or targeted `FILE=... ARGS=...` |
 | `coverage` | `pytest --cov=via --cov-report=lcov:coverage/lcov.info` | terminal + LCOV export |
-| `test-coverage` | clean `.coverage*` + `via index .` + `pytest --cov=via --cov-branch --cov-context=test` + `via coverage import-contexts` + `via coverage report` | captures branch-aware per-test `covered-by` + `test_runs` and writes `coverage/via-test-quality-report.html` |
+| `test-coverage` | `python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/` (in `.venv`) | self-contained pipeline: index, pytest per-test coverage (branch-aware `covered-by` + `test_runs`), optional Vitest, import, and `coverage/via-test-quality-report.html`. Passes `--source via`, so JavaScript stays on `--source auto` and Vitest runs here when Node and local Vitest 4+ are present (otherwise it is skipped with a note; `--no-js` opts out). Executes project test code: see the trust-model note below |
 | `test-js` | `npm test` | Vitest + jsdom unit tests for `via/web/static/` |
 | `test-e2e` | `npx playwright test` | Playwright browser E2E suite for the web UI |
 | `test-all` | `test` + `test-js` + `test-e2e` | runs all three suites sequentially |
@@ -71,6 +71,8 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `deploy-forgejo` | `$(PI_PATCH)/cluster/scripts/forgejo-publish.sh pypi dist` | publishes wheel/sdist to private pi-patch Forgejo PyPI |
 | `clean` | removes `.via/`, `.venv/`, `__pycache__`, `.pytest_cache`, `.coverage`, `htmlcov`, `coverage` | destructive clean (also removes `.venv/`) |
 | `help` | prints targets annotated with `##` | default goal |
+
+**`test-coverage` trust model and optional JS prerequisite.** `via coverage run` (and therefore `test-coverage`) executes the project's pytest and Vitest code unsandboxed with the inherited environment, so run it only on code you trust; `.via/`, `.coverage*` and Vitest output are treated as untrusted input, and the generated HTML report is a data artifact. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never execute project code. JavaScript coverage is optional: it needs Node.js on `PATH` and a local Vitest 4+ (`npm ci`; no coverage provider package is required). When either is absent the JS step is skipped with a note and the Python half still runs, so `test-coverage` stays green on a node-less host. No separate `test-coverage-js` target is provided: a forced JS-only run (`via coverage run --js-only`) errors when Node/Vitest is missing, so it is not node-less safe; use it ad hoc via `bobp make via ARGS="coverage run --js-only"` where Node is available. See [specs/test_coverage.md](specs/test_coverage.md) "Running the Full Analysis".
 
 Standard targets deliberately absent:
 - `format` — formatting is handled through `make fix` (`ruff check --fix via/`).

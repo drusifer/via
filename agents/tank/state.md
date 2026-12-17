@@ -41,3 +41,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - Green baseline: pytest 1567 passed/2 skipped, vitest 129 passed, make security + security-scan-js clean (0 findings), ruff clean.
 - Local commits on main (no push/tag/release): feat(coverage-run), fix(web) XSS, chore(security) js sast, chore(agents) docs/state.
 - Untracked leftovers: none expected; .continue/ untouched (leaked key, user to rotate).
+
+## Sprint 29 Task 6.1 DevOps (2026-12-17)
+- docs/SDLC.md: rewrote stale `test-coverage` row (now `via coverage run --source via ...`, JS on auto), added trust-model + optional Node/Vitest 4+ prerequisite note.
+- `test-coverage-js` NOT added: task.md does not describe it and a forced `--js-only` run errors without Node/Vitest (not node-less safe). Makefile `help` has no stale pipeline text; no Makefile change.
+- Next: Trin Task 6.3 UAT after Neo legend.
