@@ -59,3 +59,53 @@
 ## 8. Gate status
 
 NOT CLEARED on P30-1. Re-gate on the fix diff: verify the iterator replaces all four index loops, the three cost tests pass, the P30-2 duplicate test, then re-run `bobp make security` and `bobp make security-scan-js`. P30-3 to P30-7 do not block.
+
+---
+
+# Re-gate 1: fix diff `ecc2d3b` (code and tests) and `e11fac1` (notes)
+
+**Date**: 2026-12-17 | **Method**: read the diff, `agents/neo/JS_FALSE_POSITIVES_FIX2.md` and the committed tests; ran only committed tests (`test_js_scopes_cost.py` 22 passed, `test_indexing_parser_versions.py` 16 passed) and the two scans. No ad-hoc probes.
+
+**Verdict: CLEARED. No blocking findings.** P30-1 and P30-2 are fixed in the code; P30-3, P30-4, P30-6, P30-7 fixed. Three new Info items, none blocking. P30-5 stays Info and does not block.
+
+## 1. P30-1 (Medium): FIXED
+- `_js_scopes._named_children(node, limit)` is the only way the walker reads children: one `TreeCursor`, `goto_first_child` / `goto_next_sibling`, lazy (a generator), stops at `limit` named children or `2*limit+2` siblings. Grep of the module: no `named_child(`, `.child(`, `named_child_count` or `named_children` left; all ten loops (`_first_named`, `_candidate_expressions`, `_scope_bodies` arguments, scope bodies, `_object_members`, `_has_function_member`, `_nested` statements and declarators, `_describe_declaration`) go through it. The scope work list now holds the generators, so a body is not materialised either.
+- Remaining materialisation, judged not a finding: `iter_module_scopes` starts from `root_node.children` (one linear list of the program's statements, the same call the 15 other `javascript_parser` loops make; the 100k-top-level-statement bounds test covers it). `js_body_ranges._function_body_range` / `_class_ranges` / `_variable_declaration_ranges` use `named_children` once per function or class body; these are linear, the descriptors only reach one nesting level, so the total is about twice the file size under the 10 MiB cap. All pre-date this task.
+- The caps still bound work: the visit cap (2*limit+2) is at most 200,002 siblings per scope body and 2,002 per argument list or object. When anonymous tokens crowd out named children the iterator stops early, which can only drop symbols (safe direction).
+- Cost tests as guards: Neo's measurement says the old code was not quadratic on this tree-sitter, so the tests pass before and after and cannot show the fix on this box. They are still meaningful, with a limit: bound = 6x the bare grammar parse of the same bytes + 5 s. A quadratic `named_child(i)` on the 100,000-statement bodies (about 5 x 10^9 sibling steps) would blow past 5 s, so those two tests would catch a library or code that goes quadratic. The 600 x 1,000-argument and 300 x 1,000-member shapes (about 3 x 10^8 steps) would stay under the 5 s floor even if quadratic, so those are smoke tests only. The discriminating guards for the fix itself are the iterator tests (order, cap, equality with `named_children` for every node of a sample tree) and `test_no_index_access_is_left_in_the_walker`. Acceptable.
+
+## 2. P30-2 (Low): FIXED, parser and `js_body_ranges` agree
+- Parser: `_extract_scope_statement` extracts into a scratch `ParseResult` and appends only what `ledger.claim` accepts. The ledger lazily absorbs everything already in `result` (the whole program scope is emitted before any IIFE body, because the walk is breadth first), so a top-level name wins over an IIFE name, and the first IIFE wins over later ones. Duplicate classes are dropped whole (methods live inside the `ClassEntity`), so no orphan method rows. Scratch allocation happens only for function, class and variable declarations, bounded by the node budget. The ledger slices are incremental, so the cost stays linear (5,000 duplicates give one row, tested).
+- `js_body_ranges._claim`: first wins inside module scopes, program scope unchanged (duplicates still merge, same as before and as the parser). Keys match the parser's `(kind, name, parent)`; the within-statement order (ordinary declaration, then descriptors) is the same on both sides, so a `var init = function` descriptor and a later `function init` in another IIFE drop the same one. The over-attribution that caused P30-2 (merged `(min, max)` range credited to `init`) is gone for scoped names. Tests: two IIFEs, arrow consts, classes, top-level-first, and the unchanged top-level duplicate case.
+
+## 3. P30-3, P30-4, P30-6, P30-7: FIXED
+`_nested_declarator` returns None on a missing name node (tested with a stub and three error-recovered sources); `explicit` is `info.get('explicit') is True` (tests for `"false"`, `1`, `[True]`); the materialising slices are gone with P30-1; both no-recursion tests carry a `time.monotonic()` 10 s bound.
+
+## 4. D1 `symbol_version` stamp (`via/services/indexing.py`, `base.py`): PASS, one Info
+- Where it comes from: the parsers' class attribute (`ParserABC.symbol_version`, default 1; JavaScript 2). Nothing from a scanned file, the command line or the network feeds it. `_parser_versions` keys it by `language_name` (max across parsers), so the stamp has a fixed key set.
+- Where it is stored: the existing `metadata` table under `parser_versions`, written with the parameterised `set_metadata` **inside the index transaction** (after the file loop, before `commit_transaction`); a crash, `KeyboardInterrupt` or an exception that reaches the outer `except` rolls back the rows and the stamp together, so an interrupted re-parse is retried on the next run. `set_metadata` defers its commit while the transaction is open (same pattern as `parse_warnings`).
+- Migration: no stamp, an unparseable stamp, or a non-dict stamp reads as `{}`, and a missing language reads as version 1 (`BASELINE_SYMBOL_VERSION`). So Python (version 1) is untouched and JS (2) re-parses once; the next run is stamped and skips again. Any difference, up or down, re-parses (downgrade tested), so an old `via` binary on a newer index also converges. Tests cover unstamped, unreadable (`stored` parametrised), force, only-that-language, and a real old-index-gains-symbols scenario.
+- Untrusted input cannot set or lower it: the only writer is `index()` and it writes the current code versions. The one way to influence the stored value is a planted `.via/index.db` (the directory is in `.gitignore`, so a clone does not carry one); with that access an attacker already owns the index, and the effect of a forged stamp is a skipped re-parse of stale rows, not code execution. `json.loads` of a deeply nested forged value can raise `RecursionError`, which is not in the `(ValueError, TypeError)` catch; the existing `parse_warnings` read has the identical gap and the same trust level, so this is not new exposure (Info P30-9).
+- Failure mid re-parse: per-file exceptions are caught in the loop (`failed_files`), the loop continues, and the stamp is then written, so a file whose re-parse raised keeps its old rows until its mtime changes or `via index --force` runs (Info P30-8). It is not security-relevant (the file's own hostile input only affects that file's symbols) and Neo documented it.
+
+## 5. 400k-call test: PASS
+It now counts `helpers.get` probes through a `_Scope` subclass and asserts `0 < probes <= MAX_HELPER_HOPS + cap` (the single memoised walk), where a per-call lookup would be 400,000. It discriminates a missing memo and no longer depends on wall time or memory pressure. The 10,000-deep variant keeps its own time bound.
+
+## 6. P30-5 (Vitest-include roots not explicit): does not block
+Functional, not security. The hard rules (`node_modules`, `.via`, `.git`, test files) hold under any root, `agents/` is only hidden from the report (never read or executed), and the failure direction is that the report omits agent-folder files the importer recorded, with the `Note: skipped N JS file(s) in agent folders` line stating how many. Morpheus decides between marking include-derived roots explicit (needs origin threaded from `resolve_import_roots`) and documenting the narrowing.
+
+## 7. New Info items (none block)
+| ID | Where | Note | Owner |
+|---|---|---|---|
+| P30-8 | `indexing.index` | The language stamp advances even when a file of that language failed during the re-parse, leaving that file stale until it changes or `--force`. Suggest: keep the old stamp for a language with `failed_files > 0` (small change, retry next run). | @Neo |
+| P30-9 | `_languages_to_reparse` | `json.loads` catch is `(ValueError, TypeError)`; `RecursionError` from a planted deeply nested stamp would abort `via index` (same as the existing `parse_warnings` read, planted-DB only). Optional: catch `RecursionError` in both reads. | @Neo |
+| P30-10 | `test_no_index_access_is_left_in_the_walker` | Textual check for `named_child(` only; a future `.child(i)` or `named_child_count` loop would pass it. Optional: also reject `.child(` and `_count` in loop headers. | @Trin |
+
+## 8. Scans (2026-12-17, nothing else running)
+- `bobp make security`: exit 0, 0 issues at all severities and confidences, 0 files skipped (19,945 LOC).
+- `bobp make security-scan-js`: exit 0, 17 files, 56 findings (0 errors, 56 warnings, 2 suppressed inline), unchanged from baseline; no JS file changed in `ecc2d3b` or `e11fac1`.
+- Language gaps: none. The changed code is Python (bandit); JS SAST covers the repo's own `.js/.mjs` only.
+
+SAST: Python: bandit, 0 findings; JS/TS: eslint-plugin-security, 17 files, 56 findings (0 new, 56 benign baseline)
+security gate (JS false-positives): No blocking findings
+Severity: Info | Verdict: No blocking findings | Owner: @Neo (P30-8, P30-9 optional), @Trin (P30-10 optional), @Morpheus (P30-5)
