@@ -76,7 +76,8 @@ def scope_text(scope: Optional[Dict[str, str]]) -> Optional[str]:
     """`Python: via; JavaScript: src` for a recorded scope, None when no scope was recorded."""
     if not scope:
         return None
-    ordered = sorted(scope.items(), key=lambda item: (item[0] not in _LANGUAGE_NAMES, item[0]))
+    known = list(_LANGUAGE_NAMES)
+    ordered = sorted(scope.items(), key=lambda item: (known.index(item[0]) if item[0] in known else len(known), item[0]))
     return '; '.join(f"{_LANGUAGE_NAMES.get(lang, lang)}: {text}" for lang, text in ordered)
 
 
