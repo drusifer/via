@@ -106,13 +106,21 @@ def test_the_report_uses_the_shared_predicate(store, monkeypatch):
 def test_javascript_roots_and_explicit_are_cleaned(tmp_path):
     raw = {"javascript": {
         "ran": True, "roots": ["via/web/static", "/etc", "../x", "a\\b", "", 7, "lib/", "via/web/static"],
-        "explicit": 1,
+        "explicit": True,
     }}
 
     info = normalize_run_info(raw, tmp_path)["javascript"]
 
     assert info["roots"] == ["via/web/static", "lib"]
     assert info["explicit"] is True
+
+
+@pytest.mark.parametrize("value", ["false", "False", "0", 1, 2, [True], {"a": 1}, None, False])
+def test_only_the_boolean_true_means_explicit(tmp_path, value):
+    """P30-4: the truthy string "false" must not widen the report scope."""
+    info = normalize_run_info({"javascript": {"ran": True, "roots": ["lib"], "explicit": value}}, tmp_path)["javascript"]
+
+    assert info["explicit"] is False
 
 
 @pytest.mark.parametrize("raw", [{"ran": True}, {"ran": True, "roots": "x", "explicit": "yes"}, {"ran": True, "roots": ["/etc"]}])

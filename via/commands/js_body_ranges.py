@@ -115,30 +115,51 @@ def _class_ranges(node, content: bytes, ranges) -> None:
             _record(ranges, (_text(method_name, content), 'method', class_name), _function_body_range(member))
 
 
+def _claim(claimed: set, key: tuple, program: bool) -> bool:
+    """Record *key* as taken. Inside a module scope a name is first-wins (P30-2): False when it was already taken.
+
+    Program-scope declarations keep the pre-existing behaviour (duplicates merge into one widened range).
+    """
+    if not program and key in claimed:
+        return False
+    claimed.add(key)
+    return True
+
+
+def _function_declaration_ranges(node, content: bytes, ranges, claimed: set, program: bool) -> None:
+    name_node = node.child_by_field_name('name')
+    if name_node is not None and _claim(claimed, ('function', _text(name_node, content), None), program):
+        _record(ranges, (_text(name_node, content), 'function', None), _function_body_range(node))
+
+
+def _variable_declaration_ranges(node, content: bytes, ranges, claimed: set, program: bool) -> None:
+    for declarator in node.named_children:
+        name_node = declarator.child_by_field_name('name') if declarator.type == 'variable_declarator' else None
+        value = declarator.child_by_field_name('value') if name_node is not None else None
+        if value is None or value.type not in _ARROW_VALUES:
+            continue
+        if _claim(claimed, ('function', _text(name_node, content), None), program):
+            _record(ranges, (_text(name_node, content), 'function', None), _function_body_range(value))
+
+
 def _declaration_ranges(node, content: bytes, ranges, claimed: set, program: bool) -> None:
     """Ranges (and identity claims, mirroring the parser's first-wins ledger) of one ordinary declaration."""
     kind = node.type
     if kind == 'function_declaration':
-        name_node = node.child_by_field_name('name')
-        if name_node is not None:
-            claimed.add(('function', _text(name_node, content), None))
-            _record(ranges, (_text(name_node, content), 'function', None), _function_body_range(node))
+        _function_declaration_ranges(node, content, ranges, claimed, program)
     elif kind in _CLASS_DECLARATIONS:
         name_node = node.child_by_field_name('name')
-        if kind == 'class_declaration' and name_node is not None:
-            claimed.add(('class', _text(name_node, content), None))
-        _class_ranges(node, content, ranges)
+        taken = kind == 'class_declaration' and name_node is not None and not _claim(
+            claimed, ('class', _text(name_node, content), None), program
+        )
+        if not taken:
+            _class_ranges(node, content, ranges)
     elif program and kind in ('interface_declaration', 'enum_declaration'):
         name_node = node.child_by_field_name('name')
         if name_node is not None:
             claimed.add(('class', _text(name_node, content), None))
     elif kind in ('lexical_declaration', 'variable_declaration'):
-        for declarator in node.named_children:
-            name_node = declarator.child_by_field_name('name') if declarator.type == 'variable_declarator' else None
-            value = declarator.child_by_field_name('value') if name_node is not None else None
-            if value is not None and value.type in _ARROW_VALUES:
-                claimed.add(('function', _text(name_node, content), None))
-                _record(ranges, (_text(name_node, content), 'function', None), _function_body_range(value))
+        _variable_declaration_ranges(node, content, ranges, claimed, program)
 
 
 def _descriptor_ranges(descriptor: Descriptor, ranges, claimed: set) -> None:

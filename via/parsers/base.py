@@ -212,6 +212,11 @@ class ParserABC(ABC, ArgumentProvider, HelpProvider):
         """
         pass
 
+    # Bump when a parser starts extracting different symbols from the same bytes. The indexer stores the
+    # versions it indexed with and re-parses every file of a language whose version changed, because the
+    # mtime check alone never revisits an unchanged file after a via upgrade.
+    symbol_version: int = 1
+
     @property
     @abstractmethod
     def language_name(self) -> str:

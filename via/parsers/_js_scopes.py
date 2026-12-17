@@ -98,8 +98,35 @@ def _name(node, content: bytes) -> Optional[str]:
     return content[node.start_byte:node.end_byte].decode('utf-8', errors='replace') or None
 
 
+def _named_children(node, limit: int) -> Iterator[Any]:
+    """Up to *limit* named children of *node*, in order, from one tree cursor (linear, lazy, bounded).
+
+    Fetching a child by index can walk the siblings from the start on every call, which makes an index loop
+    quadratic on a long list (P30-1), and `named_children` materializes the whole list. This visits each
+    sibling once and stops at *limit* named children or `2 * limit + 2` siblings (anonymous tokens such as
+    `,` sit between the named children of an argument list or object), whichever comes first.
+    """
+    if limit <= 0:
+        return
+    cursor = node.walk()
+    if not cursor.goto_first_child():
+        return
+    yielded = visited = 0
+    max_visits = 2 * limit + 2
+    while True:
+        child = cursor.node
+        visited += 1
+        if child.is_named:
+            yield child
+            yielded += 1
+            if yielded >= limit:
+                return
+        if visited >= max_visits or not cursor.goto_next_sibling():
+            return
+
+
 def _first_named(node):
-    for child in node.named_children:
+    for child in _named_children(node, MAX_OBJECT_MEMBERS):
         if child.type != 'comment':
             return child
     return None
@@ -153,7 +180,7 @@ def _candidate_expressions(statement) -> List[Any]:
         return [expression]
     if node.type in _VAR_DECLARATIONS:
         values = []
-        for declarator in node.named_children[:MAX_OBJECT_MEMBERS]:
+        for declarator in _named_children(node, MAX_OBJECT_MEMBERS):
             if declarator.type == 'variable_declarator':
                 values.append(declarator.child_by_field_name('value'))
         return values
@@ -172,8 +199,7 @@ def _scope_bodies(statement, content: bytes) -> List[Any]:
             continue
         bodies.append(function.child_by_field_name('body'))
         arguments = call.child_by_field_name('arguments')
-        for index in range(min(arguments.named_child_count if arguments is not None else 0, MAX_OBJECT_MEMBERS)):
-            argument = arguments.named_child(index)
+        for argument in _named_children(arguments, MAX_OBJECT_MEMBERS) if arguments is not None else ():
             body = argument.child_by_field_name('body') if argument.type in FUNCTION_VALUES else None
             if body is not None and body.type == 'statement_block':
                 bodies.append(body)
@@ -199,7 +225,7 @@ def iter_module_scopes(root_node, content: bytes, budget: Optional[_Budget] = No
                 for body in _scope_bodies(statement, content):
                     if not budget.spend():
                         break
-                    pending.append((body.named_children, True, depth + 1))
+                    pending.append((_named_children(body, MAX_SCOPE_NODES), True, depth + 1))
 
 
 # --- symbol descriptions -------------------------------------------------------------------------------------
@@ -208,10 +234,9 @@ def _object_members(obj, content: bytes, budget: _Budget) -> Tuple[Member, ...]:
     """Function members of an object literal (methods, `k: function`, `k: () =>`), first name wins, bounded."""
     members: List[Member] = []
     seen = set()
-    for index in range(min(obj.named_child_count, MAX_OBJECT_MEMBERS)):
+    for member in _named_children(obj, MAX_OBJECT_MEMBERS):
         if not budget.spend():
             break
-        member = obj.named_child(index)
         if member.type == 'method_definition':
             key, function = member.child_by_field_name('name'), member
         elif member.type == 'pair':
@@ -230,8 +255,7 @@ def _object_members(obj, content: bytes, budget: _Budget) -> Tuple[Member, ...]:
 
 
 def _has_function_member(obj, content: bytes) -> bool:
-    for index in range(min(obj.named_child_count, MAX_OBJECT_MEMBERS)):
-        member = obj.named_child(index)
+    for member in _named_children(obj, MAX_OBJECT_MEMBERS):
         if member.type == 'method_definition' and _name(member.child_by_field_name('name'), content):
             return True
         if member.type == 'pair':
@@ -258,28 +282,36 @@ def _function_descriptor(name, parent, node, function_node) -> Descriptor:
     return Descriptor('function', name, parent, subtype, node, function_node)
 
 
+def _nested_declarator(declarator, outer: str, content: bytes, statement) -> Optional[Descriptor]:
+    """`name = function/arrow` declarator of a nested statement as a descriptor; None for anything else (or a missing name)."""
+    if declarator.type != 'variable_declarator':
+        return None
+    value = declarator.child_by_field_name('value')
+    name_node = declarator.child_by_field_name('name')
+    if value is None or value.type not in FUNCTION_VALUES or name_node is None or name_node.type != 'identifier':
+        return None
+    name = _name(name_node, content)
+    return _function_descriptor(name, outer, statement, value) if name else None
+
+
 def _nested(function_node, outer: str, content: bytes, budget: _Budget) -> List[Descriptor]:
     """One level of functions that are direct statements of a function symbol's block body (IIFE/UMD scopes only)."""
     body = function_node.child_by_field_name('body')
     found: List[Descriptor] = []
     if body is None or body.type != 'statement_block':
         return found
-    for index in range(min(body.named_child_count, MAX_SCOPE_NODES)):
+    for statement in _named_children(body, MAX_SCOPE_NODES):
         if not budget.spend():
             break
-        statement = body.named_child(index)
         if statement.type == 'function_declaration':
             name = _name(statement.child_by_field_name('name'), content)
             if name:
                 found.append(Descriptor('function', name, outer, None, statement, statement))
         elif statement.type in _VAR_DECLARATIONS:
-            for declarator in statement.named_children[:MAX_OBJECT_MEMBERS]:
-                value = declarator.child_by_field_name('value') if declarator.type == 'variable_declarator' else None
-                name_node = declarator.child_by_field_name('name') if value is not None else None
-                if value is not None and value.type in FUNCTION_VALUES and name_node.type == 'identifier':
-                    name = _name(name_node, content)
-                    if name:
-                        found.append(_function_descriptor(name, outer, statement, value))
+            for declarator in _named_children(statement, MAX_OBJECT_MEMBERS):
+                descriptor = _nested_declarator(declarator, outer, content, statement)
+                if descriptor is not None:
+                    found.append(descriptor)
     return found
 
 
@@ -297,7 +329,7 @@ def _object_descriptor(name, node, obj, content, budget) -> List[Descriptor]:
 
 def _describe_declaration(declaration, content: bytes, in_pattern: bool, budget: _Budget) -> List[Descriptor]:
     found: List[Descriptor] = []
-    for declarator in declaration.named_children[:MAX_OBJECT_MEMBERS]:
+    for declarator in _named_children(declaration, MAX_OBJECT_MEMBERS):
         if declarator.type != 'variable_declarator' or not budget.spend():
             continue
         name_node = declarator.child_by_field_name('name')

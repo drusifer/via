@@ -328,16 +328,20 @@ def test_symbols_per_file_are_capped():
 
 def test_deeply_wrapped_iifes_do_not_recurse():
     source = "(" * 10_000 + "function () { function a() { return 1; } }" + ")" * 10_000 + "();"
+    started = time.monotonic()
 
     result = parse(source)
 
     assert isinstance(result.functions, list)  # no RecursionError, whether or not the file parses cleanly
+    assert time.monotonic() - started < 10  # P30-7: a bounded peel, not a deep walk
 
 
 def test_ten_thousand_nested_bang_iifes_do_not_recurse():
     source = "!function () {" * 10_000 + "}();" * 10_000
+    started = time.monotonic()
 
     assert isinstance(parse(source).functions, list)
+    assert time.monotonic() - started < 10  # P30-7
 
 
 def test_over_long_names_are_skipped():

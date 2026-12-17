@@ -148,7 +148,7 @@ def normalize_run_info(raw: Optional[Dict[str, Any]], root: Path) -> Optional[Di
             'include': _clean_text(info.get('include'), root, 120),
             'scope': _clean_text(info.get('scope'), root),
             'roots': _clean_roots(info.get('roots')),
-            'explicit': lang == 'javascript' and bool(info.get('explicit')),  # roots came from --js-source
+            'explicit': lang == 'javascript' and info.get('explicit') is True,  # roots came from --js-source
         }
     return clean
 

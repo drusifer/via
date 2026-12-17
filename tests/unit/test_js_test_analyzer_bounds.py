@@ -542,7 +542,12 @@ def test_many_distinct_deep_scopes_with_hooks_retain_a_bounded_number_of_label_e
     assert all(info.asserts == 1 for info in entries.values())
 
 
-def test_four_hundred_thousand_helper_calls_in_a_leaf_at_the_depth_cap_finish_fast():
+def test_four_hundred_thousand_helper_calls_in_a_leaf_at_the_depth_cap_finish_fast(monkeypatch):
+    """Bounded by work, not by wall time: a 60 s clock flaked on a memory-starved box (Sprint 30 UAT).
+
+    Every call to `a` shares one memoised scope-chain lookup, so the number of scope probes is a small
+    constant of the nesting depth however many calls the leaf makes; a lookup per call would be 400,000.
+    """
     cap = analyzer_module.MAX_SCOPE_DEPTH
     calls = 'a();' * 400_000
     source = (
@@ -552,9 +557,10 @@ def test_four_hundred_thousand_helper_calls_in_a_leaf_at_the_depth_cap_finish_fa
         + '});' * cap
     )
     assert len(source.encode('utf-8')) < analyzer_module.MAX_FILE_BYTES  # inside the file cap: the walks must be bounded
-    entries, elapsed = _timed(lambda: analyze_test_file('t.test.js', source))
+    probes = _count_helper_probes(monkeypatch)
+    entries = analyze_test_file('t.test.js', source)
     assert len(entries) == 1
-    assert elapsed < 60.0
+    assert 0 < len(probes) <= analyzer_module.MAX_HELPER_HOPS + cap  # one memoised walk, not one per call
 
 
 def test_four_hundred_thousand_helper_calls_in_a_ten_thousand_deep_leaf_finish_fast_with_no_entry(tmp_path):

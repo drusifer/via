@@ -57,6 +57,9 @@ class JavaScriptParser(ParserABC):
 
     # Per-process lazy singletons — reset to None after fork()
     _js_parser = None
+    # 2: Sprint 30 module-pattern symbols (IIFE/UMD scopes, function expressions, object literals, exports).
+    symbol_version = 2
+
     _ts_parser = None
     _tsx_parser = None
     _ts_lang = None
@@ -409,12 +412,25 @@ def _emit_descriptor(descriptor: Descriptor, result: ParseResult, ledger: _Symbo
 _SCOPE_DECLARATIONS = frozenset({'function_declaration', 'class_declaration'})
 
 
-def _extract_scope_statement(node, content: bytes, result: ParseResult) -> None:
-    """Ordinary declarations inside an IIFE/UMD scope: functions, classes and arrow consts (no globals, imports or types)."""
+def _extract_scope_statement(node, content: bytes, result: ParseResult, ledger: _SymbolLedger) -> None:
+    """Ordinary declarations inside an IIFE/UMD scope: functions, classes and arrow consts (no globals, imports or types).
+
+    Names inside a module scope are first-wins (P30-2): two IIFEs that each declare `function init() {}` give one
+    symbol, because the coverage linker keys body ranges by name and would otherwise merge both bodies into one.
+    """
+    if node.type not in _SCOPE_DECLARATIONS and node.type not in ('lexical_declaration', 'variable_declaration'):
+        return
+    scratch = ParseResult(file_path=result.file_path, language=result.language)
     if node.type in _SCOPE_DECLARATIONS:
-        _TOP_LEVEL_SYMBOL_EXTRACTOR.extract(node, content, result)
+        _TOP_LEVEL_SYMBOL_EXTRACTOR.extract(node, content, scratch)
     elif node.type in ('lexical_declaration', 'variable_declaration'):
-        _extract_var_declaration(node, content, result, emit_globals=False)
+        _extract_var_declaration(node, content, scratch, emit_globals=False)
+    for func in scratch.functions:
+        if ledger.claim('function', func.name, func.parent_name):
+            result.functions.append(func)
+    for cls in scratch.classes:
+        if ledger.claim('class', cls.name, None):
+            result.classes.append(cls)
 
 
 def _extract_symbols(root_node, content: bytes, result: ParseResult, file_path: str) -> None:
@@ -424,7 +440,7 @@ def _extract_symbols(root_node, content: bytes, result: ParseResult, file_path: 
         if scoped.is_program:
             _TOP_LEVEL_SYMBOL_EXTRACTOR.extract(scoped.node, content, result)
         else:
-            _extract_scope_statement(scoped.node, content, result)
+            _extract_scope_statement(scoped.node, content, result, ledger)
         for descriptor in descriptors:
             _emit_descriptor(descriptor, result, ledger)
 

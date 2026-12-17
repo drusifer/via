@@ -65,6 +65,8 @@ def _has_entities(parse_result) -> bool:
 
 
 PARSE_WARNINGS_KEY = 'parse_warnings'
+PARSER_VERSIONS_KEY = 'parser_versions'
+BASELINE_SYMBOL_VERSION = 1  # what an index with no stamp (built before versions were recorded) was made with
 
 
 @dataclass
@@ -114,6 +116,7 @@ class IndexingService:
         self.parser_registry = parser_registry
         self.size_limit = size_limit
         self._parse_warnings: list = []
+        self._stale_languages: set = set()
 
     def index(
         self,
@@ -150,6 +153,10 @@ class IndexingService:
 
         discovered = discovery.discover()
         stats.total_files = len(discovered)
+        current_versions = self._parser_versions()
+        self._stale_languages = self._languages_to_reparse(current_versions)
+        if self._stale_languages:
+            logger.info("Parser version changed; re-parsing: %s", ", ".join(sorted(self._stale_languages)))
 
         logger.info("Discovered %d files", stats.total_files)
 
@@ -210,6 +217,8 @@ class IndexingService:
                 {f.path for f in discovered}, reindexed, stats.parse_warnings
             )
 
+            self.db_store.set_metadata(PARSER_VERSIONS_KEY, json.dumps(current_versions))
+
             # Resolve pending relationships before committing
             resolved = self.db_store.resolve_pending_relationships()
             logger.debug("Resolved %d pending relationships", resolved)
@@ -235,6 +244,30 @@ class IndexingService:
         )
 
         return stats
+
+    def _parser_versions(self) -> dict:
+        """`{language: symbol_version}` of the registered parsers."""
+        versions: dict = {}
+        for parser in self.parser_registry.get_all_parsers():
+            versions[parser.language_name] = max(versions.get(parser.language_name, 0), parser.symbol_version)
+        return versions
+
+    def _languages_to_reparse(self, current: dict) -> set:
+        """Languages whose parser version differs from the one the index was last built with.
+
+        An index with no (or an unreadable) stamp was built at BASELINE_SYMBOL_VERSION, so only parsers
+        that have been bumped past it cause a one-time re-parse of their files.
+        """
+        try:
+            stored = json.loads(self.db_store.get_metadata(PARSER_VERSIONS_KEY) or '{}')
+        except (ValueError, TypeError):
+            stored = {}
+        if not isinstance(stored, dict):
+            stored = {}
+        return {
+            language for language, version in current.items()
+            if stored.get(language, BASELINE_SYMBOL_VERSION) != version
+        }
 
     def _merge_persisted_parse_warnings(self, discovered: set, reindexed: set, fresh: list) -> list:
         """Return the current parse warnings, keeping those of unchanged (skipped) files.
@@ -274,6 +307,12 @@ class IndexingService:
         if not existing:
             # New file, needs indexing
             return True
+
+        # A parser upgrade changes what the same bytes yield: re-parse those files even though they are unchanged
+        if self._stale_languages:
+            parser = self.parser_registry.get_parser(file_info.path)
+            if parser is not None and parser.language_name in self._stale_languages:
+                return True
 
         # Check if file was modified since last index
         return file_info.mtime > existing.get('mtime', 0)
