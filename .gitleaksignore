@@ -1,0 +1,3 @@
+# Accepted: the API key committed in 9817f24 (removed in 0454698) was invalid and has been rotated.
+# One fingerprint only (commit:file:rule:line). Do not add broader entries; new findings must be fixed, not ignored.
+9817f24782f16d8bbfac2797b02b06d3aae2cf8e:.continue/agents/config.yaml:generic-api-key:10
