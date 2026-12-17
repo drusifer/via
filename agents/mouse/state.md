@@ -13,13 +13,18 @@
 - **Assigned to:** Mouse
 - **Started:** 2026-12-15
 - **Description:** `*sm plan` Sprint 29.
-- **Progress:** Phases 0-5 complete. Task 5.5 ticked (Trin `rubric UAT: PASS 5.5` @d906955, 2026-12-17); posted `Phase 5 complete; Phase 6 GO`. Phase 6: Task 6.1 handed to Cypher (wording) with Neo (legend/template code) and Oracle/Tank (docs, SDLC table); 6.2 stretch; 6.3 Trin UAT after 6.1.
+- **Progress:** Phases 0-6 complete except stretch 6.2. 6.1 ticked 2026-12-17 (f9120d4, 71861cf, 7ead436, 1c1d738; 3 greps verified); 6.3 ticked (Trin PASS after D1 fix 38b38f4). Posted `Phase 6 complete (6.2 stretch pending)`; handed 6.2 to Trin (cc Cypher) and C.2 to Oracle.
 - **Blockers:** None known on the board. Verified resolved: midpoint (cut line/midpoint removed, CHAT replan), Phase 0 commit authorization (Task 0.4 ticked, commits in git log). Tooling-dir policy: not verifiable from CHAT/task.md, left for the user to confirm if still open.
 
 ## Next Steps
-- **Immediate next action:** Await Cypher/Neo/Oracle/Tank on Task 6.1 (scope: README/docs coverage section, CHANGELOG reword of stale 'assertion analysis: not available for JS' line + `--source auto` default flip, trust-model paragraph in README and `--help`, '109 tests' -> ~188 in task.md 5.3 / STORY-VIA-290 AC5, legend + Agent Instructions step 1.5 text for NO MATCHER / NOT-THROW ONLY). Tick 6.1 when its grep verifications hit.
-- **Waiting on:** Cypher (6.1 wording), Neo (legend code), then Trin 6.3 UAT. Optional Switch Info P5-6/P5-7 (non-blocking).
-- **Planned work:** 6.1 -> 6.2 (stretch) -> 6.3 UAT -> closeout. Bob commits; no push/tag/release.
+- **Closeout sequence (post each handoff when the predecessor finishes):**
+  1. 6.2 dogfood (Trin & Cypher) - handed off.
+  2. C.2 Oracle: docs/DECISIONS.md ADR-29-1..10 now; chat ARCHIVE (`bobp chat-report --moniker SPRINT_29`) LAST, after C.4 - handed off.
+  3. C.1 Tank full gates ONLY after 6.2 finishes (quiet machine; box loaded, gates heavy).
+  4. C.3 Mouse retro (after C.1; feed Cypher backlog + Switch residual risks).
+  5. C.4 Cypher: CHANGELOG must satisfy task.md C.4 text (Changed `--source auto` default wording incl. "coverage numbers will differ from 0.2.0"; Added auto Vitest, `--js-source`, `.tsx` fix) + `*pm launch Sprint 29`.
+  6. Oracle chat ARCHIVE.
+- **Waiting on:** Oracle chat ARCHIVE (C.2 part 2) after Trin's quick F1 check. Retro C.3 done (agents/mouse/SPRINT29_RETRO.md). Open board lines: C.2 (archive), 2.5, 2.6, 3.4 (need Switch/Morpheus literals). Bob commits; no push/tag/release.
 
 ---
-*Last updated: 2026-12-17 (Task 5.5 ticked; Phase 6 GO; 6.1 handed to Cypher)*
+*Last updated: 2026-12-17 (6.2, C.1, C.3, C.4, 1.4, 1.4a ticked; retro posted; archive handed to Oracle)*

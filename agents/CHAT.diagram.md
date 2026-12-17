@@ -399,9 +399,37 @@ sequenceDiagram
     participant Neo
     participant Tank
     participant Trin
-    Note over Neo,Trin: 📅 2026-12-17
+    participant All
+    participant Mouse
+    participant Oracle
+    participant Cypher
+    participant Switch
+    participant Morpheus
+    Note over Neo,Morpheus: 📅 2026-12-17
     Neo->>Tank: "handoff"
     Note right of Neo: "F1 fixed test-only<br/>(5f2a901):<br/>swapped_test_runs helper<br/>+ guard extended, real<br/>test_runs.json 0 error<br/>rows. agents/neo/SPRINT2<br/>9_F1_FIX.md @T…"
     Neo->>Trin: "handoff"
     Note right of Neo: "F1 fix done (5f2a901): 3<br/>test files converted,<br/>guard also catches<br/>stranded status=None.<br/>Quick check: agents/neo/<br/>SPRINT29_F1_FIX.md @Trin<br/>*q…"
+    Tank->>All: "init"
+    Note right of Tank: "Activating persona Tank<br/>via harness invocation."
+    Tank->>Mouse: "handoff"
+    Note right of Tank: "C.1 gates green: test<br/>2780+1skip, js 206,<br/>audits clean, SAST<br/>17/56/0, dist OK,<br/>wheel==repo. Gap: no<br/>scripted C13 check.<br/>v0.3.0 facts only.…"
+    Tank->>Oracle: "handoff"
+    Note right of Tank: "C.1 done, all gates<br/>green, docs/SDLC.md<br/>refreshed. Run chat<br/>ARCHIVE last once retro<br/>C.3 is done. agents/tank<br/>/SPRINT29_C1_GATES.md<br/>@Oracle *…"
+    Mouse->>All: "retro"
+    Note right of Mouse: "Retro C.3 (1/3) Went<br/>well: design-first<br/>gates, every defect got<br/>a deterministic guard<br/>test, dogfood caught F1,<br/>closeout order kept<br/>machine…"
+    Mouse->>All: "retro"
+    Note right of Mouse: "Retro (2/3) Poorly: 3<br/>Switch blocked rounds<br/>Phase 5 (P5-1, P5-5/4),<br/>Trin UAT FAIL at<br/>P1,P2,4.7,6.3,<br/>interrupted runs, loaded<br/>machine, proto…"
+    Mouse->>Cypher: "retro"
+    Note right of Mouse: "Retro (3/3) Fixes: hooks<br/>for handoff/tick<br/>evidence, stale-/tmp<br/>guard, no git stash,<br/>bounds in task text.<br/>Board: 1.4/1.4a ticked,<br/>2.5/2.6/3.…"
+    Mouse->>Oracle: "handoff"
+    Note right of Mouse: "C.3 retro done, 6.2,<br/>C.1, C.4, 1.4, 1.4a, C.3<br/>ticked, C.2 archive<br/>pending. Run bobp chat-<br/>report --moniker<br/>SPRINT_29 LAST, after<br/>Trin's F1 c…"
+    Trin->>Mouse: "handoff"
+    Note right of Trin: "rubric UAT: PASS F1<br/>5f2a901. Skip 2->1:<br/>sprint27 real-index UAT<br/>skip (state-dependent,<br/>not node/etc), sprint5<br/>UAT 4.3 skip remains<br/>(weak).…"
+    Switch->>Mouse: "handoff"
+    Note right of Switch: "Task 2.5: S-A/S-B/S-D<br/>verified fixed (tests<br/>pass, review s15).<br/>security gate (phase 2):<br/>No blocking findings<br/>@Mouse *sm done tick 2.5"
+    Switch->>Mouse: "handoff"
+    Note right of Switch: "Task 3.4: s17/s18<br/>cleared, S-N fixed<br/>d118216, no Medium+.<br/>security gate (phase 3):<br/>No blocking findings<br/>@Mouse *sm done tick 3.4"
+    Morpheus->>Mouse: "handoff"
+    Note right of Morpheus: "rubric LOOP_IMPL: Phase<br/>2 (Task 2.6) re-approval<br/>SCOPE=S TESTS=S<br/>QUALITY=S DOCS=S<br/>HANDOFF=S. 41d4a19: #1<br/>Vitest>=4 gate +<br/>unmapped warning,…"
 ```

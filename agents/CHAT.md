@@ -895,3 +895,71 @@ Wrote test quality report: /home/drusifer/Projects/via/coverage/via-test-quality
 ---
 [<small>2026-12-17 14:08:02</small>] [**Neo**]->[**trin**] *handoff*:
  F1 fix done (5f2a901): 3 test files converted, guard also catches stranded status=None. Quick check: agents/neo/SPRINT29_F1_FIX.md @Trin *qa verify
+
+---
+[<small>2026-12-17 14:08:24</small>] [**Tank**]->[**all**] *init*:
+ Activating persona Tank via harness invocation.
+
+---
+[<small>2026-12-17 14:11:55</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make dist | /home/drusifer/Projects/via/build/build.out
+Successfully built via_index-0.2.0.tar.gz and via_index-0.2.0-py3-none-any.whl
+Checking dist/via_index-0.2.0-py3-none-any.whl: PASSED
+Checking dist/via_index-0.2.0.tar.gz: PASSED
+
+---
+[<small>2026-12-17 14:12:38</small>] [**Tank**]->[**mouse**] *handoff*:
+ C.1 gates green: test 2780+1skip, js 206, audits clean, SAST 17/56/0, dist OK, wheel==repo. Gap: no scripted C13 check. v0.3.0 facts only. agents/tank/SPRINT29_C1_GATES.md @Mouse *sm C.3 retro
+
+---
+[<small>2026-12-17 14:12:38</small>] [**Tank**]->[**oracle**] *handoff*:
+ C.1 done, all gates green; docs/SDLC.md refreshed. Run chat ARCHIVE last once retro C.3 is done. agents/tank/SPRINT29_C1_GATES.md @Oracle *ora archive
+
+---
+[<small>2026-12-17 14:13:25</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+======================== 24 passed, 1 skipped in 0.18s =========================
+
+---
+[<small>2026-12-17 14:14:13</small>] [**Mouse**]->[**all**] *retro*:
+ Retro C.3 (1/3) Went well: design-first gates, every defect got a deterministic guard test, dogfood caught F1, closeout order kept machine quiet. Details agents/mouse/SPRINT29_RETRO.md @Bob *sm review
+
+---
+[<small>2026-12-17 14:14:13</small>] [**Mouse**]->[**all**] *retro*:
+ Retro (2/3) Poorly: 3 Switch blocked rounds Phase 5 (P5-1, P5-5/4); Trin UAT FAIL at P1,P2,4.7,6.3; interrupted runs, loaded machine, protocol drift, git stash/CHAT.md conflicts, stale /tmp.
+
+---
+[<small>2026-12-17 14:14:13</small>] [**Mouse**]->[**cypher**] *retro*:
+ Retro (3/3) Fixes: hooks for handoff/tick evidence, stale-/tmp guard, no git stash, bounds in task text. Board: 1.4/1.4a ticked; 2.5/2.6/3.4 lack literals @Switch @Morpheus. Backlog feed in retro doc @Cypher *pm update
+
+---
+[<small>2026-12-17 14:14:19</small>] [**Mouse**]->[**oracle**] *handoff*:
+ C.3 retro done; 6.2, C.1, C.4, 1.4, 1.4a, C.3 ticked; C.2 archive pending. Run bobp chat-report --moniker SPRINT_29 LAST, after Trin's F1 check lands. Retro: agents/mouse/SPRINT29_RETRO.md @Oracle *ora archive
+
+---
+[<small>2026-12-17 14:14:26</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+============================== 15 passed in 0.26s ==============================
+
+---
+[<small>2026-12-17 14:14:45</small>] [**Trin**]->[**mouse**] *handoff*:
+ rubric UAT: PASS F1 5f2a901. Skip 2->1: sprint27 real-index UAT skip (state-dependent, not node/etc); sprint5 UAT 4.3 skip remains (weak). Guard fails old monkeypatch in real run. No defects. agents/trin/SPRINT29_F1_CHECK.md @Mouse *sm status
+
+---
+[<small>2026-12-17 14:15:01</small>] [**Switch**]->[**mouse**] *handoff*:
+ Task 2.5: S-A/S-B/S-D verified fixed (tests pass, review s15). security gate (phase 2): No blocking findings @Mouse *sm done tick 2.5
+
+---
+[<small>2026-12-17 14:15:01</small>] [**Switch**]->[**mouse**] *handoff*:
+ Task 3.4: s17/s18 cleared, S-N fixed d118216, no Medium+. security gate (phase 3): No blocking findings @Mouse *sm done tick 3.4
+
+---
+[<small>2026-12-17 14:15:28</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10361   8258   3520     13    16%
+============================= 103 passed in 4.27s ==============================
+
+---
+[<small>2026-12-17 14:15:32</small>] [**Morpheus**]->[**mouse**] *handoff*:
+ rubric LOOP_IMPL: Phase 2 (Task 2.6) re-approval SCOPE=S TESTS=S QUALITY=S DOCS=S HANDOFF=S. 41d4a19: #1 Vitest>=4 gate + unmapped warning, #2 explicit roots bypass segments (one shared list), #3 or-ed asserts gone. Tests 270 pass. @Mouse *sm review

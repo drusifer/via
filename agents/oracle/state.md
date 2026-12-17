@@ -5,25 +5,25 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 ## Context
 - **Recent decisions:**
-  - Completed Sprint 28 Stage 3 `*ora groom` (`Task C.2`): linked `docs/DOMAIN.md` from `README.md` (`## Documentation`), reviewed Tank's updated `docs/SDLC.md` (`rubric SDLC: SCOPE=S TRUTH=S GATES=S RULES=S DRIFT=S`), and archived Sprint 28 team chat into `agents/chat_archive/CHAT_SPRINT_28.md`.
+  - Sprint 29 Task C.2 first half: created `docs/DECISIONS.md` with ADR-29-1..10 (plus amendments A1/A2, ratified smell list, Switch gate 5.4 caps, `flagged_total`, template split, D1 safety-net scoping); linked from `README.md` Documentation list.
 - **Key findings:**
-  - Verified `grep -rn '^<!-- RUBRIC-START' --include='*.md' .` matches ONLY `agents/templates/*` (zero rubric leaks in `docs/DOMAIN.md`, `docs/SDLC.md`, or sprint docs).
-  - `README.md`, `docs/DOMAIN.md`, `docs/SDLC.md`, and `docs/specs/test_coverage.md` are all synchronized with Sprint 28 deliverables.
-- **Important notes:** Sprint 28 chat report archived cleanly at `agents/chat_archive/CHAT_SPRINT_28.md`.
+  - `docs/ARCH.md` and `docs/MINDMAP.md` do not exist; Morpheus asked for new JS smell codes and the `%s` numeric-only rule in an ARCH paragraph (recorded in DECISIONS.md maintenance notes instead).
+  - Rubric hygiene: no `RUBRIC-START` in `docs/DECISIONS.md` or `README.md`.
+- **Important notes:** Chat archive (`bobp chat-report --moniker SPRINT_29`) NOT run yet; it runs last, after Task C.4 (Mouse will signal). Other personas still write to `agents/CHAT.md`.
 
 ## Current Task
-- **Status:** Complete
+- **Status:** Waiting (half done)
 - **Assigned to:** Oracle
-- **Started:** 2026-11-24
-- **Description:** Sprint 28 Stage 3 documentation grooming, SDLC rubric review, and chat archival.
-- **Progress:** 100% — complete.
-- **Blockers:** None
-- **Consultations:** Tank, Smith, Cypher, Mouse.
+- **Started:** 2026-12-17
+- **Description:** Sprint 29 Task C.2: ADRs + groom (done, committed locally); chat archive (pending).
+- **Progress:** 50%
+- **Blockers:** Archive must wait for C.4.
+- **Consultations:** None.
 
 ## Next Steps
-- **Immediate next action:** Await user direction for committing Sprint 28 or starting Sprint 29.
-- **Waiting on:** User direction
-- **Planned work:** Sprint 29 documentation hygiene.
+- **Immediate next action:** After Mouse signals C.4 done, run `bobp chat-report --moniker SPRINT_29 --summary "..."` and verify `agents/chat_archive/CHAT_SPRINT_29.md`.
+- **Waiting on:** Mouse (C.4 complete signal)
+- **Planned work:** Final grooming gate verdict and tick C.2.
 
 ---
-*Last updated: 2026-11-24*
+*Last updated: 2026-12-17*
