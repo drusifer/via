@@ -83,3 +83,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Verdict:** PASS. JS_OVERLAP_NOTE exact wording + jsdom tests (All/JS view shown, Python/no-data hidden); language-scoped regressions and outlined Failed dots tested. N8 test is test_symbol_rows_keep_three_elements_for_python_and_add_the_language_for_others (e86fd59, accepted by Smith) plus report.test.js hostile 4th element. test_coverage_report_unified 29 passed; npm test 194 passed.
 - **Nit (non-blocking):** N8 asserts payload shape; web/api/coverage.py does not read payload symbols, so no real second consumer to test.
 - **Next:** @Bob; Cypher to confirm story AC4 amendment; Task 4.7 UAT.
+
+## Task 5.1 ratification (Sprint 29 Phase 5) - 2026-12-17
+- **Verdict:** Ratified; all 5 decisions as Trin recommended (README section 8). Task 5.1 ticked in task.md. Details and the 5.2 acceptance list: `agents/morpheus/SPRINT29_TASK51_RATIFY.md`.
+- **Notes:** `get_tree_sitter_parser(path)` already exists (Task 1.0); AC2/AC5 wording gaps noted for Cypher; ADR-29-3 pointer line added in the plan. Next: Neo 5.2, then Trin 5.3, Morpheus+Switch 5.4.

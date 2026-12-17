@@ -4,20 +4,20 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
-- **Recent decisions:** Task 4.7 Phase 4 UAT re-check after D1 fix (791ce7c): PASS. unit file 33p; test-e2e 34p (28.3 s); focus2_* screenshots at 200 % show the ring on All/Python/JS pressed and unpressed. Earlier verdict FAIL on D1 is closed.
-- **Key findings:** D1 Medium: `.seg-toggle{overflow:hidden}` clips the filter buttons' focus ring (template.html:57-62 vs :300-301). Python-only report: no numeric change; undocumented copy changes N1 (empty state + Clear filters), N2 (overlap note). N4 13 vs All(14).
-- **Important notes:** agents/trin/SPRINT29_PHASE4_UAT.md and agents/trin/sprint29_phase4_screenshots/. Removed stale /tmp/pytest-of-drusifer/pytest-* (tmpfs full caused spurious failures).
+- **Recent decisions:** Task 5.1 drafted: smell parity list + fixture corpus (127 oracle rows, 33 fixtures js/ts/tsx, 3 extras) in tests/fixtures/js_smells/. Two new smell codes proposed (no-matcher, not-throw-only); 5 open decisions for Morpheus in README section 8.
+- **Key findings:** corpus test 133 passed (grammars parse clean, 10,000-deep shapes parse); story's "109 tests" is stale (~188 it( sites); predicted 3 true hits for 5.3.
+- **Important notes:** agents/trin/SPRINT29_PHASE5_TASK51.md; helper tests/js_smell_corpus.py; nothing committed.
 
 ## Current Task
-- **Status:** Done, handed to Mouse (Phase 4 complete) and Smith (screenshot look)
+- **Status:** Done, handed to Morpheus to ratify
 - **Assigned to:** Trin
-- **Description:** Task 4.7 Phase 4 UAT.
+- **Description:** Task 5.1 smell parity list and fixture corpus design (fixtures first, no analyzer code).
 - **Progress:** 100%
-- **Blockers:** none (N1/N2/N4 open for Cypher, non-blocking)
+- **Blockers:** none
 
 ## Next Steps
-- **Immediate next action:** none; await Phase 5 QA requests.
-- **Waiting on:** Mouse (Phase 5 GO post), Smith (look), Cypher (N1/N2/N4)
+- **Immediate next action:** none until Morpheus ratifies; then Neo does 5.2; Trin does 5.3 (zero-FP repo run) and 5.5 UAT.
+- **Waiting on:** Morpheus `*lead review 5.1`
 
 ---
 *Last updated: 2026-12-17*

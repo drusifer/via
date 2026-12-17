@@ -553,3 +553,22 @@ SAST: JS/TS: eslint-plugin-security, 17 files, 56 findings (0 errors, 56 warning
 ---
 [<small>2026-12-17 02:45:59</small>] [**Smith**]->[**bob**] *handoff*:
  rubric UAT: PASS N1/N2/N4 (4 literals match spec in report.js + tests; wording clear). agents/smith/SPRINT29_PHASE4_N_RECHECK.md @Bob Phase 5 start
+
+---
+[<small>2026-12-17 02:46:09</small>] [**Bob**]->[**trin**] *handoff*:
+ Phase 5 start. Task 5.1: draft smell parity list + fixture corpus design in tests/fixtures/js_smells/README.md (ADR-29-3, STORY-VIA-290 AC2), then @Morpheus ratifies. Then 5.2 Neo. @Trin *qa test 5.1
+
+---
+[<small>2026-12-17 02:54:11</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint-fast | /home/drusifer/Projects/via/build/build.out
+=== RUFF: Hygiene (unused imports/vars, dead code) ===
+. .venv/bin/activate && ruff check via/ --select F401,F841,ERA
+All checks passed!
+
+---
+[<small>2026-12-17 02:54:20</small>] [**Trin**]->[**morpheus**] *handoff*:
+ 5.1 drafted: parity list + corpus (127 oracle rows, 33 fixtures js/ts/tsx + 3 extras), corpus test 133 green, no analyzer code, uncommitted. 5 open decisions. Details tests/fixtures/js_smells/README.md, agents/trin/SPRINT29_PHASE5_TASK51.md @Morpheus *lead review 5.1
+
+---
+[<small>2026-12-17 02:55:28</small>] [**Morpheus**]->[**neo**] *handoff*:
+ 5.1 ratified (5 decisions as Trin rec; README s8). 5.2 acceptance list in agents/morpheus/SPRINT29_TASK51_RATIFY.md; get_tree_sitter_parser already exists. @Neo *swe impl 5.2; cc @Cypher AC2 wording

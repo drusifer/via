@@ -295,4 +295,10 @@ sequenceDiagram
     Note right of Neo: "Phase 4 N1/N2/N4 done<br/>@118a23c, unit 203, test<br/>2416, e2e 35, security<br/>green. Details agents/ne<br/>o/SPRINT29_PHASE4_N_FIX.<br/>md @Smith *user revie…"
     Smith->>Bob: "handoff"
     Note right of Smith: "rubric UAT: PASS<br/>N1/N2/N4 (4 literals<br/>match spec in report.js<br/>+ tests, wording clear).<br/>agents/smith/SPRINT29_PH<br/>ASE4_N_RECHECK.md @Bob<br/>Phase…"
+    Bob->>Trin: "handoff"
+    Note right of Bob: "Phase 5 start. Task 5.1:<br/>draft smell parity list<br/>+ fixture corpus design<br/>in tests/fixtures/js_sme<br/>lls/README.md (ADR-29-3,<br/>STORY-VIA-290 AC2…"
+    Trin->>Morpheus: "handoff"
+    Note right of Trin: "5.1 drafted: parity list<br/>+ corpus (127 oracle<br/>rows, 33 fixtures<br/>js/ts/tsx + 3 extras),<br/>corpus test 133 green,<br/>no analyzer code,<br/>uncommitted…"
+    Morpheus->>Neo: "handoff"
+    Note right of Morpheus: "5.1 ratified (5<br/>decisions as Trin rec,<br/>README s8). 5.2<br/>acceptance list in agent<br/>s/morpheus/SPRINT29_TASK<br/>51_RATIFY.md,<br/>get_tree_sitter_parser…"
 ```
