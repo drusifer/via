@@ -10,7 +10,7 @@ TLDR:
     Work Loops are the atomic engineering execution units of Bob Protocol, deferred to by Sprint Planning.
     Seven specialized Work Loops: Feature (*impl), Bugfix (*fix), Tech Debt (*refactor), Spike (*spike), UAT (*uat), Deploy (*deploy), and Agent/Skill Quality (*judge).
     Each loop runs autonomously to completion — saving state and posting handoffs at every persona transition.
-    Context Budget: If context > 60% between work loops, run *prep-clear before /clear.
+    Context Budget: If context > 60% between work loops, proactively warn the user to run /prep-clear → /clear → /resume (never /compact).
     Anti-Loop Guard: Max 2 failures before Oracle consultation and user escalation.
 
 # Bloop — Work-Loops Conductor & Catalog
@@ -21,7 +21,7 @@ TLDR:
 
 ## Requires
 
-`bob-protocol`, `chat`, `make`, `prep-clear`, `impl`, `fix`, `refactor`, `spike`, `uat`, `deploy`, `judge`
+`bob-protocol`, `chat`, `make`, `prep-clear`, `resume`, `impl`, `fix`, `refactor`, `spike`, `uat`, `deploy`, `judge`
 
 ## Overview
 
@@ -69,8 +69,8 @@ bobp chat "<summary> @NextPersona *command" --persona <Name> --cmd "<prefix> han
 2. **Pre-Handoff Self-Validation**:
    Developers (Neo) must run targeted local tests and linters (`bobp make test`) before handing off code to QA (Trin). Trivial syntax or import errors should be resolved before persona transitions.
 
-3. **Context Budgeting (`prep-clear`)**:
-   Between consecutive work loops in `task.md`, inspect context token consumption. If context saturation exceeds **60%**, run `*prep-clear` to secure state before issuing `/clear` or `/compact`.
+3. **Context Budgeting (`prep-clear` → `/clear` → `/resume`)**:
+   Between consecutive work loops in `task.md`, monitor context token consumption. When context saturation approaches **60%**, proactively warn the user and run `/prep-clear` (or `*prep-clear`) to secure state so they can run `/clear` followed by `/resume` (or `*resume`). **Never use `/compact`** — compaction degrades loaded skills and breaks active threads.
 
 4. **No Protocol / Sub-Skill Reloading**:
    Do NOT re-invoke `bob-protocol`, `chat`, or `make` via meta-skill tools if already active in the session. Use `bobp` CLI commands directly via shell tools.
@@ -91,4 +91,4 @@ Verdict line in `agents/CHAT.md`: `rubric LOOP_BLOOP: HANDOFF=L STATE=L ANTILOOP
 | `STATE` | **State Protocol Compliance** | Persona switched without updating `state.md`; missing Context, Current Task, or Next Steps sections; stale timestamps. | `state.md` updated with completed progress, active blockers, and concrete next actions before handoff. | Exemplary state fidelity: exact task percentages, crystal-clear cold-start resume plan, verified against `_template_state.md`. |
 | `ANTILOOP` | **Anti-Loop Enforcement** | Agents repeatedly retried failing steps (3+ attempts); blind repetitive edits; thrashing between implementer and tester. | Paused immediately upon second failure; consulted Oracle for guidance; escalated to user if third attempt was needed. | Proactive root-cause triage on first failure preventing second; Oracle knowledge leveraged effectively to break impasses. |
 | `CAPTURE` | **Automation & Capture** | Bare `make` or uncaptured raw shell commands executed; console flooded with verbose untracked output. | All build, test, and deploy operations executed via `bobp make <target>`; status automatically reported to CHAT.md. | Target discovery verified via `bobp make help`; quiet flags (`-q`) used during inner loops; build artifacts cleanly maintained. |
-| `CONTEXT` | **Context Budgeting** | Context allowed to reach saturation/compaction without state checkpointing; working memory lost to context truncation. | Context checked between work loops; `*prep-clear` triggered when saturation exceeded 60% before issuing `/clear`. | Seamless multi-loop execution spanning multiple context resets with zero lost knowledge or redundant initialization steps. |
+| `CONTEXT` | **Context Budgeting** | Context allowed to reach saturation or truncation without state checkpointing; `/compact` suggested or working memory lost. | Context checked between work loops; user proactively warned and `/prep-clear` triggered at >60% before `/clear` → `/resume`. | Seamless multi-loop execution spanning multiple `/prep-clear` → `/clear` → `/resume` resets with zero lost knowledge or redundant initialization steps. |

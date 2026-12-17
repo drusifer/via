@@ -1,39 +1,40 @@
 ---
 name: prep-clear
-description: Prepare active persona and workspace state before clearing or compacting LLM context. Use when approaching context limits or before switching personas (*prep-clear) to save state.md and post a CHAT.md checkpoint.
+description: Prepare active persona and workspace state before clearing LLM context. Use when approaching context limits or before switching personas (/prep-clear or *prep-clear) to save state.md and post a CHAT.md checkpoint before /clear and /resume.
 compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
-Prepares the active agent persona and workspace state before clearing, compacting, or resetting LLM context.
+Prepares the active agent persona and workspace state before clearing or resetting LLM context (never use `/compact`).
 
 TLDR:
-    Invoked via `*prep-clear`, `/prep-clear`, `*checkpoint`, or before `/clear` / `/compact`.
+    Invoked via `/prep-clear`, `*prep-clear`, `*checkpoint`, or before `/clear`.
+    Never use `/compact` — compaction degrades loaded skills and breaks active threads. Standard workflow: `/prep-clear` → `/clear` → `/resume` (or `*resume`).
     Hard rule: `state.md` is the ONLY memory that survives context overflow, `/clear`, or session restarts.
     Reconciles in-flight work, writes Context, Current Task, and exact cold-start resume plan in `## Next Steps` of `agents/[persona]/state.md`.
-    Logs checkpoint to `agents/CHAT.md`, confirms memory is saved, and signals user to safely execute `/clear`.
+    Logs checkpoint to `agents/CHAT.md`, confirms memory is saved, and signals user to run `/clear` then `/resume` (or `*resume`).
 
 # Bob Protocol — Context Clear Preparation Skill (`prep-clear`)
 
 ## Triggers
 
-`*prep-clear`, `/prep-clear`, `*checkpoint`, `*prep-compact`, `*chat prep-clear`
+`/prep-clear`, `*prep-clear`, `*checkpoint`, `*chat prep-clear`
 
 ## Requires
 
-`bob-protocol`, `chat`, `init`
+`bob-protocol`, `chat`, `resume`
 
 ## Overview
 
-In LLM-driven development, context windows are ephemeral. Commands like `/clear`, `/compact`, session timeouts, or crashes completely wipe conversational memory.
+In LLM-driven development, context windows are ephemeral. Running `/clear`, hitting session timeouts, or restarting a harness wipes conversational memory. **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads (and is actively blocked by `bobp block-compact` hooks).
 
-The `prep-clear` skill provides a standardized, zero-loss checkpoint routine. It guarantees that all working memory, in-flight decisions, and resume instructions are safely persisted to disk before context is cleared, enabling seamless resumption via the `init` skill (`*resume` or `*init`).
+The `prep-clear` skill provides a standardized, zero-loss checkpoint routine. It guarantees that all working memory, in-flight decisions, and resume instructions are safely persisted to disk before context is cleared, enabling fast cold-start recovery via the `resume` skill (`/resume` or `*resume`).
 
 ---
 
 ## When to Run `prep-clear`
 
-1. **Before Manual Context Clear**: When the user plans to run `/clear` or `/compact`.
-2. **Context Window Exhaustion**: When context limits approach saturation (e.g., >70% token usage).
+1. **Before Manual Context Clear**: When the user plans to run `/clear`.
+2. **Low Context / Approaching Saturation**: Proactively warn the user when context starts running low (e.g., >60–70% token usage) so they can run `/prep-clear` → `/clear` → `/resume` before hitting limits.
 3. **Session Interruption**: When ending a work session or handing off work to another session/machine.
 4. **Task Milestones**: After completing a major task or phase to establish a clean restore point.
 
@@ -43,7 +44,7 @@ The `prep-clear` skill provides a standardized, zero-loss checkpoint routine. It
 
 ```mermaid
 flowchart TD
-    Trigger["Trigger: *prep-clear / /prep-clear"] --> Step1["1. Identify Active Persona & Task State"]
+    Trigger["Trigger: /prep-clear or *prep-clear"] --> Step1["1. Identify Active Persona & Task State"]
     Step1 --> Step2["2. Reconcile Completed vs Pending Subtasks"]
     Step2 --> Step3["3. Update agents/[persona]/state.md"]
     Step3 --> Sub3a["Context: Key findings, decisions, file paths"]
@@ -51,7 +52,7 @@ flowchart TD
     Step3 --> Sub3c["Next Steps: Step-by-step cold-start resume plan"]
     Sub3c --> Step4["4. Check Working Tree Status (git status)"]
     Step4 --> Step5["5. Post Checkpoint to agents/CHAT.md"]
-    Step5 --> Step6["6. Signal User: Safe to /clear; resume with *resume or *init"]
+    Step5 --> Step6["6. Signal User: Run /clear then /resume (or *resume)"]
 ```
 
 ---
@@ -95,7 +96,7 @@ Inspect git status:
 ### 4. Post Checkpoint to `agents/CHAT.md`
 Post a concise checkpoint message (under 512 chars) with the reason why:
 ```bash
-bobp chat "Checkpoint saved in agents/<persona>/state.md. Next: <action>. Ready for context clear. Resume with *resume or *init." --persona <Persona> --cmd checkpoint
+bobp chat "Checkpoint saved in agents/<persona>/state.md. Next: <action>. Ready for /clear; resume with /resume (or *resume)." --persona <Persona> --cmd checkpoint
 ```
 
 ### 5. Confirm to User
@@ -103,8 +104,7 @@ Provide clear, actionable confirmation in the terminal/chat UI:
 1. Confirm that `agents/[persona]/state.md` has been flushed and saved.
 2. Confirm that `agents/CHAT.md` has recorded the checkpoint.
 3. Explicitly inform the user:
-   > **State secured.** You can now safely execute `/clear` or `/compact`.
-   > To resume after clearing, run `*init` or `*resume`.
+   > **State secured.** Run `/clear` now (never `/compact`), then run `/resume` (or `*resume`) to pick up immediately from `## Next Steps`.
 
 ---
 
@@ -129,5 +129,6 @@ bobp chat "Unit tests 100% green. Checkpointed state.md. Next: execute integrati
 ## Invariants & Rules
 
 1. **Never Clear Blindly**: Never prompt or tell the user to `/clear` without writing `state.md` first.
-2. **Explicit Next Steps**: `## Next Steps` must never be left vague (e.g., "continue working"). It must specify the exact next action.
-3. **Bounded Testing**: Do NOT run full test suites during `prep-clear` unless validating a fix right before checkpointing. Keep `prep-clear` fast and focused on memory persistence.
+2. **Never Use `/compact`**: Compaction degrades loaded skills and breaks active work threads. Always direct the user to `/prep-clear` → `/clear` → `/resume` (or `*resume`), and proactively warn them when context gets low.
+3. **Explicit Next Steps**: `## Next Steps` must never be left vague (e.g., "continue working"). It must specify the exact next action.
+4. **Bounded Testing**: Do NOT run full test suites during `prep-clear` unless validating a fix right before checkpointing. Keep `prep-clear` fast and focused on memory persistence.

@@ -10,7 +10,7 @@ TLDR:
     Literature: Ken Schwaber & Jeff Sutherland (*The Scrum Guide*).
     Hierarchy: Third Planning Loop, consuming deliverables from Epic (`*plan epic`) and Story (`*plan story`) loops.
     Composition: Compiles stories into an ordered pipeline of typed Work Loops (*impl, *fix, *refactor, *spike, *uat, *deploy) in `task.md`.
-    Between work loops: Runs *prep-clear if context > 60% before /clear.
+    Between work loops: Proactively warn the user if context > 60% to run /prep-clear → /clear → /resume (never /compact).
     Sprint Close: Tank SDLC check → Oracle groom & report → Smith acceptance → Team retro → Cypher launch.
 
 # Sprint — Planning & Cadence Container Loop
@@ -21,7 +21,7 @@ TLDR:
 
 ## Requires
 
-`bob-protocol`, `bloop`, `chat`, `make`, `prep-clear`, `epic`, `story`, `impl`, `fix`, `refactor`, `spike`, `uat`, `deploy`
+`bob-protocol`, `bloop`, `chat`, `make`, `prep-clear`, `resume`, `epic`, `story`, `impl`, `fix`, `refactor`, `spike`, `uat`, `deploy`
 
 ## Overview
 

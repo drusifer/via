@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bobp block-compact"
+          }
+        ]
+      }
+    ]
+  }
+}

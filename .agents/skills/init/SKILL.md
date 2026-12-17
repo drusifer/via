@@ -1,22 +1,22 @@
 ---
 name: init
-description: Initialize or resume a BobProtocol session. Use when starting a fresh session (*init) or recovering from a context clear (*resume) to verify setup, read team chat and project facts, and post readiness.
+description: Initialize a fresh BobProtocol session (*init) or hand off post-clear recovery (/resume, *resume) to the standalone resume skill. Use when starting a fresh session to verify setup, read team chat and project facts, and post readiness.
 compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Formalizes the initialization and session resume procedure across all supported AI harnesses.
 
 TLDR:
-    Invoked via `*init`, `/bob-protocol init`, `*startup`, or `*resume`.
+    Invoked via `*init`, `/bob-protocol init`, `*startup` (or delegates `/resume` / `*resume` to `.agents/skills/resume/SKILL.md`).
     Fresh session: read CHAT.md & PROJECT.md, post ready status as Bob, post a start-of-day greeting and have every persona share the favorite part of their job, display quick reference, wait for user direction.
-    Cold start recovery: locate last active handoff in CHAT.md (prepared via `prep-clear`), load persona state.md, post resume message, resume from `## Next Steps`.
-    Hard rule: Rapid Startup — NEVER run full test suites on init. Never auto-execute tasks without user direction.
+    Cold start recovery: delegate directly to `.agents/skills/resume/SKILL.md` (`/resume` or `*resume`) so recovery skips fresh-session greetings and quick-reference overhead.
+    Hard rule: Rapid Startup — NEVER run full test suites on init. Never auto-execute tasks without user direction. Never use `/compact`; use `/prep-clear` → `/clear` → `/resume`.
 
 # Bob Protocol — Initialization & Startup Skill (`init`)
 
 ## Requires
 
-`bob-protocol`, `chat`, `bob-tools`, `prep-clear`
+`bob-protocol`, `chat`, `bob-tools`, `prep-clear`, `resume`
 
 ## Overview
 
@@ -30,7 +30,7 @@ The `init` skill governs the entry lifecycle for any AI agent entering a BobProt
 | :--- | :--- | :--- |
 | `*init`, `/bob-protocol init` | Explicit session startup command | **Bob** (`*prompt`) |
 | `*startup`, `*chat init` | Natural or chat-directed start | **Bob** (`*prompt`) |
-| `*resume` | Explicit context-clear or session restart | Last active persona |
+| `/resume`, `*resume` | Explicit context-clear or session restart | Delegates to `.agents/skills/resume/SKILL.md` |
 | `@<Persona>`, or a request for the persona subagent by name | Direct persona invocation | Target persona |
 
 ---
@@ -49,11 +49,8 @@ flowchart TD
     StepA2 --> StepA2b["Start-of-day greeting: every persona shares the favorite part of their job"]
     StepA2b --> StepA3["Display Quick Reference Card"]
     StepA3 --> WaitUser["Wait for User Direction"]
-    Branch -- "Yes (Mid-Task Resume)" --> ModeB["Mode B: Cold Start Recovery"]
-    ModeB --> StepB1["Identify Last Persona & Pending Command"]
-    StepB1 --> StepB2["Load agents/[persona]/state.md"]
-    StepB2 --> StepB3["Post: 'Resuming <task> from last session.'"]
-    StepB3 --> Resume["Execute from ## Next Steps"]
+    Branch -- "Yes (Mid-Task Resume)" --> ModeB["Mode B: Delegate to resume skill (.agents/skills/resume/SKILL.md)"]
+    ModeB --> Resume["Fast Cold-Start Recovery from ## Next Steps"]
 ```
 
 ---
@@ -100,15 +97,9 @@ When starting a new session or after a sprint/task has completed:
 6. **HALT and WAIT**: Do NOT auto-execute tasks. Wait for explicit user instruction. If init ran automatically at session start and the user's first message already asks for work, continue with that request instead.
 
 #### Mode B — Cold Start Recovery (Resuming Mid-Task)
-When resuming after context clear (prepared via `.agents/skills/prep-clear/SKILL.md`), crash, or session restart mid-task:
-1. **Locate Last Handoff / Checkpoint**: Identify the last active persona and pending command or checkpoint from `agents/CHAT.md`.
-2. **Load Working Memory**: Read `agents/<persona>/state.md`.
-3. **Announce Resume**:
-   ```bash
-   bobp chat "Resuming <task> from last session." --persona <Name> --cmd resume
-   ```
-4. **Execute**: Continue directly from the `## Next Steps` section of `state.md`. Do not re-run steps already marked completed in `## Current Task`.
-5. *Fallback*: If `CHAT.md` has no clear handoff, ask the user: *"I'm resuming — what should I pick up?"*
+When invoked with `/resume` or `*resume`, or when `agents/CHAT.md` shows an active checkpoint/handoff from `/prep-clear` + `/clear`:
+- **Delegate directly to `.agents/skills/resume/SKILL.md`** and follow its fast cold-start recovery procedure (including its empty-checkpoint fallback if state is missing).
+- Skip Mode A's fresh-session greeting and Quick Reference Card.
 
 ---
 

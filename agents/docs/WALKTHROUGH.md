@@ -15,7 +15,7 @@ You will learn how to initialize the protocol, coordinate with a specialized 10-
 5. [Step 3: Cadence & Task Board — The Sprint Loop (`*plan sprint`)](#step-3-cadence--task-board--the-sprint-loop-plan-sprint)
 6. [Step 4: Tactical Execution — The Work Loops](#step-4-tactical-execution--the-work-loops)
    - [4.1 Feature Implementation Loop (`*impl`)](#41-feature-implementation-loop-impl)
-   - [4.2 Context Checkpoint & Safe Reset (`*prep-clear`)](#42-context-checkpoint--safe-reset-prep-clear)
+   - [4.2 Context Checkpoint & Safe Reset (`/prep-clear` → `/clear` → `/resume`)](#42-context-checkpoint--safe-reset-prep-clear--clear--resume)
    - [4.3 Defect Diagnosis & Surgical Bugfix Loop (`*fix`)](#43-defect-diagnosis--surgical-bugfix-loop-fix)
    - [4.4 User Acceptance & Usability Loop (`*uat`)](#44-user-acceptance--usability-loop-uat)
 7. [Step 5: Sprint Close & Knowledge Harvest](#step-5-sprint-close--knowledge-harvest)
@@ -102,7 +102,7 @@ Open your agent harness (Claude Code, Codex, Gemini CLI, Cursor, Copilot, or Ant
 User: *init
 ```
 
-**Bob** checks the project setup (10 persona subagents, 33 skills under `.agents/skills/`), reads `agents/CHAT.md` and `agents/PROJECT.md`, posts that the team is ready, and prints the team quick reference:
+**Bob** checks the project setup (10 persona subagents, 34 skills under `.agents/skills/`), reads `agents/CHAT.md` and `agents/PROJECT.md`, posts that the team is ready, and prints the team quick reference:
 
 ```text
 [bob]->[all] *ready*:
@@ -353,12 +353,12 @@ Morpheus inspects the diff: pure dataclass, strict validation, no leaky dependen
 
 ---
 
-### 4.2 Context Checkpoint & Safe Reset (`*prep-clear`)
+### 4.2 Context Checkpoint & Safe Reset (`/prep-clear` → `/clear` → `/resume`)
 
-Between Work Loops, Mouse checks LLM context consumption. As context approaches saturation (around **70%**) or before issuing `/clear` or `/compact`, the active persona executes the **Pre-Clear Protocol**:
+Between Work Loops, agents monitor LLM context consumption and proactively warn you as context runs low (around **60–70%**). **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads (and is actively blocked by `bobp block-compact` hooks across Claude Code, Gemini CLI, and OpenAI Codex CLI). Instead, run the **Pre-Clear Protocol**:
 
 ```text
-User: *prep-clear
+User: /prep-clear
 ```
 
 The active persona executes the canonical checkpoint:
@@ -373,16 +373,16 @@ The active persona executes the canonical checkpoint:
    ```
 3. Posts a checkpoint message to `agents/CHAT.md`:
    ```bash
-   uv run bobp chat "Checkpoint saved: Task 1.1 complete (focused tests green). Next: Task 1.2 Reservation entity. Ready for context clear." --persona Mouse --cmd checkpoint
+   uv run bobp chat "Checkpoint saved: Task 1.1 complete (focused tests green). Next: Task 1.2 Reservation entity. Ready for /clear; resume with /resume (or *resume)." --persona Mouse --cmd checkpoint
    ```
 
-You can now safely type `/clear` in your harness! When restarting:
+You can now safely type `/clear` in your harness! When restarting, invoke the standalone `resume` skill:
 
 ```text
-User: *resume
+User: /resume
 ```
 
-The agent loads `agents/CHAT.md`, detects the checkpoint, loads `agents/mouse/state.md`, and resumes immediately on Task 1.2 with **zero memory loss**.
+(or `*resume`). The agent loads `agents/CHAT.md` and `agents/PROJECT.md`, detects the checkpoint, loads `agents/mouse/state.md`, and resumes immediately on Task 1.2 with **zero memory loss** and no fresh-session greeting overhead.
 
 ---
 
@@ -552,8 +552,8 @@ For project tasks, follow `docs/SDLC.md`. This example runs tests with `uv run p
 ```bash
 # Lifecycle
 *init                          # Initialize session and ready team
-*resume                        # Cold-start recovery from last handoff
-*prep-clear                    # Checkpoint state before /clear
+/prep-clear (or *prep-clear)   # Checkpoint state before /clear (never /compact)
+/resume (or *resume)           # Fast cold-start recovery from last checkpoint
 
 # Planning Loops
 *plan epic <name>              # Problem framing, appetite, domain model

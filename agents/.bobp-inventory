@@ -23,6 +23,7 @@ version: 0.5.3
 .agents/skills/qa
 .agents/skills/refactor
 .agents/skills/render
+.agents/skills/resume
 .agents/skills/sec
 .agents/skills/sm
 .agents/skills/spike

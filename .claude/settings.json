@@ -1,0 +1,17 @@
+{
+  "env": {
+    "DISABLE_AUTO_COMPACT": "1"
+  },
+  "hooks": {
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bobp block-compact"
+          }
+        ]
+      }
+    ]
+  }
+}

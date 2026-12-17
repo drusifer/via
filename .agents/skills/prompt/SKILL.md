@@ -84,7 +84,7 @@ Read `.agents/skills/judge/SKILL.md` when running full prompt/skill evaluations.
 - **When Preconditions Are Missing / Recovery:** Eval suite missing for a new persona → note the gap and add `evals/evals.json` coverage.
 
 ### `*init`
-- **Inputs / Preconditions:** Fresh session start or post-compaction resume.
+- **Inputs / Preconditions:** Fresh session start (for post-`/clear` cold-start recovery, invoke `/resume` or `*resume` via `.agents/skills/resume/SKILL.md`; never use `/compact`).
 - **Steps:**
   1. Read and execute `.agents/skills/init/SKILL.md` step by step.
   2. Verify environment setup, read recent `agents/CHAT.md` and `task.md`, and post session readiness.

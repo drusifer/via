@@ -12,7 +12,6 @@ Every project gets scans for the ecosystems it uses, fronted by `make` targets a
 | Committed secrets (git-aware, never `--no-git`) | `gitleaks detect --source .` | `security-scan-secrets` |
 | Python dependencies | `pip-audit` on the exported lockfile | `security-scan-python` |
 | JavaScript dependencies | `npm audit` on the lockfile | `security-scan-npm` |
-| JavaScript/TypeScript SAST (this repo) | ESLint + `eslint-plugin-security` + `eslint-plugin-no-unsanitized` via `scripts/security-scan-js.mjs` | `security-scan-js` |
 | Project source code (SAST) | the scanner matched to each language | `security-scan-sast` |
 | Aggregate | all of the above | `security-scan` |
 

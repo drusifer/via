@@ -7,7 +7,7 @@ The following core operating rules apply to all Bob Protocol agents regardless o
 
 ## State Management Protocol (CRITICAL)
 
-See instructions here -> `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/init/SKILL.md`, & `.agents/skills/prep-clear/SKILL.md`
+See instructions here -> `.agents/skills/bob-protocol/SKILL.md`, `.agents/skills/init/SKILL.md`, `.agents/skills/prep-clear/SKILL.md`, & `.agents/skills/resume/SKILL.md`
 
 All personas follow a strict, gated lifecycle:
 
@@ -22,8 +22,9 @@ All personas follow a strict, gated lifecycle:
 
 **EXIT (MANDATORY HARD GATE):**
 6. Pre-Clear / Checkpoint: Follow `.agents/skills/prep-clear/SKILL.md` before `/clear` or persona switches. Update `agents/[persona]/state.md` — Context (key decisions/findings), Current Task (progress %, completed items), and Next Steps (step-by-step cold-start resume plan).
-7. Post handoff message: `bobp chat "<summary> @NextPersona *command" --persona <Name> --cmd handoff --to <next>`.
-8. Never switch personas or clear context without completing both steps.
+7. **Never use `/compact`** — compaction degrades loaded Bob Protocol skills and breaks active work threads. When context is running low, proactively warn the user so they can run **`/prep-clear` → `/clear` → `/resume` (or `*resume`)** (which invokes `.agents/skills/resume/SKILL.md` for fast cold-start recovery).
+8. Post handoff message: `bobp chat "<summary> @NextPersona *command" --persona <Name> --cmd handoff --to <next>`.
+9. Never switch personas or clear context without completing both state save and handoff/checkpoint.
 
 ---
 
