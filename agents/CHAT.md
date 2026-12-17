@@ -572,3 +572,21 @@ All checks passed!
 ---
 [<small>2026-12-17 02:55:28</small>] [**Morpheus**]->[**neo**] *handoff*:
  5.1 ratified (5 decisions as Trin rec; README s8). 5.2 acceptance list in agents/morpheus/SPRINT29_TASK51_RATIFY.md; get_tree_sitter_parser already exists. @Neo *swe impl 5.2; cc @Cypher AC2 wording
+
+---
+[<small>2026-12-17 02:55:47</small>] [**Neo**]->[**all**] *init*:
+ Activating persona Neo via harness invocation (Sprint 29 Task 5.2).
+
+---
+[<small>2026-12-17 03:15:45</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint | /home/drusifer/Projects/via/build/build.out
+[manager]	WARNING	Test in comment: shell is not a test name or id, ignoring
+[manager]	WARNING	Test in comment: False is not a test name or id, ignoring
+
+---
+[<small>2026-12-17 03:15:54</small>] [**Neo**]->[**trin**] *handoff*:
+ 5.2 done @ccd3826: analyzer+resolver+adapter wired, oracle green (139), deep 10k ok. Details agents/neo/SPRINT29_TASK52.md. @Trin *qa uat 5.3 zero-FP on tests/js (3 predicted true hits); note %s numeric-table lookup clarification
+
+---
+[<small>2026-12-17 03:15:54</small>] [**Neo**]->[**switch**] *handoff*:
+ 5.2 ready for gate: C26 iterative walks + extension routing, no regex/index-time call, SMELL_META +2. security/scan-js green. @Switch *sec review 5.4 (agents/neo/SPRINT29_TASK52.md); cc @Morpheus

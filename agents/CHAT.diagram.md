@@ -256,7 +256,8 @@ sequenceDiagram
     participant Neo
     participant Mouse
     participant Smith
-    Note over User,Smith: 📅 2026-12-17
+    participant Switch
+    Note over User,Switch: 📅 2026-12-17
     User->>All: "request"
     Note right of User: "/bob-protocol init and<br/>resume sprint"
     Bob->>All: "unpack"
@@ -301,4 +302,10 @@ sequenceDiagram
     Note right of Trin: "5.1 drafted: parity list<br/>+ corpus (127 oracle<br/>rows, 33 fixtures<br/>js/ts/tsx + 3 extras),<br/>corpus test 133 green,<br/>no analyzer code,<br/>uncommitted…"
     Morpheus->>Neo: "handoff"
     Note right of Morpheus: "5.1 ratified (5<br/>decisions as Trin rec,<br/>README s8). 5.2<br/>acceptance list in agent<br/>s/morpheus/SPRINT29_TASK<br/>51_RATIFY.md,<br/>get_tree_sitter_parser…"
+    Neo->>All: "init"
+    Note right of Neo: "Activating persona Neo<br/>via harness invocation<br/>(Sprint 29 Task 5.2)."
+    Neo->>Trin: "handoff"
+    Note right of Neo: "5.2 done @ccd3826: analy<br/>zer+resolver+adapter<br/>wired, oracle green<br/>(139), deep 10k ok.<br/>Details agents/neo/SPRIN<br/>T29_TASK52.md. @Trin *qa<br/>uat 5…"
+    Neo->>Switch: "handoff"
+    Note right of Neo: "5.2 ready for gate: C26<br/>iterative walks +<br/>extension routing, no<br/>regex/index-time call,<br/>SMELL_META +2.<br/>security/scan-js green.<br/>@Switch *sec…"
 ```
