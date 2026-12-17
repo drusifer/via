@@ -299,6 +299,10 @@
   .lang-filter-row .seg-btn { font-size: 12px; padding: 5px 12px; }
   .seg-btn:focus-visible, .chip:focus-visible, .copy-btn:focus-visible, .sym-pill:focus-visible,
   #empty-state:focus-visible { outline: 2px solid var(--primary, #1565c0); outline-offset: 2px; }
+  /* The segmented toggle clips to its rounded border (overflow: hidden), so its ring is drawn inside the button
+     (negative offset); the pressed button is filled with the ring colour, so it gets the contrasting foreground. */
+  .seg-toggle .seg-btn:focus-visible { outline-offset: -3px; }
+  .seg-toggle .seg-btn[aria-pressed="true"]:focus-visible { outline-color: var(--primary-foreground, #ffffff); }
   .seg-btn[aria-pressed="true"] {
     background: var(--primary, #1565c0);
     color: var(--primary-foreground, #ffffff);

@@ -28,6 +28,27 @@ const filter = page => page.getByRole('group', { name: 'Filter by language' });
 const button = (page, name) => filter(page).getByRole('button', { name });
 
 test.describe('language filter in a real browser', () => {
+  test('draws the keyboard focus ring inside the toggle, in a colour that contrasts with the button fill (D1)', async ({ page }) => {
+    await page.goto(page_for('mixed', mixed()));
+    for (const name of [/^All \(/, /^Python \(/, /^JS \(/]) {
+      const btn = button(page, name);
+      await btn.focus();
+      const ring = await btn.evaluate(el => {
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const box = el.parentElement.getBoundingClientRect();
+        const off = parseFloat(s.outlineOffset);
+        const w = parseFloat(s.outlineWidth);
+        return {
+          inside: r.left - off - w >= box.left && r.right + off + w <= box.right && r.top - off - w >= box.top && r.bottom + off + w <= box.bottom,
+          visible: s.outlineStyle !== 'none' && w > 0,
+          contrasts: s.outlineColor !== s.backgroundColor,
+        };
+      });
+      expect(ring).toEqual({ inside: true, visible: true, contrasts: true });
+    }
+  });
+
   test('is reachable by Tab and operable by Space and Enter, and the hash survives a reload', async ({ page }) => {
     await page.goto(page_for('mixed', mixed()));
     await button(page, /^All \(/).focus();

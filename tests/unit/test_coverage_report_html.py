@@ -291,3 +291,26 @@ def test_different_data_gives_a_different_script_hash():
     second = _csp(render_test_quality_html(_payload(["b"])))[0]
 
     assert first != second
+
+
+def _declarations(selector_part):
+    """Merged declarations of every template rule whose selector list contains `selector_part` (later rules win)."""
+    merged = {}
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", TEMPLATE_HTML, flags=re.S)):
+        if selector_part in [part.strip() for part in selectors.split(",")]:
+            merged.update({k.strip(): v.strip() for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)})
+    return merged
+
+
+def test_the_language_filter_focus_ring_is_drawn_inside_its_clipping_container():
+    """D1: `.seg-toggle { overflow: hidden }` clips a ring drawn outside the button, so the offset must not be positive."""
+    assert _declarations(".seg-toggle")["overflow"] == "hidden"
+    offset = _declarations(".seg-toggle .seg-btn:focus-visible")["outline-offset"]
+    assert int(offset.removesuffix("px")) < 0
+
+
+def test_the_pressed_language_button_ring_contrasts_with_its_fill():
+    """D1: the pressed button is filled with the primary colour, so a primary ring on it would be invisible."""
+    pressed = _declarations('.seg-toggle .seg-btn[aria-pressed="true"]:focus-visible')["outline-color"]
+    assert "--primary-foreground" in pressed
+    assert "--primary," in _declarations('.seg-btn[aria-pressed="true"]')["background"]
