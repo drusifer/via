@@ -54,6 +54,9 @@
 
   // ---- pure helpers (unit-tested) ------------------------------------------------------------
 
+  /** Own-property lookup: a payload string such as `constructor` must not reach an inherited member. */
+  const own = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined);
+
   /** A language id from the payload, or 'python' when it is not on the allow-list. */
   const safeLang = v => (LANGS.indexOf(v) >= 0 ? v : 'python');
 
@@ -412,8 +415,8 @@
         return t.flag === state.flag;
       });
       const s = state.sort;
-      const rank = t => (FLAG_META[t.flag] || FLAG_META.ok).rank;
-      const smellRank = t => ((t.smells || []).length ? Math.min(...t.smells.map(x => (SMELL_META[x] ? SMELL_META[x].rank : 9))) : 9);
+      const rank = t => (own(FLAG_META, t.flag) || FLAG_META.ok).rank;
+      const smellRank = t => ((t.smells || []).length ? Math.min(...t.smells.map(x => (own(SMELL_META, x) ? own(SMELL_META, x).rank : 9))) : 9);
       rows.sort((a, b) => {
         if (state.flag === 'smelly' && s.col === 'dur') return (smellRank(a) - smellRank(b)) || (b.dur - a.dur);
         if (s.col === 'flag') return (rank(a) - rank(b)) * s.dir || (b.dur - a.dur);
@@ -429,18 +432,18 @@
 
     function signalBadges(t) {
       const smells = t.smells || [];
-      const meta = t.failed ? FLAG_META.failed : (t.skipped ? FLAG_META.skipped : (FLAG_META[t.flag] || FLAG_META.ok));
+      const meta = t.failed ? FLAG_META.failed : (t.skipped ? FLAG_META.skipped : (own(FLAG_META, t.flag) || FLAG_META.ok));
       const statusBadge = t.failed || t.skipped;
       const primary = (!statusBadge && t.flag === 'smelly-assert' && smells.length) ? null : badge(meta.label, meta.cls);
       const out = [];
       if (primary) out.push(primary);
       // FAILED/SKIPPED does not hide why the test was also flagged (slow + 0 cov, mocks only, ...).
-      const cause = FLAG_META[t.flag];
+      const cause = own(FLAG_META, t.flag);
       if (statusBadge && cause && ['ok', 'failed', 'skipped', 'smelly-assert'].indexOf(t.flag) < 0) {
         out.push(el('div', { style: 'margin-top:3px' }, badge(cause.label, cause.cls)));
       }
       smells.forEach((sm, idx) => {
-        const m = SMELL_META[sm] || { label: String(sm).toUpperCase(), cls: 'b-smell' };
+        const m = own(SMELL_META, sm) || { label: String(sm).toUpperCase(), cls: 'b-smell' };
         out.push(el('div', primary || out.length || idx > 0 ? { style: 'margin-top:3px' } : {}, badge(m.label, m.cls)));
       });
       if (isStale(t.lang)) out.push(el('div', { style: 'margin-top:3px' }, badge('stale', 'b-stale')));
@@ -736,7 +739,7 @@
           el('div', {}, count, covering.length ? [' • fastest ', num(covering[0].dur, 3), 's • slowest ', num(covering[covering.length - 1].dur, 3), 's'].join('') : null));
         const body = clear(tbodyEl);
         covering.forEach(t => {
-          const meta = t.failed ? FLAG_META.failed : (FLAG_META[t.flag] || FLAG_META.ok);
+          const meta = t.failed ? FLAG_META.failed : (own(FLAG_META, t.flag) || FLAG_META.ok);
           const tr = el('tr', { class: 'clickable-row' },
             el('td', {}, badge(meta.label, meta.cls)),
             el('td', { class: 'mono' }, langBadge(t.lang), ' ', t.test_id),
@@ -844,7 +847,7 @@
           const isOk = key === 'ok';
           return {
             x: sx(src.dur), y: sy(src.cov), r: t ? (isOk ? 2.6 : 4.2) : 0, op: t ? (isOk ? 0.36 : 0.9) : 0,
-            rgb: hexToRgb((FLAG_META[key] || FLAG_META.ok).color), visible: Boolean(t),
+            rgb: hexToRgb((own(FLAG_META, key) || FLAG_META.ok).color), visible: Boolean(t),
           };
         };
         const after = new Map(cur.map(t => [t.test_id, t]));
@@ -1034,6 +1037,6 @@
 
   root.ViaReport = {
     initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, scopeLine,
-    isFlagged, langOfId, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
+    isFlagged, langOfId, own, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
   };
 }(typeof window !== 'undefined' ? window : globalThis));

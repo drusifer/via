@@ -9,6 +9,8 @@ TLDR:
 """
 
 import ast
+import base64
+import hashlib
 import json
 import os
 import sqlite3
@@ -746,8 +748,16 @@ def _script_safe_json(payload: Dict[str, Any]) -> str:
 
 
 def render_test_quality_html(payload: Dict[str, Any]) -> str:
-    """Render a self-contained HTML test quality report from a structured payload."""
-    return _HTML_TEMPLATE.replace('__REPORT_DATA__', _script_safe_json(payload))
+    """Render a self-contained HTML test quality report from a structured payload.
+
+    The page carries a Content-Security-Policy: nothing external, and the one inline script is allowed by its
+    SHA-256 (no `unsafe-inline` for scripts). Styles need `unsafe-inline` because the page sets style attributes.
+    """
+    page = _HTML_TEMPLATE.replace('__REPORT_DATA__', _script_safe_json(payload))
+    start = page.index('<script>') + len('<script>')
+    script = page[start:page.index('</script>', start)]
+    digest = base64.b64encode(hashlib.sha256(script.encode('utf-8')).digest()).decode('ascii')
+    return page.replace('__REPORT_CSP_HASH__', digest)
 
 
 def generate_coverage_report(

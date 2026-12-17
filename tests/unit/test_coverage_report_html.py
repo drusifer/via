@@ -262,3 +262,32 @@ def test_a_written_report_embeds_the_unified_payload(tmp_path):
 def test_hidden_elements_stay_hidden_even_when_a_rule_sets_their_display():
     """`.lang-filter-row { display: flex }` would otherwise defeat the `hidden` attribute in a real browser (jsdom ignores CSS)."""
     assert re.search(r"\[hidden\]\s*\{\s*display:\s*none\s*!important", TEMPLATE_HTML)
+
+
+# --- Content-Security-Policy (Switch P4-2) ------------------------------------------------------
+
+def _csp(html):
+    parsed = _parse(html)
+    return next(a["content"] for t, a in parsed.tags if t == "meta" and a.get("http-equiv") == "Content-Security-Policy"), parsed
+
+
+def test_the_page_carries_a_csp_that_allows_only_its_own_script_by_hash():
+    import base64
+    import hashlib
+
+    html = render_test_quality_html(_payload())
+    policy, parsed = _csp(html)
+    digest = base64.b64encode(hashlib.sha256(parsed.scripts[0].encode("utf-8")).digest()).decode("ascii")
+
+    assert f"script-src 'sha256-{digest}'" in policy
+    assert "default-src 'none'" in policy and "img-src data:" in policy
+    assert "unsafe-inline" not in policy.split("script-src")[1].split(";")[0]
+    assert "__REPORT_CSP_HASH__" not in html
+    assert not re.search(r"https?:|\bunsafe-eval\b|connect-src|\*", policy)
+
+
+def test_different_data_gives_a_different_script_hash():
+    first = _csp(render_test_quality_html(_payload(["a"])))[0]
+    second = _csp(render_test_quality_html(_payload(["b"])))[0]
+
+    assert first != second

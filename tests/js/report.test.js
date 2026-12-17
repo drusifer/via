@@ -786,3 +786,31 @@ describe('Morpheus and Smith review items', () => {
     expect(r.text('.legend')).toContain('Failed (dark outline)');
   });
 });
+
+describe('prototype-safe lookups (Switch P4-3)', () => {
+  it('looks keys up on the table itself only', () => {
+    const table = { ok: { rank: 6 } };
+    expect(ViaReport.own(table, 'ok')).toEqual({ rank: 6 });
+    for (const key of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 5, null, undefined]) {
+      expect(ViaReport.own(table, key)).toBeUndefined();
+    }
+  });
+
+  it('renders a test whose flag or smell is `constructor` without throwing', () => {
+    const p = mixed();
+    p.tests.push(row(PY + 'weird', 'python', { flag: 'constructor', smells: ['constructor', '__proto__'], dur: 1 }));
+    p.coverage = { ...p.coverage, has_previous: true, comparison: {
+      total_dur: { before: 1, after: 1, delta: 0 }, slow_dur: { before: 0, after: 0, delta: 0 }, flagged_count: { before: 0, after: 0, delta: 0 },
+      cov_pct: { before: 1, after: 1, delta: 0 }, covered_symbols: { before: 1, after: 1, delta: 0 }, file_deltas: [], by_lang: {}, source_scope: null,
+      prev_scatter: [['tests/test_x.py::old', 0.2, 2, 'constructor']],
+    } };
+    const r = render(p);
+    allChips(r);
+    const tr = r.rows().find(x => x.textContent.includes('weird'));
+
+    expect(tr).toBeTruthy();
+    expect(tr.textContent).toContain('OK'); // unknown flag falls back to the neutral badge
+    expect(tr.textContent).toContain('CONSTRUCTOR'); // unknown smell keeps its text label
+    expect(r.$$('#scatter-box circle').length).toBeGreaterThan(0);
+  });
+});
