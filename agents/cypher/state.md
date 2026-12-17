@@ -17,8 +17,10 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 - **2026-12-17:** Task 6.1 docs delivered (CHANGELOG, README, docs/specs/test_coverage.md, USER_GUIDE, pyproject comment, RUN_EPILOG trust text, 109->~188). Legend copy for Neo in agents/cypher/SPRINT29_TASK61_LEGEND_COPY.md; Tank/Oracle items in SPRINT29_TASK61_HANDOFFS.md. Uncommitted; Bob commits.
 
+- **2026-12-17:** Triaged Trin dogfood into BACKLOG.md (6 Sprint 30 entries; F1 test-side fix is Neo's, plugin robustness remains). C.4: CHANGELOG now carries the literal Changed line and three Added items. Launch note agents/cypher/SPRINT29_LAUNCH.md (no release/push; v0.3.0 is user + Tank). Handed to Mouse for C.3 retro.
+
 ## Current Task
-- **Status:** In progress (Sprint 29 story drafting complete)
+- **Status:** Sprint 29 closeout docs done (C.4 + launch note); awaiting Mouse C.3 retro
 - **Assigned to:** Cypher
 - **Started:** 2026-12-15
 - **Description:** `*pm story` for Sprint 29: Python + JS test-coverage analysis in one report (`agents/cypher/SPRINT29_USER_STORIES.md`, STORY-VIA-286..294; added 293 `.tsx` defect and 294 source auto-detection per coordinator).
