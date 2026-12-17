@@ -46,3 +46,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - docs/SDLC.md: rewrote stale `test-coverage` row (now `via coverage run --source via ...`, JS on auto), added trust-model + optional Node/Vitest 4+ prerequisite note.
 - `test-coverage-js` NOT added: task.md does not describe it and a forced `--js-only` run errors without Node/Vitest (not node-less safe). Makefile `help` has no stale pipeline text; no Makefile change.
 - Next: Trin Task 6.3 UAT after Neo legend.
+
+## Sprint 29 Task C.1 (2026-12-17)
+- Gates all green: test 2780+1 skipped, test-js 206, pip-audit/npm audit clean, security-scan-js 17/56/0, dist twine PASSED, C13 wheel==repo (manual). Gap: no scripted wheel-vs-repo check in dist (proposal for Switch audit). docs/SDLC.md refreshed. v0.3.0 readiness in agents/tank/SPRINT29_C1_GATES.md; no release done.
+- Next: await user decision on v0.3.0; Mouse C.3 retro; Oracle chat archive last.
