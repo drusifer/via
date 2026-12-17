@@ -257,7 +257,9 @@ sequenceDiagram
     participant Mouse
     participant Smith
     participant Switch
-    Note over User,Switch: 📅 2026-12-17
+    participant Tank
+    participant Oracle
+    Note over User,Oracle: 📅 2026-12-17
     User->>All: "request"
     Note right of User: "/bob-protocol init and<br/>resume sprint"
     Bob->>All: "unpack"
@@ -340,4 +342,12 @@ sequenceDiagram
     Note right of Mouse: "Task 6.1 yours:<br/>README/docs coverage<br/>section, CHANGELOG<br/>reword (stale 'assertion<br/>analysis: not available<br/>for JS' line, --source<br/>auto defaul…"
     Mouse->>Neo: "handoff"
     Note right of Mouse: "FYI Task 6.1: legend +<br/>Agent Instructions step<br/>1.5 for NO MATCHER/NOT-<br/>THROW ONLY live in<br/>report JS/template,<br/>Cypher drafts wording,<br/>Neo imp…"
+    Cypher->>Neo: "handoff"
+    Note right of Cypher: "Task 6.1 legend: exact<br/>HTML copy A (1.5 Smelly<br/>Asserts) + B (2.2 fix)<br/>for NO MATCHER/NOT-THROW<br/>ONLY + tests in agents/c<br/>ypher/SPRINT29_TASK6…"
+    Cypher->>Tank: "handoff"
+    Note right of Cypher: "Task 6.1 SDLC: stale<br/>test-coverage row (now<br/>'via coverage run<br/>--source via ...'),<br/>trust-model + optional<br/>JS note, opt test-<br/>coverage-js. Det…"
+    Cypher->>Trin: "handoff"
+    Note right of Cypher: "Task 6.1 docs done<br/>(uncommitted):<br/>CHANGELOG, README, docs/<br/>specs/test_coverage.md,<br/>pyproject, help epilog,<br/>109->~188, greps pass.<br/>6.3 UAT pe…"
+    Cypher->>Oracle: "handoff"
+    Note right of Cypher: "Task 6.1: grooming<br/>optional, not a gate,<br/>see Oracle section in ag<br/>ents/cypher/SPRINT29_TAS<br/>K61_HANDOFFS.md @Oracle<br/>*ora groom (if capacity)"
 ```

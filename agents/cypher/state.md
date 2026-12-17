@@ -15,6 +15,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 - **2026-12-17:** Decided Sprint 29 Phase 4 N1-N4 (agents/cypher/SPRINT29_PHASE4_DECISIONS.md); handed to Neo *swe fix, Smith text re-check after.
 
+- **2026-12-17:** Task 6.1 docs delivered (CHANGELOG, README, docs/specs/test_coverage.md, USER_GUIDE, pyproject comment, RUN_EPILOG trust text, 109->~188). Legend copy for Neo in agents/cypher/SPRINT29_TASK61_LEGEND_COPY.md; Tank/Oracle items in SPRINT29_TASK61_HANDOFFS.md. Uncommitted; Bob commits.
+
 ## Current Task
 - **Status:** In progress (Sprint 29 story drafting complete)
 - **Assigned to:** Cypher
@@ -25,7 +27,7 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Consultations:** Smith, Morpheus (pending)
 
 ## Next Steps
-- **Immediate next action:** Stories revised per Smith delta and final verify (AC11 final, OQ-11 closed, literals, trace IDs) review (294 default decided by user, AC11 opt-out proposal, 291 AC5, 293 AC6/AC7); Smith re-check, then Morpheus architecture (OQ-1..8).
+- **Immediate next action (2026-12-17):** Task 6.1 handoffs posted (Neo legend, Tank SDLC); Trin 6.3 UAT pending. Earlier: Stories revised per Smith delta and final verify (AC11 final, OQ-11 closed, literals, trace IDs) review (294 default decided by user, AC11 opt-out proposal, 291 AC5, 293 AC6/AC7); Smith re-check, then Morpheus architecture (OQ-1..8).
 - **Waiting on:** Smith / Morpheus
 - **Planned work:** Switch gate, Mouse task board in `task.md`.
 

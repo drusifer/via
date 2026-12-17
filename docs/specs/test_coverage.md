@@ -1,14 +1,64 @@
 # Test Coverage & Quality Visualization
 
-TL;DR: Capture per-test coverage via `via coverage import-contexts`, query it like any other relationship (`-Vcovered-by`), and browse it visually in the web UI's Coverage view (intensity heatmap, efficiency table, leaf drill-down).
+TL;DR: Run `via coverage run` for the full pytest + vitest analysis in one report, or capture per-test coverage via `via coverage import-contexts`, query it like any other relationship (`-Vcovered-by`), and browse it visually in the web UI's Coverage view (intensity heatmap, efficiency table, leaf drill-down).
 
 ## Table of Contents
 
+- [Running the Full Analysis](#running-the-full-analysis-via-coverage-run)
 - [Capturing Coverage](#capturing-coverage)
 - [Querying Coverage](#querying-coverage)
 - [Web UI Coverage View](#web-ui-coverage-view)
 
 ---
+
+## Running the Full Analysis (`via coverage run`)
+
+`via coverage run` is the one-command pipeline: index, per-test coverage capture, import, and the HTML Test Quality Report, for Python, JavaScript/TypeScript, or both in one report.
+
+```bash
+via coverage run                       # auto-detect languages and sources
+via coverage run -- -v tests/          # arguments after -- go to pytest only
+via coverage run --no-js               # Python only (also: --python-only)
+via coverage run --no-python           # JavaScript only (also: --js-only)
+via coverage run --js-arg tests/js/utils.test.js --js-timeout 300
+```
+
+**Trust model (read this first).** `via coverage run` executes the project's own test code: pytest imports `conftest.py`, plugins and tests, and Vitest loads `vitest.config.*`, `setupFiles`, plugins and tests. via does not sandbox any of it, and the tests inherit your environment variables. Run it only on code you would be willing to run with `pytest` or `npx vitest`. Everything under `.via/`, `.coverage*` and the Vitest output is produced by that code, so via treats it as untrusted input even though via wrote the directory. `via index`, `query`, `serve`, `import-contexts` and `report` never execute project code; only `coverage run` does. The generated HTML report is a data artifact that is safe to open and share.
+
+**JavaScript runs automatically.** `via coverage run` runs vitest automatically when it finds it (`vitest` in `package.json` or a `vitest.config.*`) and the tools are present; use `--no-js` to skip it. It uses `node` from `PATH` and the project's own `node_modules/.bin/vitest` (Vitest 4 or newer; no coverage provider package is needed); it never calls `npx` or `npm` and never installs anything. If Node or Vitest is missing, the run prints the cause and the command to fix it (for example `npm install`) and carries on with Python. Jest, Mocha, Node's test runner, Playwright E2E and Dart tests are not analyzed. JavaScript coverage is symbol-level (V8 reports no statement or branch figures), and JS and Python tests never count as overlapping each other.
+
+### Choosing what is measured: `--source` and `--js-source`
+
+**`--source auto` is the default** (v0.2.0 measured the whole project; use `--source .` to get that back). With no flags, via picks the real source code for each language and prints what it chose:
+
+```text
+Auto-detected Python sources: via
+Auto-detected JS sources: src (from tsconfig include)
+```
+
+| Flag | Effect |
+|---|---|
+| `--source PKG` (repeatable) | Python roots only; replaces auto-detection for Python, JavaScript stays on auto |
+| `--js-source DIR` (repeatable) | JS/TS roots only; replaces auto-detection for JavaScript, Python stays on auto |
+| `--source auto` | the default; resolves both languages |
+| `--source .` / `--js-source .` | measure the whole project for that language (restores the v0.2.0 behavior) |
+
+Explicit roots must be inside the project (symlinks are resolved and checked); an invalid root exits with code 2. JavaScript precedence, highest first: `--js-source`, Vitest `coverage.include`, tsconfig `include`, directories derived from the via index, then the whole project.
+
+When nothing narrower is found for a language, via measures the whole project for that language and prints `Note: no <Python|JS> sources auto-detected; measuring the whole project (use --source/--js-source to choose)`. The whole-project fallback (and `--source .`) always omits: `tests`, `.venv`/`venv`, `node_modules`, `.git`, `.via`, `build`, `dist`, `*.egg-info`, `.tox` and hidden directories (JavaScript also `*.d.ts` and `*.min.js`). The report header and every KPI card show `Source scope: ...`, and the comparison with the previous run says `source scope changed (was ..., now ...)` when the scope differs.
+
+### Parse warnings and `.tsx`
+
+`.tsx` files with JSX are parsed with the TSX grammar (`.ts` keeps the plain TypeScript grammar), so React components index with their functions and classes. A file that still fails to parse is indexed with whatever symbols were recovered and listed once at the end of `via index` (and in step 1 of `via coverage run`) as `Parse warnings: <N> file(s)` followed by `  <path>: syntax error near line <L>`, at most 20 lines; the report header shows the same count. It does not change the exit code.
+
+### JavaScript assertion smells
+
+The report flags Vitest tests that can pass without checking anything, using the same badges as Python: `TAUTOLOGY`, `SWALLOWED`, `BROAD RAISES`, `NO ASSERTS`, `LOOP/IF ONLY` and `MOCK ASSERTS`, plus two JavaScript-only smells:
+
+- `NO MATCHER`: an `expect(...)` that never reaches a matcher call, so it asserts nothing (for example `expect(add(1, 2))` instead of `expect(add(1, 2)).toBe(3)`).
+- `NOT-THROW ONLY`: every assertion in the test is `.not.toThrow()` (or `.not.toThrowError()`), which checks only that nothing was thrown.
+
+Assertions in `beforeEach`/`beforeAll` hooks and in local helper functions are credited to the tests they apply to, so helper-based tests are not false positives.
 
 ## Capturing Coverage
 

@@ -5,7 +5,7 @@
 
 ## Problem
 `via coverage run` gives per-test attribution, efficiency, redundancy, smelly-assertion and symbol-safety-net
-analysis for Python only. The repo's JS (Vitest, 109 tests; web UI in via/web/static) is invisible to the report,
+analysis for Python only. The repo's JS (Vitest, ~188 tests; web UI in via/web/static) is invisible to the report,
 even though Vitest already emits Istanbul `coverage-final.json`. Developers want ONE report covering both
 languages, with JS analysis built on via's tree-sitter AST (`JavaScriptParser`) like Python's uses `ast`.
 
@@ -87,7 +87,7 @@ As a developer, I want the same "smelly test" detection for Vitest tests that Py
 - AC2: Smells at parity where meaningful: no assertions, tautologies (`expect(true).toBe(true)`, `expect(x).toBe(x)`), `.not.toThrow`-only / swallowed try-catch, assertions in unreachable/never-invoked callbacks, empty-literal loops, `expect(...)` with no matcher call. Parity list finalized by Morpheus/Trin; Python-only smells (fixture attribution) are out.
 - AC3: Shared helpers/`beforeEach` assertions are attributed so helper-based tests are not false positives (analogue of `_resolve_shared_fixture_attribution`).
 - AC4: Smell results appear in the combined report next to Python's with the same presentation.
-- AC5: Fixture corpus of JS test snippets (good + each smell) under tests/ proves detection, with a zero-false-positive check against this repo's own 109 Vitest tests (any hit either fixed or triaged).
+- AC5: Fixture corpus of JS test snippets (good + each smell) under tests/ proves detection, with a zero-false-positive check against this repo's own ~188 Vitest tests (about 188 `it(` sites; originally estimated at 109) (any hit either fixed or triaged).
 
 ### STORY-VIA-291 (P1): CLI ergonomics, detection and graceful degradation
 As a developer, I want `via coverage run` to just work for Python-only, JS-only and mixed projects.

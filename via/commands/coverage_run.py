@@ -52,7 +52,13 @@ WHOLE_PROJECT_NOTE = (
 )
 RUN_EPILOG = (
     "`via coverage run` now runs Vitest automatically when it finds it (opt out with --no-js).\n"
-    "Arguments after `--` go to pytest only; use --js-arg for vitest."
+    "Arguments after `--` go to pytest only; use --js-arg for vitest.\n"
+    "\n"
+    "Trust model: `via coverage run` executes the project's own pytest and Vitest code\n"
+    "(conftest.py, plugins, vitest.config.*, setupFiles, tests) with your environment and\n"
+    "without a sandbox; run it only on code you would run with pytest or npx vitest.\n"
+    ".via/, .coverage* and Vitest output are produced by that code and are untrusted input.\n"
+    "index, query, serve, import-contexts and report never execute project code."
 )
 JS_SOURCE_HELP = (
     "JS/TS roots to measure (repeatable; default auto: vitest coverage.include, tsconfig include, "

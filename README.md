@@ -18,6 +18,7 @@ VIA is a command-line tool for indexing and searching Python, JavaScript, TypeSc
 - **Full-Path Matching**: `-Q` flag enables path-based file queries (`via -mg 'via/core/*' -tF -Q`)
 - **Watch Mode**: Auto re-index on file changes (`via index . -w`)
 - **MCP Server**: Expose `via_query` and `via_ask` to Claude Code and other MCP clients via JSON-RPC 2.0
+- **Test Coverage & Quality Report**: `via coverage run` captures per-test coverage for pytest and Vitest and writes one HTML report with slow, low-coverage, overlapping and smelly-assertion tests (see [Test Coverage Analysis](#test-coverage-analysis))
 - **Streaming Architecture**: O(1) memory usage for large result sets
 - **Result Cap Warning**: Notifies when results hit `--limit` with total match count
 
@@ -166,6 +167,25 @@ The server creates or refreshes the index on startup, auto-starts watch mode so 
 {"args": ["-mg", "*Parser*", "-tc"]}
 {"query": "find classes named Parser"}
 ```
+
+## Test Coverage Analysis
+
+`via coverage run` indexes the project, runs pytest with per-test coverage, **runs vitest automatically** when the project has it, imports both into the index, and writes one self-contained HTML report (`coverage/via-test-quality-report.html`):
+
+```bash
+via coverage run                          # Python and (if found) JavaScript, sources auto-detected
+via coverage run -- -v tests/             # arguments after -- go to pytest only
+via coverage run --no-js                  # skip Vitest;  --no-python skips pytest
+via coverage run --source . --js-source . # measure the whole project (the v0.2.0 behavior)
+```
+
+- **`--source auto` is the default** (v0.2.0 measured the whole project). via picks the real source packages and directories and omits tests, `.venv`, `node_modules`, hidden and build directories; it prints what it chose. `--source PKG` replaces detection for Python only, `--js-source DIR` for JavaScript only, and `--source .` / `--js-source .` measure the whole project for that language.
+- **JavaScript is optional.** The Python side needs `pip install "via-index[coverage]"` (pytest and pytest-cov). Vitest support needs Node.js on `PATH` and Vitest 4 or newer installed in the project (`npm install`); no coverage provider package is needed. If they are missing via prints the cause and the fix and continues with Python.
+- The report flags false-green tests for both languages, including the JavaScript-only `NO MATCHER` (an `expect(...)` with no matcher) and `NOT-THROW ONLY` (every assertion is `.not.toThrow()`), and lists `Parse warnings` for files that did not parse.
+
+**Trust model.** `via coverage run` executes the project's own test code (pytest imports `conftest.py`, plugins and tests; Vitest loads `vitest.config.*`, `setupFiles`, plugins and tests) with your inherited environment and no sandbox. Run it only on code you would run with `pytest` or `npx vitest`. Everything under `.via/`, `.coverage*` and the Vitest output is produced by that code and is treated as untrusted input. `index`, `query`, `serve`, `import-contexts` and `report` never execute project code. The generated HTML report is a data artifact that is safe to share.
+
+Full reference: [Test Coverage & Quality Visualization](docs/specs/test_coverage.md).
 
 ## Python API
 
@@ -353,6 +373,7 @@ via/
 - Pygments (for syntax highlighting)
 - watchdog (for watch mode)
 - mcp>=2.0 (for MCP server mode)
+- Optional, for `via coverage run`: `pytest` and `pytest-cov` (`pip install "via-index[coverage]"`); for JavaScript, Node.js plus Vitest 4+ installed in the project
 
 ## License
 

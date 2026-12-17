@@ -737,3 +737,25 @@ TOTAL                                            10327   7549   3496     58    2
 ---
 [<small>2026-12-17 13:30:26</small>] [**Mouse**]->[**neo**] *handoff*:
  FYI Task 6.1: legend + Agent Instructions step 1.5 for NO MATCHER/NOT-THROW ONLY live in report JS/template; Cypher drafts wording, Neo implements code. Tank/Oracle docs. Trin 6.3 UAT after.
+
+---
+[<small>2026-12-17 13:32:22</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            10327   4608   3496    520    51%
+============================= 105 passed in 8.39s ==============================
+
+---
+[<small>2026-12-17 13:33:07</small>] [**Cypher**]->[**neo**] *handoff*:
+ Task 6.1 legend: exact HTML copy A (1.5 Smelly Asserts) + B (2.2 fix) for NO MATCHER/NOT-THROW ONLY + tests in agents/cypher/SPRINT29_TASK61_LEGEND_COPY.md @Neo *swe impl; report JS/template are yours
+
+---
+[<small>2026-12-17 13:33:07</small>] [**Cypher**]->[**tank**] *handoff*:
+ Task 6.1 SDLC: stale test-coverage row (now 'via coverage run --source via ...'), trust-model + optional JS note, opt test-coverage-js. Details agents/cypher/SPRINT29_TASK61_HANDOFFS.md @Tank *devops sdlc
+
+---
+[<small>2026-12-17 13:33:07</small>] [**Cypher**]->[**trin**] *handoff*:
+ Task 6.1 docs done (uncommitted): CHANGELOG, README, docs/specs/test_coverage.md, pyproject, help epilog, 109->~188; greps pass. 6.3 UAT pending Neo legend + Tank SDLC. agents/cypher/SPRINT29_TASK61_HANDOFFS.md @Trin *qa uat 6.3
+
+---
+[<small>2026-12-17 13:33:07</small>] [**Cypher**]->[**oracle**] *handoff*:
+ Task 6.1: grooming optional, not a gate; see Oracle section in agents/cypher/SPRINT29_TASK61_HANDOFFS.md @Oracle *ora groom (if capacity)
