@@ -635,7 +635,7 @@ describe('scatter slow zones (Gate 4 N3)', () => {
 
     expect(r.$$('#scatter-box rect[data-zone]').map(z => z.dataset.zone)).toEqual(['Python', 'JavaScript']);
     expect(r.text('#scatter-box')).toContain('Python: slow + low coverage (≥0.5s)');
-    expect(r.text('#scatter-box')).toContain('JavaScript: slow + low coverage (≥0.1s)');
+    expect(r.text('#scatter-box')).toContain(`${JS_NAME}: slow + low coverage (≥0.1s)`);
     r.click('#lang-filter [data-lang="javascript"]');
     expect(r.$$('#scatter-box rect[data-zone]')).toHaveLength(1);
   });
