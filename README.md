@@ -231,6 +231,7 @@ records = list(ViaRunner(db_store).run(query))
 - **[Domain Model](docs/DOMAIN.md)** - Bounded contexts, ubiquitous language glossary, aggregates, invariants, lifecycle, and domain events
 - **[SDLC & Release Guide](docs/SDLC.md)** - Toolchain, Makefile targets, quality gates, change management, and PyPI release process
 - **[Architecture](agents/morpheus/VIA_ARCHITECTURE.md)** - System design
+- **[Architecture Decisions](docs/DECISIONS.md)** - ADR log; Sprint 29 (unified Python + JavaScript test-quality analysis) is ADR-29-1 to ADR-29-10
 
 ## Development
 
