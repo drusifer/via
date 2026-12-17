@@ -50,6 +50,8 @@
     'no-asserts': { label: 'NO ASSERTS', cls: 'b-low', rank: 3 },
     'conditional-only': { label: 'LOOP/IF ONLY', cls: 'b-red', rank: 4 },
     'mock-only-asserts': { label: 'MOCK ASSERTS', cls: 'b-smell', rank: 5 },
+    'no-matcher': { label: 'NO MATCHER', cls: 'b-low', rank: 3 },
+    'not-throw-only': { label: 'NOT-THROW ONLY', cls: 'b-low', rank: 5 },
   };
 
   // ---- pure helpers (unit-tested) ------------------------------------------------------------

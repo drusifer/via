@@ -823,6 +823,36 @@ describe('prototype-safe lookups (Switch P4-3)', () => {
   });
 });
 
+describe('JS smell codes (Sprint 29 Task 5.2)', () => {
+  const EVIL = '</script><img src=x onerror="window.__pwn=1">\u202e';
+  const jsSmelly = smells => {
+    const p = mixed();
+    p.tests.push(row(`${JS}weak`, 'javascript', { flag: 'smelly-assert', smells, dur: 1, asserts: 1 }));
+    p.tests[p.tests.length - 1].smell_detail = EVIL;
+    return p;
+  };
+
+  it('renders both new codes with their own label and the badge class of their rank peers', () => {
+    const r = render(jsSmelly(['no-matcher', 'not-throw-only']));
+    r.click('.chip[data-filter="all"]');
+    const tr = r.rows().find(x => x.textContent.includes('weak'));
+    const badges = [...tr.querySelector('td').querySelectorAll('.badge')]; // first cell: signals (the second is the language)
+
+    expect(badges.map(b => b.textContent)).toEqual(['NO MATCHER', 'NOT-THROW ONLY']);
+    expect(badges.every(b => b.classList.contains('b-low'))).toBe(true);
+  });
+
+  it('keeps the smell detail inert text (C11)', () => {
+    const r = render(jsSmelly(['not-throw-only']));
+    r.click('.chip[data-filter="all"]');
+    const tr = r.rows().find(x => x.textContent.includes('weak'));
+
+    expect(tr.textContent).toContain(`smell: ${EVIL}`);
+    expect(tr.querySelectorAll('img, script')).toHaveLength(0);
+    expect(r.w.__pwn).toBeUndefined();
+  });
+});
+
 describe('empty audit table and counts (Sprint 29 Phase 4: N1, N2, N4)', () => {
   const noneFlagged = p => ({ ...p, tests: p.tests.map(t => ({ ...t, flag: t.skipped ? 'skipped' : 'ok', failed: false })) });
   const clearButtons = r => r.$$('.empty-clear');

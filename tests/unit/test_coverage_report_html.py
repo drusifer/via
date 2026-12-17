@@ -314,3 +314,35 @@ def test_the_pressed_language_button_ring_contrasts_with_its_fill():
     pressed = _declarations('.seg-toggle .seg-btn[aria-pressed="true"]:focus-visible')["outline-color"]
     assert "--primary-foreground" in pressed
     assert "--primary," in _declarations('.seg-btn[aria-pressed="true"]')["background"]
+
+
+# --- Sprint 29 Task 5.2: the closed smell allow-list covers every code an analyzer can emit ------
+
+def _smell_meta():
+    block = re.search(r"const SMELL_META = \{(.*?)\n  \};", SCRIPT_JS, re.S).group(1)
+    return {m.group(1): (m.group(2), m.group(3)) for m in re.finditer(
+        r"'?([\w-]+)'?: \{ label: '([^']+)', cls: '([\w-]+)'", block)}
+
+
+def test_smell_meta_has_a_label_for_every_python_and_js_smell_code():
+    from tests.js_smell_corpus import load_manifest
+
+    codes = load_manifest()["smell_codes"]
+    meta = _smell_meta()
+    assert set(codes["python_parity"]) | set(codes["js_only_new"]) <= set(meta)
+    assert meta["no-matcher"] == ("NO MATCHER", "b-low")
+    assert meta["not-throw-only"] == ("NOT-THROW ONLY", "b-low")
+
+
+def test_hostile_smell_detail_on_the_new_codes_adds_no_element_and_is_data():
+    hostile = '</script><img src=x onerror=alert(1)>\u202e'
+    payload = _payload(["plain"])
+    payload["tests"][0].update(smells=["no-matcher", "not-throw-only"], smell_detail=hostile, flag="smelly-assert")
+    html = render_test_quality_html(payload)
+    clean = _parse(render_test_quality_html(_payload(["plain"])))
+    parsed = _parse(html)
+
+    assert len(parsed.scripts) == 1
+    assert _embedded(parsed.scripts[0])["tests"][0]["smell_detail"] == hostile
+    assert [t for t, _ in parsed.tags] == [t for t, _ in clean.tags]
+    assert unsafe_sinks(SCRIPT_JS) == []

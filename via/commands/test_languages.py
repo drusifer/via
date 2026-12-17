@@ -4,9 +4,10 @@ TLDR:
     `TestLanguageAdapter` is the per-language interface the report talks to.
     `PythonAdapter` wraps the existing pytest-only functions verbatim (no
     behaviour change); `JavaScriptAdapter` answers from the index (symbol-id
-    sets, symbol coverage) because V8 gives no executable-line denominator and
-    assertion analysis for JS arrives in Phase 5. Wrapped functions are
-    imported lazily to avoid a circular import with `coverage_report`.
+    sets, symbol coverage) because V8 gives no executable-line denominator, and
+    runs assertion analysis at report time through `via.parsers.js_test_analyzer`
+    (tree-sitter, Task 5.2). Wrapped functions are imported lazily to avoid a
+    circular import with `coverage_report`.
 """
 
 from abc import ABC, abstractmethod
@@ -15,6 +16,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Type
 from .js_body_ranges import SAFETY_NET_NOTE
 
 __test__ = False  # not a pytest collection target despite the Test* names
+
+
+def _no_ast_info() -> Tuple[Optional[int], List[str], str, Set[str]]:
+    """A fresh "not available" tuple (callers may mutate the list/set)."""
+    return None, [], '', set()
 
 
 class TestLanguageAdapter(ABC):
@@ -102,7 +108,33 @@ class JavaScriptAdapter(TestLanguageAdapter):
         return path, None, title
 
     def test_ast_info(self, test_id, index_root, cache):
-        return None, [], '', set()
+        """Static assertion analysis of the test, or the "not available" tuple when it cannot be resolved.
+
+        The test file is resolved strictly under *index_root* and analyzed once per file (the resolver is
+        kept in *cache*). A missing/unreadable file, a file with a syntax error, or a runtime title that
+        matches no test (or more than one equally well) yields `(None, [], '', set())`, which the report
+        words as `assertion analysis: not available for JS` instead of a misleading "0 assertions".
+        """
+        parsed = self.parse_test_id(test_id)
+        if parsed is None:
+            return _no_ast_info()
+        from via.web.api.coverage import _resolve_under_root
+        resolved = _resolve_under_root(index_root, parsed[0])
+        if resolved is None:
+            return _no_ast_info()
+        if resolved not in cache:
+            cache[resolved] = self._build_resolver(resolved)
+        resolver = cache[resolved]
+        found = resolver.lookup(parsed[2]) if resolver is not None else None
+        return _no_ast_info() if found is None else found.as_tuple()
+
+    @staticmethod
+    def _build_resolver(path: str):
+        from via.parsers.js_test_analyzer import RuntimeIdResolver, analyze_test_file
+        try:
+            return RuntimeIdResolver(analyze_test_file(path))
+        except OSError:
+            return None
 
     def overlap_sets(self, data_ref):
         """Covered production-symbol ids per JS test, from the index (only JS tests, so JS never overlaps Python)."""
