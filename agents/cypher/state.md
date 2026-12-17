@@ -11,6 +11,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - All 5 Sprint 28 stories (`STORY-VIA-281`..`285`) shipped and verified green (1,410 Python, 109 JS, 27 Playwright E2E, 0 Python vulns, 0 npm vulns, 0 Ruff errors, `twine check` passed).
 - **Important notes:** Working tree is uncommitted awaiting explicit user authorization to commit and push per `docs/SDLC.md` §6.
 
+- **2026-12-16:** CONFIRMED Morpheus's STORY-VIA-289 AC4 amendment (JS overlap by covered-symbol sets, required on-page warning wording, union-of-lines count dropped). Recorded in SPRINT29_USER_STORIES.md (AC4 + non-goals) and BACKLOG.md (Sprint 30: line-level JS overlap, P2).
+
 ## Current Task
 - **Status:** In progress (Sprint 29 story drafting complete)
 - **Assigned to:** Cypher
@@ -26,4 +28,4 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Planned work:** Switch gate, Mouse task board in `task.md`.
 
 ---
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-16*

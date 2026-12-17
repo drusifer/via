@@ -66,7 +66,7 @@ As a developer, I want a single HTML report covering Python and JS, with languag
 - AC1: `via coverage run` runs both suites by default when JS tests are detected, producing one report file.
 - AC2: Every existing section (KPIs, slow/low-coverage/overlapping tests, module coverage, symbol lookup, hierarchy heatmap) includes JS data; each row/test shows a language badge and a Python/JS/All filter is available.
 - AC3: KPIs are shown overall and per language; thresholds (slow, redundancy) apply per language since Vitest tests are ms-scale and pytest tests are not comparable on one threshold (or one threshold is justified).
-- AC4: Overlap/redundancy is computed within a language only (a JS and a Python test never "overlap"); JS comparison uses covered-symbol sets, not lines (decision 29-4 A2; this can over-report overlap and the report says so; line-set overlap is a Sprint 30 follow-up).
+- AC4 (amended 2026-12-16, Morpheus plan 3e / ADR-29-4 A2; CONFIRMED by Cypher): Overlap/redundancy is computed within a language only (a JS and a Python test never "overlap"). Python overlap compares covered lines (unchanged). JS overlap compares covered-symbol (function) sets, not lines, because JS line sets are not stored in the DB. Known limitation: two JS tests that touch the same functions but different lines look identical, so SLOW + OVERLAP can be over-reported for JS. Whenever JS is in view the overlap note must read exactly: `JavaScript overlap compares covered functions, not lines; it can over-report overlap. Check the neighbour before deleting.` (the `symbols (JavaScript)` header alone is not sufficient) and a test asserts it. The union-of-test-lines count is dropped (it was never an AC). Line-level JS overlap is a Sprint 30 backlog follow-up.
 - AC5: Before/after history and comparison (`_update_coverage_history`) work with mixed-language runs.
 - AC6: Report remains self-contained/offline; Smith UX review of the language filter and badges required.
 
@@ -125,7 +125,7 @@ In scope: `.tsx` grammar fix (293), source auto-detection for Python and JS/TS (
 Non-goals (this sprint):
 - Playwright E2E (tests/e2e): browser-driven, coverage needs browser V8 coverage plumbing and is a different attribution model. Backlog candidate. Its test files must not be mistaken for Vitest tests (config include keeps them separate).
 - Dart/Flutter tests and Jest/Mocha/Node-test runners (Vitest only; runner abstraction left as an extension point if Morpheus finds it cheap).
-- Branch/arc-level overlap for JS (Python has it; JS is line-level this sprint).
+- Branch/arc-level and line-level overlap for JS (Python has line/arc overlap; JS overlap is covered-symbol-level this sprint per STORY-VIA-289 AC4; line-level is a Sprint 30 follow-up).
 - New relationship types or schema redesign beyond what language tagging needs.
 - Pushing/releasing (v0.3.0 packaging is a separate decision for Tank/user).
 - The pre-existing backlog items (boolean queries, DatabaseStore split) stay deferred.

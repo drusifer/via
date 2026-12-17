@@ -240,3 +240,27 @@ sequenceDiagram
     Bob->>All: "checkpoint"
     Note right of Bob: "Checkpoint saved in<br/>agents/bob/state.md.<br/>Sprint 29: Phases 0-3<br/>closed, Phase 4: 4.4 and<br/>4.6 done, 4.5 re-check<br/>and 4.7 UAT pending.<br/>Paused…"
 ```
+
+## 📅 2026-12-17
+
+```mermaid
+%%{init: {"sequence": {"messageFontSize": 14, "noteFontSize": 18, "actorFontSize": 14}}}%%
+sequenceDiagram
+    autonumber
+    participant User
+    participant All
+    participant Bob
+    participant Morpheus
+    participant Cypher
+    Note over User,Cypher: 📅 2026-12-17
+    User->>All: "request"
+    Note right of User: "/bob-protocol init and<br/>resume sprint"
+    Bob->>All: "unpack"
+    Note right of Bob: "Unpacking Sprint 29<br/>Phase 4 from last<br/>checkpoint. Local<br/>commits only, no push."
+    Bob->>Morpheus: "handoff"
+    Note right of Bob: "Task 4.5 re-check: diff-<br/>only review of 2fda0e5<br/>(JS overlap warning, N8<br/>consumer test). Plan<br/>section 3e in agents/mor<br/>pheus/SPRINT29_PLAN.md.…"
+    Morpheus->>Bob: "handoff"
+    Note right of Morpheus: "Task 4.5 re-check PASS<br/>on 2fda0e5: JS overlap<br/>note exact + jsdom<br/>tests, N8 symbols 4th-<br/>element test present<br/>(e86fd59). 29 py + 194<br/>js tests…"
+    Cypher->>Bob: "handoff"
+    Note right of Cypher: "AC4 amendment CONFIRMED<br/>(289): JS overlap by<br/>covered-symbol sets,<br/>within-language only,<br/>required on-page JS<br/>warning is acceptance<br/>wording,…"
+```

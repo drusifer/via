@@ -78,3 +78,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Decisions (recorded in plan section 3e):** (1) JS overlap by symbol-id sets accepted as documented limitation, wording change required; story AC4 amended, Cypher to confirm. (2) Union-of-lines count dropped, plan and story consistent. (3) `flagged_total` sound, no ADR, single rule `_counts_as_flagged`; collapse with `flagged_count` at next payload bump. (4) Python failed-test-is-flagged change is user-visible; CHANGELOG line adequate.
 - **Required (Neo):** 1) report.js `OVERLAP_NOTE`/overlap note: when JS is in view add `JavaScript overlap compares covered functions, not lines; it can over-report overlap. Check the neighbour before deleting.` + jsdom assertion. Non-blocking: 2) test that other `symbols` consumers (`via/web/api/coverage.py`) tolerate the 4th element (Smith N8); 3) `_STATUS_AWARE` is JS-only by design: keep Python skipped wording per language (done in e86fd59), no further change.
 - **Next:** Neo fixes item 1, then Task 4.5 ticks; Switch 4.6, Trin 4.7 proceed in parallel.
+
+## Task 4.5 re-check of 2fda0e5 - 2026-12-17
+- **Verdict:** PASS. JS_OVERLAP_NOTE exact wording + jsdom tests (All/JS view shown, Python/no-data hidden); language-scoped regressions and outlined Failed dots tested. N8 test is test_symbol_rows_keep_three_elements_for_python_and_add_the_language_for_others (e86fd59, accepted by Smith) plus report.test.js hostile 4th element. test_coverage_report_unified 29 passed; npm test 194 passed.
+- **Nit (non-blocking):** N8 asserts payload shape; web/api/coverage.py does not read payload symbols, so no real second consumer to test.
+- **Next:** @Bob; Cypher to confirm story AC4 amendment; Task 4.7 UAT.
