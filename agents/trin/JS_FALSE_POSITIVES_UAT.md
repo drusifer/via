@@ -85,3 +85,63 @@ All 68-71 report.test.js tests that build the report cover the same 48-56 symbol
 - @Cypher: CHANGELOG should say run `via index --force` after upgrading unless D1 is fixed; add Slice 7 and the two backlog items above.
 
 Generated output (`coverage/`, `.via/`, `build/`) is gitignored and not committed. Nothing pushed, tagged or released.
+
+---
+
+# Re-check after Neo fix round 2 (commits ecc2d3b code, e11fac1 notes; Switch re-gate 5ab2ba4 cleared)
+
+Date 2026-12-17. Scope: verify D1 (stale index after parser upgrade) and re-measure the dogfood. Not touched: tests/js/report.test.js, report flagging logic (user wants this data before deciding on D2).
+
+## Gates
+| Gate | Result |
+|---|---|
+| `bobp make test` | 3025 passed, 1 skipped, exit 0 (213.6 s; was 2978p) |
+| `bobp make test-js` | 206 passed, 4 files, exit 0 |
+| `bobp make test-coverage` (dogfood, no `--force`) | exit 0, 3232 tests, 160 flagged (report KPI `flagged_total` 159), overlap=branches |
+
+## D1 verification (stale index, no `--force`)
+- Honest caveat: the `.via/index.db` that existed at the start was unstamped but NOT stale for report.js: it already held 62 report.js symbols (my own `--force` re-index in the earlier rerun). Dogfooding that file would have proven nothing about D1.
+- So I staged a true stale index: exported the pre-module-pattern tree (`git archive 48532e2 via`, scratchpad only, not committed) and ran its `python -m via index /home/drusifer/Projects/via --force`. Result: report.js 2 symbols, JS symbols 897 total, `metadata` table without `parser_versions`.
+- Then ran the current tree's `bobp make test-coverage` WITHOUT `--force`. Result: report.js 62 symbols (2 -> 62), JS symbols 957 total, `metadata.parser_versions = {"python": 1, "markdown": 1, "javascript": 2, "dart": 1}` written.
+- Idempotence: a second plain `python -m via index .` printed "Files indexed: 0" (864 discovered). The re-parse is one-time.
+- report.test.js tests: 77 total, 0 with zero covering symbols, 0 `slow + 0 cov` (min 1 covering symbol, max 56). JS `slow_zero_count` = 0.
+- Verdict D1: FIXED. Unit-test claim (`tests/unit/test_indexing_parser_versions.py`) also green in the full suite.
+
+## Dogfood numbers
+| Metric | Baseline (pre Sprint 30) | My last rerun (pre D1 fix) | Now |
+|---|---|---|---|
+| JS flagged | 19 | 22 (2 low + 20 overlap) | 20 (0 zero, 0 low, 20 overlap) |
+| JS `slow + 0 cov` | n/a | 0 (after forced re-index) | 0 (no force, from stale index) |
+| JS symbol coverage | n/a | 98% (98/100) | 98% (98/100); uncovered `app.js:renderIcicleD3`, `app.js:renderDiagram` |
+| JS tests / slow (>0.1 s) / duration | | 206 / 22 / 8.9 s | 206 / 20 / 8.9 s (slow 3.6 s, 40.6%) |
+| Python flagged | | 140 | 140 (39 slow+overlap, 38 slow-low, 59 smelly, 4 slow-0uniq; slow_zero 0) |
+| Python line / branch coverage | | | 88.9% line (10812 stmts, 1030 miss), 3766 branches (585 miss) |
+| Python symbol coverage | | | 91% (1004/1103) |
+| Python failed | n/a | 1 (400k test, wall-clock bound under memory starvation) | 0 |
+| Python tests / skipped | | | 3026 / 2 |
+| `.via/test_runs.json` | | | 3026 rows: 3024 pass, 2 skip, 0 error rows |
+
+Total report: 3232 tests, suite 425 s (previous run 843 s, delta -418 s).
+
+## Failed count and the 400k test
+Failed 0 (Python and JS). The 400k-helper-call test (`test_four_hundred_thousand_helper_calls_in_a_leaf_at_the_depth_cap_finish_fast`) passed: 208.5 s under the per-test coverage dogfood (was 446 s in the previous run), flagged `slow-low` (peer overlap 100%). Caveat: it is still 49% of the whole Python suite time under dogfood (208 of 416 s); plain `make test` is unaffected (whole suite 213 s). `test_js_capture.py` went 220 s -> 16 s.
+
+## What is left of the 20 `slow + overlap` flags (all JS, all in tests/js/report.test.js)
+- 20 of 77 report.test.js tests are slow (> 0.1 s JS threshold); every one is flagged `slow-overlap`. No other JS file has a slow test (dom 53, utils 50, coverage-view 26 tests: 0 slow).
+- Durations 0.101 to 0.587 s, sum 3.62 s; report.test.js total 7.16 s of the 8.91 s JS suite.
+- Each covers 48 to 56 symbols, overlap 94.5% to 100%, unique symbols 0 (or 1 in a few). 17 of 20 are a strict subset (`SUB 100%`) of another test; the 3 non-subset are 98.1%, 96.4% and 94.5% overlap.
+- They point at only 9 distinct peers (language filter hash restore, no-data banner, stale banner, comparison card follows language filter, filter applies one state to everything, scatter redraw, failing-test-in-Flagged, prototype-safe lookups, JS-ran-no-tests).
+- Cause (unchanged from D2): every test calls `initReport(...)`, which renders the whole page, so every test covers the same ~48-56 symbols. This is now true module-pattern symbols, no longer the false `0 cov`.
+- Net vs target: JS flagged 20, target was <= 2. Versus the 19 baseline, these are +1 overall but now real findings (overlap) not artifacts. Nothing was tuned or restructured in this run.
+
+## Decision data for D2 (user's call)
+Options remain: (a) accept and document that single-entry-point modules flag overlap; (b) restructure report.test.js (split render-everything tests vs per-section tests, sharing a rendered fixture); (c) adjust overlap logic for single-entry modules (flagging code; explicitly not touched here). The flags cost nothing functionally: 0 failures, 3.6 s.
+
+## Acceptance update
+| ID | Result |
+|---|---|
+| D1 | PASS (fixed, verified from a truly stale index) |
+| A9 full gates | PASS (test 3025p/1s, test-js 206p) |
+| A10 dogfood | PARTIAL: symbols 98%, 0 slow+0cov, failed 0; JS flagged 20 vs target <= 2 (D2 open, user decision) |
+
+Not committed: `.via/`, `coverage/`, `build/` (gitignored). Scratch copy of the old tree lives only in the session scratchpad. Nothing pushed, tagged or released.
