@@ -23,3 +23,9 @@ R1. `via/data/report/report.js:353` pushes `entry.assertion_note` ("assertion an
 ## Carry-forward for later phases
 - `JavaScriptAdapter` imports `via.web.api.coverage._resolve_under_root` (commands -> web, private function). Same inversion as the existing Python adapter and `coverage_report`; do not widen it. Candidate for the optional architecture-debt sprint: move `_resolve_under_root` into `via/core`.
 - `js_test_analyzer.py` is 928 lines; acceptable (cohesive, one walker class), but split rule helpers (`_is_tautology` family) into a sibling if Phase 6 adds smells.
+
+## R1 diff re-check (commit 4622678, 2026-12-17)
+- `report.js` `langCards`: card note now pushed only when `entry.assertion_note && !rows.some(t => t.asserts != null)`; `rows` is the per-language slice (`tests.filter(t => t.lang === lang)`), so Python (null note) is unaffected and the per-row hint (:477, `t.asserts == null`) still covers unresolved tests. Comment states the invariant. One-line change, no new state.
+- Tests: new case in `tests/js/report.test.js` asserts card note absent, analyzed row shows its count (value assertion), unresolved row shows `—` plus the hint; `analyzedJs()` helper keeps one test unresolved so both branches are proven. Existing all-null case still guards the note being shown. Red-before-fix reported by Neo.
+- Not reviewed here (per scope): analyzer modules under Switch's SEC-P5-1..3.
+rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=S DOCS=S HANDOFF=S -> R1 CLOSED. DOCS now S for R1; Cypher/Oracle follow-ups above remain tracked. 5.4 review half done; tick waits for Switch gate.
