@@ -21,6 +21,8 @@ export default [
       '**/fixtures/**',
       'tests/e2e/fixture/**',
       'tests/uat_project/**',
+      // Agent evidence/UAT scripts (e.g. agents/trin/**/shot.mjs) are team artifacts, not shipped project source.
+      'agents/**',
     ],
   },
   {
