@@ -172,7 +172,7 @@ def test_render_html_escapes_script_closing_tags():
     }
     html = render_test_quality_html(payload)
     assert "</script><img" not in html
-    assert "<\\/script><img" in html
+    assert "\\u003c/script\\u003e\\u003cimg" in html
 
 
 def test_cli_coverage_report_writes_standalone_html(tmp_path):

@@ -13,6 +13,7 @@ TLDR:
     leaves the database unchanged. Only JavaScript rows are cleared (ADR-29-5).
 """
 
+import json
 import os
 import re
 import sqlite3
@@ -49,6 +50,8 @@ from .source_roots import (
 )
 
 LANGUAGE = 'javascript'
+FOOTER_METADATA_KEY = 'js_import_footer'  # the report shows these lines in its footer
+FOOTER_METADATA_LINES = 10
 ENV_ROOTS = 'VIA_JS_ROOTS'
 
 MAX_WORKER_BYTES = 16 * 1024 * 1024
@@ -571,14 +574,17 @@ def import_js_contexts(
                     )
                     for record in capture.records.values()
                 )
+                if written < len(capture.records):
+                    footer.append(
+                        f'{len(capture.records) - written} test id(s) ignored: already recorded for another language'
+                    )
+                store.set_metadata(FOOTER_METADATA_KEY, json.dumps(footer[:FOOTER_METADATA_LINES]))
                 store.commit_transaction()
             except BaseException:
                 store.rollback_transaction()
                 raise
     except (sqlite3.Error, UnicodeError) as exc:
         return _coverage.report_import_failure('JavaScript', exc)
-    if written < len(capture.records):
-        footer.append(f'{len(capture.records) - written} test id(s) ignored: already recorded for another language')
     print(
         f'Imported JavaScript per-test covered-by relationships: {imported} across {len(covered_by_test)} tests'
     )

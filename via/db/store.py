@@ -2111,6 +2111,13 @@ class DatabaseStore:
         ).fetchone()[0]
 
     @require_connection
+    def count_test_runs(self, language: str) -> int:
+        """Count recorded test runs owned by *language*."""
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM test_runs WHERE language = ?", (language,)
+        ).fetchone()[0]
+
+    @require_connection
     def get_test_run(self, test_id: str) -> Optional[dict]:
         """Return the latest recorded run for a test, or None if never recorded.
 

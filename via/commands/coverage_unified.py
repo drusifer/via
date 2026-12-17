@@ -1,0 +1,493 @@
+"""Unified Python + JavaScript test-quality payload (Sprint 29, Task 4.1; ADR-29-4, ADR-29-7).
+
+TLDR:
+    `build_unified_quality_data` loops over the languages in play, analysing
+    each through its `TestLanguageAdapter`: its own overlap pool (a Python and a
+    JavaScript test never overlap), slow threshold, classification and KPIs. The
+    results are merged into one additive payload: `tests[].lang`, `symbols[]`
+    (4th element = lang for non-Python), `kpis_by_lang`, `coverage_by_lang`,
+    `languages` (status, reason, tool versions, scope) and report-wide notes.
+    A Python-only project yields the pre-language payload plus the additive keys.
+
+    A language that was not run in this invocation is never silent: its entry
+    says so (`status` 'stale' with the last run time, or 'no-data') and carries a
+    closed-enum `reason` plus a sanitised detail (no raw stderr, no absolute
+    paths, no environment values).
+"""
+
+import copy
+import json
+import os
+import re
+import unicodedata
+from datetime import datetime, timezone
+from importlib import metadata
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+from via.commands import coverage_history
+from via.commands.coverage_report import (
+    DEFAULT_SLOW_THRESHOLD,
+    DEFAULT_SLOW_THRESHOLD_JS,
+    _FLAG_RANK,
+    _build_symbol_test_index,
+    _classify_test,
+    _compute_symbol_safety_net,
+    _compute_unique_counts,
+    _nearest_faster_overlap,
+    _resolve_shared_fixture_attribution,
+    _summarize_kpis,
+)
+from via.commands.test_languages import ADAPTERS, TestLanguageAdapter
+from via.db.store import DatabaseStore
+from via.services.indexing import PARSE_WARNINGS_KEY
+
+LANGUAGE_ORDER = ('python', 'javascript')
+LANGUAGE_ALLOW_LIST = frozenset(LANGUAGE_ORDER)
+REASONS = frozenset({
+    'disabled', 'not-installed', 'not-runnable', 'run-failed', 'no-tests', 'not-detected', 'unknown',
+})
+DEFAULT_FIX = {
+    'disabled': 'via coverage run',
+    'not-installed': 'npm install --save-dev vitest',
+    'not-runnable': 'via coverage run --js-only',
+    'run-failed': 'via coverage run --js-only',
+    'no-tests': 'via coverage run',
+}
+JS_DEFAULT_INCLUDE = '**/*.{test,spec}.?(c|m)[jt]s?(x)'
+JS_IMPORT_FOOTER_KEY = 'js_import_footer'  # written by coverage_js_import.FOOTER_METADATA_KEY
+MAX_DETAIL = 200
+MAX_NOTES = 10
+TOOL_NAMES = frozenset({'python', 'pytest', 'coverage', 'node', 'vitest'})
+_SAFE_VERSION = re.compile(r'[0-9A-Za-z.+\-]{1,32}')
+_FAILED_STATUSES = frozenset({'fail', 'error'})
+_SKIPPED_STATUSES = frozenset({'skip', 'todo'})
+_STATUS_AWARE = frozenset({'javascript'})  # Python keeps its golden-pinned classification; its rows still carry the flags
+
+
+def _clean_text(value: Any, root: Optional[Path] = None, limit: int = MAX_DETAIL) -> Optional[str]:
+    """Report-safe one-line text: no control characters, no project or home path, capped (C11d, C15)."""
+    if not isinstance(value, str) or not value:
+        return None
+    text = value
+    home = os.path.expanduser('~')
+    for needle, replacement in ((str(root) if root else '', '.'), (home, '~')):
+        if len(needle) > 1:
+            text = text.replace(needle, replacement)
+    text = ''.join(' ' if unicodedata.category(ch) in ('Cc', 'Cf', 'Zl', 'Zp', 'Cs') else ch for ch in text)
+    text = ' '.join(text.split())
+    if len(text) > limit:
+        text = text[: limit - 1] + '…'
+    return text or None
+
+
+def _clean_versions(raw: Any) -> Dict[str, str]:
+    """Allow-listed tool names with version-shaped values only (no install paths)."""
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        name: (value if isinstance(value, str) and _SAFE_VERSION.fullmatch(value) else 'unknown')
+        for name, value in raw.items()
+        if name in TOOL_NAMES
+    }
+
+
+def _python_versions() -> Dict[str, str]:
+    import platform
+
+    versions = {'python': platform.python_version()}
+    for name in ('pytest', 'coverage'):
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue
+    return _clean_versions(versions)
+
+
+def _versions_text(versions: Dict[str, str]) -> Optional[str]:
+    order = ('pytest', 'coverage', 'python', 'vitest', 'node')
+    parts = [f"{name} {versions[name]}" for name in order if name in versions]
+    return ', '.join(parts) or None
+
+
+def normalize_run_info(raw: Optional[Dict[str, Any]], root: Path) -> Optional[Dict[str, Dict[str, Any]]]:
+    """Validate what the pipeline says about each language; unknown values degrade, they never raise."""
+    if raw is None:
+        return None
+    clean: Dict[str, Dict[str, Any]] = {}
+    for lang in LANGUAGE_ORDER:
+        info = raw.get(lang)
+        if not isinstance(info, dict):
+            continue
+        reason = info.get('reason')
+        clean[lang] = {
+            'ran': bool(info.get('ran')),
+            'reason': reason if reason in REASONS else ('unknown' if reason else None),
+            'detail': _clean_text(info.get('detail'), root),
+            'fix': _clean_text(info.get('fix'), root),
+            'versions': _clean_versions(info.get('versions')),
+            'include': _clean_text(info.get('include'), root, 120),
+            'scope': _clean_text(info.get('scope'), root),
+        }
+    return clean
+
+
+def _empty_mod_cov() -> Dict[str, Any]:
+    return {'cov_pct': 0.0, 'stmts': 0, 'miss_stmts': 0, 'branches': 0, 'miss_branches': 0, 'low_modules': []}
+
+
+def _merge_kpis(parts: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Blend per-language KPIs: counts and durations add; one language is returned as is."""
+    if len(parts) == 1:
+        return copy.deepcopy(parts[0])
+    merged = copy.deepcopy(parts[0])
+    for other in parts[1:]:
+        for key, value in other.items():
+            if key == 'smell_counts':
+                for code, count in value.items():
+                    merged['smell_counts'][code] = merged['smell_counts'].get(code, 0) + count
+            elif key == 'slow_threshold':
+                continue
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                merged[key] = round(merged.get(key, 0) + value, 1) if isinstance(value, float) else merged.get(key, 0) + value
+    total = merged['total_dur']
+    merged['slow_pct_time'] = round(100.0 * merged['slow_dur'] / total, 1) if total else 0.0
+    return merged
+
+
+class _Analysis:
+    """One language's analysed data."""
+
+    def __init__(self, adapter: TestLanguageAdapter):
+        self.adapter = adapter
+        self.tests: List[Dict[str, Any]] = []
+        self.files: List[Dict[str, Any]] = []
+        self.kpis: Dict[str, Any] = {}
+        self.mod_cov: Dict[str, Any] = _empty_mod_cov()
+        self.sym_net: Dict[str, Any] = {}
+        self.overlap_mode = 'branches'
+        self.last_run: Optional[str] = None
+        self.data_note: Optional[str] = None
+
+
+def _analyze(
+    adapter: TestLanguageAdapter,
+    store: DatabaseStore,
+    data_ref: Any,
+    threshold: float,
+    allow_missing_data: bool,
+) -> _Analysis:
+    """Classify one language's tests with that language's own overlap pool, threshold and KPIs."""
+    result = _Analysis(adapter)
+    lang = adapter.language
+    status_aware = lang in _STATUS_AWARE
+    eff = adapter.test_efficiency(store)
+    cov_sets = store.get_test_covered_symbol_ids(lang)
+    unique_by_test = _compute_unique_counts(cov_sets)
+
+    try:
+        overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(data_ref)
+        mod_cov = adapter.module_coverage(data_ref, store.index_root)
+    except ValueError:
+        if not allow_missing_data:
+            raise
+        overlap_sets, mod_cov = {}, _empty_mod_cov()
+        result.data_note = 'branch coverage data is not available for this stale run'
+    result.mod_cov = mod_cov
+    result.overlap_mode = 'branches' if lang == 'python' else 'symbols'
+    result.sym_net = _compute_symbol_safety_net(store, lang)
+
+    dur_by_id = {t['test_id']: float(t['duration_seconds'] or 0.0) for t in eff}
+    out_of_pool = {
+        t['test_id'] for t in eff
+        if status_aware and (t['status'] in _FAILED_STATUSES or t['status'] in _SKIPPED_STATUSES)
+    }
+    fast_pool = [
+        (tid, s, dur_by_id[tid])
+        for tid, s in overlap_sets.items()
+        if s and tid in dur_by_id and tid not in out_of_pool
+    ]
+    assert_cache: Dict[str, Any] = {}
+    ast_by_tid = {row['test_id']: adapter.test_ast_info(row['test_id'], store.index_root, assert_cache) for row in eff}
+    shared_attr = _resolve_shared_fixture_attribution(eff, ast_by_tid)
+    file_rollup: Dict[str, Dict[str, Any]] = {}
+
+    for row in eff:
+        tid = row['test_id']
+        status = row['status']
+        failed = status in _FAILED_STATUSES
+        skipped = status in _SKIPPED_STATUSES
+        dur = float(row['duration_seconds'] or 0.0)
+        cov = int(row['covered_symbol_count'] or 0)
+        sps = (cov / dur) if dur > 0 else None
+        uniq = int(unique_by_test.get(tid, 0))
+        mocks_only = row['mocks_only']  # None: not available (JavaScript)
+        asserts, smells, smell_detail, _ = ast_by_tid[tid]
+        shared_fixture = shared_attr.get(tid)
+        parsed = adapter.parse_test_id(tid)
+        tfile = parsed[0] if parsed else tid.split('::', 1)[0]
+
+        if status_aware and (failed or skipped):
+            peer, overlap_pct, subsumed = None, 0.0, False
+            flag = 'failed' if failed else 'skipped'  # a failed test with coverage is never `ok`
+        else:
+            if dur >= threshold and cov > 0:
+                peer, overlap_pct, subsumed = _nearest_faster_overlap(tid, dur, overlap_sets, fast_pool)
+            else:
+                peer, overlap_pct, subsumed = None, 0.0, False
+            flag = _classify_test(
+                dur, cov, sps, uniq, subsumed, overlap_pct, bool(mocks_only), threshold,
+                has_smell=bool(smells), shared_fixture_cov=bool(shared_fixture),
+            )
+        result.tests.append({
+            'test_id': tid,
+            'file': tfile,
+            'status': status,
+            'dur': round(dur, 4),
+            'cov': cov,
+            'imp': row['imported_module_covered_count'],
+            'uniq': uniq,
+            'sps': round(sps, 1) if sps is not None else None,
+            'asserts': asserts,
+            'smells': smells,
+            'smell_detail': smell_detail,
+            'shared_fixture': shared_fixture,
+            'mocks': row['mock_call_count'],
+            'mocks_only': mocks_only,
+            'overlap_pct': overlap_pct,
+            'subsumed': subsumed,
+            'peer': peer,
+            'flag': flag,
+            'lang': lang,
+            'failed': failed,
+            'skipped': skipped,
+        })
+        if status_aware and skipped:
+            continue  # counted separately, never part of the rollups or averages
+        fr = file_rollup.setdefault(tfile, {
+            'file': tfile, 'tests': 0, 'dur': 0.0, 'cov_sum': 0, 'unique_sum': 0, 'zero_cov': 0, 'slow_low': 0,
+        })
+        fr['tests'] += 1
+        fr['dur'] += dur
+        fr['cov_sum'] += cov
+        fr['unique_sum'] += uniq
+        if cov == 0 and not shared_fixture:
+            fr['zero_cov'] += 1
+        if flag != 'ok':
+            fr['slow_low'] += 1
+
+    result.files = [
+        {
+            **fr,
+            'dur': round(fr['dur'], 2),
+            'avg_cov': round(fr['cov_sum'] / fr['tests'], 1) if fr['tests'] else 0.0,
+            'lang': lang,
+        }
+        for fr in file_rollup.values()
+    ]
+    counted = [t for t in result.tests if not (status_aware and t['skipped'])]
+    result.kpis = _summarize_kpis(counted, threshold)
+    result.kpis['skipped_count'] = sum(1 for t in result.tests if t['skipped'])
+    stamps = [str(r['last_run_at']) for r in eff if r.get('last_run_at')]
+    result.last_run = _clean_text(max(stamps), limit=40) if stamps else None
+    return result
+
+
+def _plan_languages(
+    store: DatabaseStore,
+    data_file: Optional[str],
+    run_info: Optional[Dict[str, Dict[str, Any]]],
+    requested: Optional[Sequence[str]],
+) -> List[Dict[str, Any]]:
+    """Decide which languages take part, whether each ran in this invocation, and whether there is data to analyse."""
+    counts = {lang: store.count_test_runs(lang) for lang in LANGUAGE_ORDER}
+    have_file = bool(data_file) and os.path.isfile(data_file)
+    plan: List[Dict[str, Any]] = []
+    for lang in LANGUAGE_ORDER:
+        if requested is not None and lang not in requested:
+            continue
+        info = (run_info or {}).get(lang)
+        rows = counts[lang]
+        if info is not None:
+            ran = info['ran']
+        elif run_info is None:
+            ran = True
+        else:
+            ran = False  # the pipeline said nothing about this language yet its data exists
+        if info is None and lang == 'javascript' and rows == 0:
+            continue
+        if info is None and lang == 'python':
+            only_js_data = (
+                rows == 0 and not have_file and counts['javascript'] > 0
+                and (requested is None or 'javascript' in requested)
+            )
+            if only_js_data or (run_info is not None and rows == 0):
+                continue
+        plan.append({'lang': lang, 'info': info, 'ran': ran, 'rows': rows, 'analyze': ran or rows > 0})
+    return plan
+
+
+def _language_entry(
+    item: Dict[str, Any],
+    analysis: Optional[_Analysis],
+    threshold: float,
+    root: Path,
+    python_versions: Dict[str, str],
+) -> Dict[str, Any]:
+    adapter = ADAPTERS[item['lang']]()
+    info = item['info'] or {}
+    ran = item['ran']
+    if ran:
+        status = 'ran'
+    else:
+        status = 'stale' if analysis is not None else 'no-data'
+    reason = None if ran else (info.get('reason') or ('not-detected' if item['info'] is None else 'unknown'))
+    versions = info.get('versions') or (python_versions if adapter.language == 'python' else {})
+    fix = info.get('fix') or (DEFAULT_FIX.get(reason) if reason else None)
+    entry = {
+        'id': adapter.language,
+        'label': adapter.label,
+        'name': adapter.name,
+        'tests': len(analysis.tests) if analysis else 0,
+        'ran': ran,
+        'status': status,
+        'reason': reason,
+        'detail': None if ran else info.get('detail'),
+        'fix': None if ran else fix,
+        'tool_version': _versions_text(versions),
+        'tool_versions': versions,
+        'slow_threshold': threshold,
+        'last_run': analysis.last_run if analysis else None,
+        'include': (info.get('include') or JS_DEFAULT_INCLUDE) if adapter.language == 'javascript' else None,
+        'source_scope': info.get('scope'),
+        'assertion_note': adapter.assertion_note,
+        'safety_net_note': copy.deepcopy(adapter.safety_net_note),
+    }
+    if analysis is not None and analysis.data_note:
+        entry['data_note'] = analysis.data_note
+    return entry
+
+
+def _coverage_summary(analysis: _Analysis) -> Dict[str, Any]:
+    net, mod = analysis.sym_net, analysis.mod_cov
+    return {
+        'kind': 'module' if analysis.adapter.language == 'python' else 'symbol',
+        'cov_pct': mod['cov_pct'],
+        'stmts': mod['stmts'],
+        'miss_stmts': mod['miss_stmts'],
+        'branches': mod['branches'],
+        'miss_branches': mod['miss_branches'],
+        'total_symbols': net['total_symbols'],
+        'covered_symbols': net['covered_symbols'],
+        'uncovered_symbols': net['uncovered_symbols'],
+        'low_modules': mod['low_modules'],
+        'uncovered_top': net['uncovered_top'],
+    }
+
+
+def _read_notes(store: DatabaseStore, root: Path) -> Tuple[int, List[str]]:
+    """(parse warning count, JavaScript import footer lines) as persisted by the indexer and importer."""
+    try:
+        warnings = json.loads(store.get_metadata(PARSE_WARNINGS_KEY) or '{}')
+        count = len(warnings) if isinstance(warnings, (dict, list)) else 0
+    except ValueError:
+        count = 0
+    try:
+        raw = json.loads(store.get_metadata(JS_IMPORT_FOOTER_KEY) or '[]')
+    except ValueError:
+        raw = []
+    notes = [t for t in (_clean_text(n, root, 300) for n in raw[:MAX_NOTES]) if t] if isinstance(raw, list) else []
+    return count, notes
+
+
+def build_unified_quality_data(
+    store: DatabaseStore,
+    branch_data_file: Optional[str],
+    slow_threshold: float = DEFAULT_SLOW_THRESHOLD,
+    slow_threshold_js: float = DEFAULT_SLOW_THRESHOLD_JS,
+    update_history: bool = True,
+    run_info: Optional[Dict[str, Any]] = None,
+    languages: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Assemble the test-quality payload for every language in play.
+
+    *run_info* (optional) is what the pipeline knows: per language `ran`,
+    `reason`, `detail`, `fix`, `versions`, `include`, `scope`. Without it every
+    language that has data counts as having run. *languages* restricts the
+    languages considered (the Python-only wrapper passes `('python',)`).
+    """
+    root = Path(store.index_root)
+    info = normalize_run_info(run_info, root)
+    plan = _plan_languages(store, branch_data_file, info, languages)
+    thresholds = {'python': slow_threshold, 'javascript': slow_threshold_js}
+
+    analyses: Dict[str, _Analysis] = {}
+    for item in plan:
+        if not item['analyze']:
+            continue
+        lang = item['lang']
+        adapter = ADAPTERS[lang]()
+        data_ref = branch_data_file if lang == 'python' else store
+        analyses[lang] = _analyze(adapter, store, data_ref, thresholds[lang], allow_missing_data=not item['ran'])
+    if not analyses:
+        raise ValueError(
+            "No test results to report. Fix: run `via coverage run` (Python and/or JavaScript tests) first."
+        )
+
+    python_versions = _python_versions()
+    entries = [
+        _language_entry(item, analyses.get(item['lang']), thresholds[item['lang']], root, python_versions)
+        for item in plan
+    ]
+    active = [a for lang in LANGUAGE_ORDER if (a := analyses.get(lang))]
+    tests = sorted(
+        (t for a in active for t in a.tests),
+        key=lambda r: (_FLAG_RANK[r['flag']], -r['dur'], r['cov']),
+    )
+    files = sorted((f for a in active for f in a.files), key=lambda x: -x['dur'])
+    kpis_by_lang = {a.adapter.language: copy.deepcopy(a.kpis) for a in active}
+    kpis = _merge_kpis([a.kpis for a in active])
+    primary = active[0]
+    all_keys: Set[str] = set().union(*(a.sym_net['all_keys'] for a in active))
+    covered_keys: Set[str] = set().union(*(a.sym_net['covered_keys'] for a in active))
+    scope = {e['id']: e['source_scope'] for e in entries if e['source_scope']} or None
+
+    if update_history:
+        diff = coverage_history.update_history(
+            root,
+            coverage_history.fingerprint(branch_data_file if 'python' in analyses else None, root / '.via' / 'js' / 'cov'),
+            primary.mod_cov['cov_pct'],
+            kpis,
+            tests,
+            files,
+            all_keys,
+            covered_keys,
+            kpis_by_lang=kpis_by_lang,
+            source_scope=scope,
+        )
+    else:
+        diff = coverage_history.no_history()
+
+    coverage_by_lang = {a.adapter.language: _coverage_summary(a) for a in active}
+    coverage_summary = {**coverage_by_lang[primary.adapter.language], **diff}
+    coverage_summary.pop('kind')
+    prod_rows = [{**r, 'lang': a.adapter.language} for a in active for r in a.sym_net['prod_rows']]
+    parse_warnings, import_notes = _read_notes(store, root)
+    return {
+        'generated_at': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
+        'overlap_mode': primary.overlap_mode,
+        'overlap_modes': {a.adapter.language: a.overlap_mode for a in active},
+        'kpis': kpis,
+        'coverage': coverage_summary,
+        'tests': tests,
+        'files': files,
+        'symbols': _build_symbol_test_index(store, prod_rows, tests),
+        # Additive multi-language keys (ADR-29-4).
+        'lang': primary.adapter.language,
+        'kpis_by_lang': kpis_by_lang,
+        'coverage_by_lang': coverage_by_lang,
+        'languages': entries,
+        'source_scope': scope,
+        'parse_warnings': parse_warnings,
+        'import_notes': import_notes if 'javascript' in analyses else [],
+    }

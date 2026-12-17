@@ -567,6 +567,10 @@ class CoverageCommandHandler(CommandHandlerABC):
             help=f"Duration threshold in seconds for slow tests (default: {DEFAULT_SLOW_THRESHOLD})",
         )
         coverage_report.add_argument(
+            "--slow-threshold-js", type=float, default=DEFAULT_SLOW_THRESHOLD_JS,
+            help=f"Duration threshold in seconds for slow JavaScript tests (default: {DEFAULT_SLOW_THRESHOLD_JS})",
+        )
+        coverage_report.add_argument(
             "--coverage-file", default=".coverage",
             help="Optional coverage.py file for branch-arc overlap analysis (default: .coverage)",
         )
@@ -606,6 +610,7 @@ class CoverageCommandHandler(CommandHandlerABC):
                 output_path=args.output,
                 slow_threshold=args.slow_threshold,
                 coverage_file=args.coverage_file,
+                slow_threshold_js=args.slow_threshold_js,
             )
         print("Error: coverage requires a subcommand", file=sys.stderr)
         return EXIT_ERROR

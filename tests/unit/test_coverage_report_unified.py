@@ -1,0 +1,365 @@
+"""Task 4.1: the unified Python + JavaScript test-quality payload (ADR-29-4, ADR-29-7; Switch C4, C8, C11b/d, C15)."""
+
+import json
+import os
+
+import coverage
+import pytest
+
+from tests.via_runner import run_via
+from via.commands import coverage as cov
+from via.commands.coverage_js_import import import_js_contexts
+from via.commands.coverage_report import build_test_quality_data
+from via.commands.coverage_unified import (
+    LANGUAGE_ALLOW_LIST,
+    REASONS,
+    _merge_kpis,
+    build_unified_quality_data,
+    normalize_run_info,
+)
+from via.db.store import DatabaseStore
+
+PY = "tests/test_app.py::"
+JS = "tests/js/m.test.js::"
+APP = "def alpha():\n    return 1\n\ndef beta():\n    return 2\n"
+MATH = "export function add(a, b) {\n  return a + b;\n}\nexport function sub(a, b) {\n  return a - b;\n}\n"
+
+PY_TESTS = {  # name -> (status, seconds, arcs)
+    "test_fast": ("pass", 0.01, {(1, 2)}),
+    "test_mid": ("pass", 0.2, {(1, 2)}),  # slow for JS (0.1) but not for Python (0.5)
+}
+JS_TESTS = [  # (title, status, seconds, lines)
+    ("fast add", "pass", 0.01, {"src/math.js": [2]}),
+    ("slow add", "pass", 0.2, {"src/math.js": [2]}),
+    ("fails sub", "fail", 0.01, {"src/math.js": [5]}),
+    ("skipped", "skip", 0.0, {}),
+    ("todo", "todo", 0.0, {}),
+]
+
+
+def _write_python(root, tests=PY_TESTS):
+    data = root / ".coverage"
+    cd = coverage.CoverageData(basename=str(data))
+    for name, (_, _, arcs) in tests.items():
+        cd.set_context(PY + name)
+        cd.add_arcs({str(root / "app.py"): arcs})
+    cd.write()
+    (root / ".via" / "test_runs.json").write_text(json.dumps({
+        PY + n: {"status": s, "duration_seconds": d, "last_run_at": "2026-12-01T00:00:00"}
+        for n, (s, d, _) in tests.items()
+    }))
+    assert cov.import_contexts(str(root), str(data)) == 0
+    return data
+
+
+def _write_js(root, tests=JS_TESTS, name="100-aa.json"):
+    cov_dir = root / ".via" / "js" / "cov"
+    cov_dir.mkdir(parents=True, exist_ok=True)
+    (cov_dir / name).write_text(json.dumps({
+        "version": 1, "unmapped_files": 0,
+        "tests": [{"test_id": JS + t, "status": s, "duration": d, "lines": lines} for t, s, d, lines in tests],
+    }))
+    assert import_js_contexts(str(root)) == 0
+
+
+@pytest.fixture
+def root(tmp_path):
+    base = tmp_path.resolve()
+    (base / "app.py").write_text(APP)
+    (base / "src").mkdir()
+    (base / "src" / "math.js").write_text(MATH)
+    assert run_via(base, "index", ".").returncode == 0
+    return base
+
+
+@pytest.fixture
+def mixed(root):
+    data = _write_python(root)
+    _write_js(root)
+    return root, data
+
+
+def _build(root, data, **kwargs):
+    kwargs.setdefault("update_history", False)
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        return build_unified_quality_data(store, str(data), **kwargs)
+
+
+def _by_title(payload, lang):
+    return {t["test_id"].split("::", 1)[1]: t for t in payload["tests"] if t["lang"] == lang}
+
+
+# --- language tagging, thresholds, overlap pools -------------------------------------------------
+
+def test_python_only_data_yields_one_language_and_matches_the_python_wrapper(root):
+    data = _write_python(root)
+    unified = _build(root, data)
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        legacy = build_test_quality_data(store, str(data), update_history=False)
+
+    assert [e["id"] for e in unified["languages"]] == ["python"]
+    assert list(unified["kpis_by_lang"]) == ["python"]
+    assert {t["lang"] for t in unified["tests"]} == {"python"}
+    for key in ("kpis", "tests", "files", "symbols", "overlap_mode"):
+        assert unified[key] == legacy[key]
+    assert all(len(entry) == 3 for entry in unified["symbols"])  # Python rows keep the pre-language shape
+
+
+def test_every_row_and_symbol_is_tagged_with_its_language(mixed):
+    payload = _build(*mixed)
+
+    assert {t["lang"] for t in payload["tests"]} == {"python", "javascript"}
+    assert {f["lang"] for f in payload["files"]} == {"python", "javascript"}
+    langs = {entry[0].split(":")[0]: (entry[3] if len(entry) > 3 else "python") for entry in payload["symbols"]}
+    assert langs == {"app.py": "python", "src/math.js": "javascript"}
+    assert all(e["id"] in LANGUAGE_ALLOW_LIST for e in payload["languages"])
+
+
+def test_thresholds_are_per_language(mixed):
+    payload = _build(*mixed, slow_threshold=0.5, slow_threshold_js=0.1)
+
+    assert payload["kpis_by_lang"]["python"]["slow_threshold"] == 0.5
+    assert payload["kpis_by_lang"]["javascript"]["slow_threshold"] == 0.1
+    assert payload["kpis_by_lang"]["python"]["slow_count"] == 0  # test_mid is 0.2 s
+    assert payload["kpis_by_lang"]["javascript"]["slow_count"] == 1  # "slow add" is 0.2 s
+    assert {e["id"]: e["slow_threshold"] for e in payload["languages"]} == {"python": 0.5, "javascript": 0.1}
+
+
+def test_a_javascript_test_never_overlaps_a_python_test(mixed):
+    payload = _build(*mixed, slow_threshold=0.05, slow_threshold_js=0.05)
+    py_ids = {t["test_id"] for t in payload["tests"] if t["lang"] == "python"}
+    js = _by_title(payload, "javascript")
+
+    assert js["slow add"]["subsumed"] is True
+    assert js["slow add"]["peer"] == JS + "fast add"
+    for t in payload["tests"]:
+        if t["peer"]:
+            assert (t["peer"] in py_ids) == (t["lang"] == "python")
+
+
+def test_overall_kpis_blend_the_languages(mixed):
+    payload = _build(*mixed)
+    py, js = payload["kpis_by_lang"]["python"], payload["kpis_by_lang"]["javascript"]
+
+    assert payload["kpis"]["total_tests"] == py["total_tests"] + js["total_tests"]
+    assert payload["kpis"]["total_dur"] == round(py["total_dur"] + js["total_dur"], 1)
+    assert payload["kpis"]["slow_threshold"] == py["slow_threshold"]
+
+
+def test_merge_of_a_single_language_is_the_language_itself():
+    one = {"total_tests": 2, "total_dur": 1.0, "slow_dur": 0.5, "slow_pct_time": 50.0, "slow_threshold": 0.5,
+           "smell_counts": {"x": 1}}
+    merged = _merge_kpis([one])
+    assert merged == one and merged is not one
+    both = _merge_kpis([one, {**one, "smell_counts": {"x": 2, "y": 1}}])
+    assert (both["total_tests"], both["smell_counts"], both["slow_pct_time"]) == (4, {"x": 3, "y": 1}, 50.0)
+
+
+# --- failed / skipped (R5), honesty about what JS cannot tell (R9) -------------------------------
+
+def test_a_failed_javascript_test_with_coverage_is_never_ok(mixed):
+    js = _by_title(_build(*mixed), "javascript")
+
+    assert js["fails sub"]["status"] == "fail" and js["fails sub"]["cov"] > 0
+    assert (js["fails sub"]["failed"], js["fails sub"]["flag"]) == (True, "failed")
+    assert js["fast add"]["flag"] == "ok" and js["fast add"]["failed"] is False
+
+
+def test_skipped_javascript_tests_are_counted_apart_from_the_averages(mixed):
+    payload = _build(*mixed)
+    js_kpis = payload["kpis_by_lang"]["javascript"]
+    js = _by_title(payload, "javascript")
+
+    assert (js["skipped"]["skipped"], js["skipped"]["flag"], js["todo"]["status"]) == (True, "skipped", "skip")
+    assert js_kpis["skipped_count"] == 2 and js_kpis["failed_count"] == 1
+    assert js_kpis["total_tests"] == 3  # pass, pass, fail
+    assert sum(f["tests"] for f in payload["files"] if f["lang"] == "javascript") == 3
+
+
+def test_python_failures_keep_their_pinned_flag_but_carry_the_failed_boolean(root):
+    data = _write_python(root, {**PY_TESTS, "test_boom": ("fail", 0.01, {(4, 5)})})
+    py = _by_title(_build(root, data), "python")
+
+    assert py["test_boom"]["failed"] is True and py["test_boom"]["flag"] == "ok"  # golden-pinned classification
+
+
+def test_javascript_has_no_assertion_or_mock_data_and_says_so(mixed):
+    payload = _build(*mixed)
+    js = _by_title(payload, "javascript")["fast add"]
+    entry = next(e for e in payload["languages"] if e["id"] == "javascript")
+
+    assert (js["asserts"], js["smells"], js["mocks"], js["mocks_only"], js["imp"]) == (None, [], None, None, None)
+    assert entry["assertion_note"] == "assertion analysis: not available for JS"
+    assert entry["safety_net_note"]["understated"] is True
+    assert next(e for e in payload["languages"] if e["id"] == "python")["assertion_note"] is None
+
+
+def test_efficiency_rows_carry_status_and_language(mixed):
+    from via.web.api.coverage import get_test_efficiency
+
+    root, _ = mixed
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        py = get_test_efficiency(store)
+        js = get_test_efficiency(store, "javascript")
+
+    assert {(r["language"], r["status"]) for r in py} == {("python", "pass")}
+    assert {r["test_id"]: r["status"] for r in js}[JS + "fails sub"] == "fail"
+    assert {r["language"] for r in js} == {"javascript"}
+    assert all(r["mock_call_count"] is None and r["mocks_only"] is None for r in js)
+
+
+def test_javascript_symbol_coverage_replaces_module_coverage(mixed):
+    payload = _build(*mixed)
+    js = payload["coverage_by_lang"]["javascript"]
+
+    assert js["kind"] == "symbol" and payload["coverage_by_lang"]["python"]["kind"] == "module"
+    assert (js["total_symbols"], js["covered_symbols"], js["stmts"], js["branches"]) == (2, 2, None, None)
+    assert js["cov_pct"] == 100.0
+    assert payload["coverage"]["total_symbols"] == payload["coverage_by_lang"]["python"]["total_symbols"]
+
+
+# --- run status: never silent (ADR-29-5) --------------------------------------------------------
+
+def test_a_language_that_was_not_run_is_reported_with_its_old_results_as_stale(mixed):
+    root, data = mixed
+    payload = _build(root, data, run_info={
+        "python": {"ran": True},
+        "javascript": {"ran": False, "reason": "disabled", "detail": "disabled by --no-js"},
+    })
+    entry = next(e for e in payload["languages"] if e["id"] == "javascript")
+
+    assert (entry["ran"], entry["status"], entry["reason"], entry["detail"]) == (False, "stale", "disabled", "disabled by --no-js")
+    assert entry["tests"] == 5 and entry["last_run"]
+    assert entry["fix"] == "via coverage run"
+    assert {t["lang"] for t in payload["tests"]} == {"python", "javascript"}
+
+
+def test_a_language_that_was_not_run_and_has_no_data_says_no_data(root):
+    data = _write_python(root)
+    payload = _build(root, data, run_info={
+        "python": {"ran": True},
+        "javascript": {"ran": False, "reason": "not-installed", "detail": "node was not found", "fix": "install node"},
+    })
+    entry = payload["languages"][1]
+
+    assert (entry["id"], entry["status"], entry["tests"], entry["fix"]) == ("javascript", "no-data", 0, "install node")
+    assert "javascript" not in payload["kpis_by_lang"]
+
+
+def test_a_javascript_only_run_lists_the_failing_and_skipped_tests(root):
+    _write_js(root)
+    payload = _build(root, root / ".coverage", run_info={
+        "python": {"ran": False, "reason": "disabled", "detail": "disabled by --js-only"},
+        "javascript": {"ran": True, "versions": {"vitest": "4.0.1", "node": "v22.1.0"}},
+    })
+    js = _by_title(payload, "javascript")
+
+    assert payload["lang"] == "javascript" and [e["id"] for e in payload["languages"]] == ["python", "javascript"]
+    assert payload["languages"][0]["status"] == "no-data"
+    assert payload["languages"][1]["tool_version"] == "vitest 4.0.1, node v22.1.0"
+    assert {(t["status"], t["flag"]) for t in js.values() if t["failed"] or t["skipped"]} == {("fail", "failed"), ("skip", "skipped")}
+    assert payload["kpis"]["total_tests"] == 3
+
+
+def test_a_project_with_no_javascript_intent_has_no_javascript_entry(root):
+    data = _write_python(root)
+    payload = _build(root, data, run_info={"python": {"ran": True, "scope": "app"}})
+
+    assert [e["id"] for e in payload["languages"]] == ["python"]
+    assert payload["source_scope"] == {"python": "app"}
+
+
+def test_a_reason_outside_the_closed_enum_degrades_to_unknown(root):
+    info = normalize_run_info({"javascript": {"ran": False, "reason": "<script>", "detail": "x"}}, root)
+
+    assert info["javascript"]["reason"] == "unknown" and "unknown" in REASONS
+    assert normalize_run_info(None, root) is None
+    assert normalize_run_info({"javascript": "junk", "ruby": {"ran": True}}, root) == {}
+
+
+def test_detail_is_one_clean_capped_line_without_paths_or_control_characters(root):
+    nasty = f"boom\x1b[31m\nline2 at {root}/src/x.js and {os.path.expanduser('~')}/.cache " + "z" * 500
+    info = normalize_run_info({"javascript": {"ran": False, "reason": "run-failed", "detail": nasty}}, root)
+    detail = info["javascript"]["detail"]
+
+    assert len(detail) <= 200 and "\x1b" not in detail and "\n" not in detail
+    assert str(root) not in detail and os.path.expanduser("~") not in detail
+
+
+def test_tool_versions_are_version_shaped_and_name_allow_listed(root):
+    info = normalize_run_info({"javascript": {"ran": True, "versions": {
+        "vitest": "4.0.1", "node": "/usr/local/bin/node", "evil": "1.0", "x" * 40: "1",
+    }}}, root)
+
+    assert info["javascript"]["versions"] == {"vitest": "4.0.1", "node": "unknown"}
+
+
+# --- C4, C15: nothing from the environment or the machine layout reaches the report --------------
+
+def test_the_payload_has_no_environment_value_absolute_path_or_home(mixed, monkeypatch):
+    root, data = mixed
+    canary = "CANARY-7f3a9c-do-not-leak"
+    monkeypatch.setenv("VIA_USER_CONFIG", f"/home/x/{canary}")
+    monkeypatch.setenv("VIA_JS_ROOTS", canary)
+    monkeypatch.setenv("SECRET_TOKEN", canary)
+    payload = _build(root, data, run_info={
+        "python": {"ran": True, "scope": "app"},
+        "javascript": {"ran": False, "reason": "run-failed", "detail": f"failed in {root}/src with {canary}"},
+    })
+    text = json.dumps(payload)
+
+    assert canary in text  # only the detail the caller itself supplied, never an env lookup
+    for needle in (str(root), os.path.expanduser("~"), "VIA_USER_CONFIG", "SECRET_TOKEN"):
+        assert needle not in text.replace(canary, "")
+    clean = _build(root, data)
+    assert canary not in json.dumps(clean)
+    assert str(root) not in json.dumps(clean)
+
+
+# --- C11b: language allow-list ------------------------------------------------------------------
+
+def test_a_stored_language_outside_the_allow_list_never_reaches_the_payload(mixed):
+    root, data = mixed
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        store.upsert_test_run("tests/x.test.rb::weird", "pass", 0.5, "t", language="ruby\"><img>")
+    payload = _build(root, data)
+
+    assert "ruby" not in json.dumps(payload)
+    assert {t["lang"] for t in payload["tests"]} <= LANGUAGE_ALLOW_LIST
+
+
+# --- C8: footers, parse warnings -----------------------------------------------------------------
+
+def test_importer_footer_and_parse_warnings_reach_the_payload(root):
+    _write_js(root)
+    (root / ".via" / "js" / "cov" / "101-bb.json").write_text("{ not json")
+    assert import_js_contexts(str(root)) == 0
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        store.set_metadata("parse_warnings", json.dumps({"a.ts": "x", "b.ts": "y"}))
+    payload = _build(root, root / ".coverage", run_info={"python": {"ran": False, "reason": "disabled"}, "javascript": {"ran": True}})
+
+    assert payload["parse_warnings"] == 2
+    assert any("worker files ignored" in line for line in payload["import_notes"])
+
+
+def test_no_results_at_all_is_an_error_with_a_fix(root):
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store, pytest.raises(ValueError, match="Fix:"):
+        build_unified_quality_data(store, str(root / ".coverage"), update_history=False, languages=("javascript",))
+
+
+def test_missing_python_coverage_data_is_still_an_error_when_python_ran(root):
+    _write_python(root)
+    (root / ".coverage").unlink()
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store, pytest.raises(ValueError, match="not found"):
+        build_unified_quality_data(store, str(root / ".coverage"), update_history=False)
+
+
+def test_stale_python_without_its_coverage_file_degrades_instead_of_failing(root):
+    data = _write_python(root)
+    _write_js(root)
+    data.unlink()
+    payload = _build(root, data, run_info={"python": {"ran": False, "reason": "disabled"}, "javascript": {"ran": True}})
+    entry = payload["languages"][0]
+
+    assert entry["status"] == "stale" and entry["data_note"]
+    assert _by_title(payload, "python")

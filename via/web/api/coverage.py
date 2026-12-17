@@ -355,29 +355,36 @@ def _resolve_under_root(index_root: str, rel_path: str) -> Optional[str]:
     return candidate
 
 
-def get_test_efficiency(db_store: "DatabaseStore") -> List[Dict[str, Any]]:
+def get_test_efficiency(db_store: "DatabaseStore", language: str = 'python') -> List[Dict[str, Any]]:
     """Return per-test efficiency rows with symbols_per_second, mock_call_count,
-    imported_module_covered_count, and mocks_only.
+    imported_module_covered_count, mocks_only, status and language.
 
     `imported_module_covered_count` sums `covered-by` symbols belonging to the
     project modules imported by that test (None when no project module imports
     can be resolved). `mocks_only` is True when a test uses mocks
     (`mock_call_count > 0`) and covers 0 symbols in its imported project modules.
+    JavaScript rows carry `mock_call_count`, `imported_module_covered_count` and
+    `mocks_only` as None ("not available"): mock counting is pytest-only.
     """
-    rows = db_store.get_test_efficiency_data('python')
-    covered_by_file = db_store.get_test_covered_file_counts('python')
+    rows = db_store.get_test_efficiency_data(language)
+    is_python = language == 'python'
+    covered_by_file = db_store.get_test_covered_file_counts(language) if is_python else {}
     file_cache: Dict[str, Dict[Tuple[Optional[str], str], Tuple[int, Set[str]]]] = {}
     results = []
     for row in rows:
         duration = row['duration_seconds']
         covered = row['covered_symbol_count']
         symbols_per_second = (covered / duration) if duration > 0 else None
-        mock_call_count, imported_covered = _lookup_test_mock_and_import_coverage(
-            row['test_id'], db_store.index_root, covered_by_file.get(row['test_id'], {}), file_cache
-        )
-        mocks_only = bool(mock_call_count and imported_covered == 0)
+        if is_python:
+            mock_call_count, imported_covered = _lookup_test_mock_and_import_coverage(
+                row['test_id'], db_store.index_root, covered_by_file.get(row['test_id'], {}), file_cache
+            )
+            mocks_only: Optional[bool] = bool(mock_call_count and imported_covered == 0)
+        else:
+            mock_call_count, imported_covered, mocks_only = None, None, None
         results.append({
             **row,
+            'language': language,
             'symbols_per_second': symbols_per_second,
             'mock_call_count': mock_call_count,
             'imported_module_covered_count': imported_covered,

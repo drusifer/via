@@ -22,7 +22,12 @@ from typing import Callable, Iterable
 
 from .coverage import TEST_RUNS_JSON_NAME, import_contexts, import_js_contexts
 from .coverage_rc import RCFILE_ENV, UnsafeCoverageConfig, check_rcfile_env, write_fallback_rc
-from .coverage_report import DEFAULT_REPORT_PATH, DEFAULT_SLOW_THRESHOLD, generate_coverage_report
+from .coverage_report import (
+    DEFAULT_REPORT_PATH,
+    DEFAULT_SLOW_THRESHOLD,
+    DEFAULT_SLOW_THRESHOLD_JS,
+    generate_coverage_report,
+)
 from . import js_runner
 from .source_roots import (
     INDEX_ROW_LIMIT,
@@ -45,7 +50,6 @@ WHOLE_PROJECT_NOTE = (
     "Note: no Python sources auto-detected; measuring the whole project "
     "(use --source/--js-source to choose)"
 )
-DEFAULT_SLOW_THRESHOLD_JS = 0.1
 RUN_EPILOG = (
     "`via coverage run` now runs Vitest automatically when it finds it (opt out with --no-js).\n"
     "Arguments after `--` go to pytest only; use --js-arg for vitest."
@@ -231,6 +235,7 @@ class PipelineContext:
     js_result: js_runner.JsRunResult | None = None
     large_suite_noted: bool = False
     python_ran: bool = True  # False when pytest collected nothing and JavaScript carries the run
+    no_js: bool = False
 
 
 def _run_child(cmd: list[str], **kwargs):
@@ -340,18 +345,66 @@ def _step_import_js(ctx: PipelineContext) -> int:
     )
 
 
+def _scope_text(roots: list[str], whole_project: bool, requested: list[str]) -> str:
+    """The `Source scope:` text of one language: its roots, or which kind of whole-project run it was."""
+    if whole_project:
+        return 'whole project (fallback)' if requested == [AUTO_SOURCE] else 'whole project (--source .)'
+    return ', '.join(roots) if roots else 'not recorded'
+
+
+def _python_run_info(ctx: PipelineContext) -> dict:
+    if ctx.run_python and ctx.python_ran:
+        return {
+            'ran': True,
+            'scope': _scope_text(ctx.cov_sources, ctx.whole_project, ctx.requested_sources),
+        }
+    if not ctx.run_python:
+        return {'ran': False, 'reason': 'disabled', 'detail': 'disabled by --js-only', 'fix': 'via coverage run'}
+    return {'ran': False, 'reason': 'no-tests', 'detail': 'pytest collected no tests', 'fix': 'add Python tests (test_*.py)'}
+
+
+def _javascript_run_info(ctx: PipelineContext) -> dict | None:
+    """What the report should say about JavaScript; None when the project shows no JavaScript intent."""
+    plan = ctx.js_plan
+    if plan is None or not (plan.detection.vitest_intent or ctx.run_js):
+        return None
+    if ctx.no_js:
+        return {'ran': False, 'reason': 'disabled', 'detail': 'disabled by --no-js', 'fix': 'via coverage run'}
+    if not ctx.run_js:
+        cause = plan.not_runnable.cause if plan.not_runnable else 'not runnable'
+        fix = plan.not_runnable.fix if plan.not_runnable else None
+        reason = 'not-installed' if 'install' in cause.lower() or 'not found' in cause.lower() else 'not-runnable'
+        return {'ran': False, 'reason': reason, 'detail': cause, 'fix': fix}
+    result = ctx.js_result
+    if result is None or not result.ok:
+        return {
+            'ran': False, 'reason': 'run-failed', 'detail': result.reason if result else 'vitest did not run',
+            'fix': 'via coverage run --js-only',
+        }
+    return {
+        'ran': True,
+        'versions': dict(result.versions),
+        'scope': _scope_text(ctx.js_roots, ctx.js_whole_project, ctx.requested_js_sources),
+    }
+
+
+def _report_run_info(ctx: PipelineContext) -> dict:
+    """Per-language account of this invocation for the report (reason is a closed enum, detail is sanitised there)."""
+    info = {'python': _python_run_info(ctx)}
+    javascript = _javascript_run_info(ctx)
+    if javascript is not None:
+        info['javascript'] = javascript
+    return info
+
+
 def _step_report(ctx: PipelineContext) -> int:
-    if ctx.run_js and ctx.run_python and ctx.python_ran:
-        print("Note: the HTML report does not include JavaScript results yet (Python only).")
-    if not ctx.run_python or not ctx.python_ran:
-        print("Note: the HTML report is built from Python branch coverage today; "
-              "a JavaScript-only report arrives with the unified report.")
-        return EXIT_SUCCESS
     return generate_coverage_report(
         str(ctx.root),
         output_path=ctx.output_path,
         slow_threshold=ctx.slow_threshold,
         coverage_file=str(ctx.root / ".coverage"),
+        slow_threshold_js=ctx.slow_threshold_js,
+        run_info=_report_run_info(ctx),
     )
 
 
@@ -558,7 +611,7 @@ def run_pipeline(
         root, output_path, requested, slow_threshold, list(pytest_args),
         run_python=run_python, run_js=run_js, forced_js=not run_python, js_plan=plan,
         requested_js_sources=requested_js, js_args=extra_js_args, js_timeout=js_timeout,
-        slow_threshold_js=slow_threshold_js,
+        slow_threshold_js=slow_threshold_js, no_js=no_js,
     )
     steps = pipeline_steps(run_python=run_python, run_js=run_js)
     for number, (title, run_step) in enumerate(steps, start=1):

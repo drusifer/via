@@ -567,10 +567,10 @@ def test_no_note_when_no_ignored_option_is_given(coverage_project, fake_runs, no
     assert not any("are ignored with" in ln for ln in _lines(capsys))
 
 
-def test_mixed_run_says_the_report_has_no_javascript_yet(coverage_project, fake_runs, node_present, capsys):
+def test_mixed_run_no_longer_says_the_report_lacks_javascript(coverage_project, fake_runs, node_present, capsys):
     run_pipeline(str(_mixed(coverage_project)))
 
-    assert "Note: the HTML report does not include JavaScript results yet (Python only)." in _lines(capsys)
+    assert not any("does not include JavaScript" in ln for ln in _lines(capsys))
 
 
 def test_python_only_run_has_no_report_note(coverage_project, fake_runs, capsys):
@@ -707,7 +707,7 @@ def test_pytest_exit_5_is_not_an_error_when_javascript_carries_the_run(coverage_
     out = _lines(capsys)
     assert "Note: pytest collected no tests; continuing with JavaScript only" in out
     assert "Imported per-test covered-by relationships" not in "\n".join(out)
-    assert any("HTML report is built from Python" in ln for ln in out)
+    assert not any("HTML report is built from Python" in ln for ln in out)
 
 
 def test_pytest_exit_5_stays_an_error_for_python_only(coverage_project, fake_runs, node_present, monkeypatch, capsys):
@@ -799,3 +799,64 @@ def test_note_is_printed_before_the_capture_step_when_a_previous_run_is_known(
 
 def test_the_threshold_is_a_named_constant():
     assert js_runner.LARGE_SUITE_TESTS == 500
+
+
+# --- the report is told what ran (Task 4.1; ADR-29-5) --------------------------------------------
+
+def _ctx(**kw):
+    plan = kw.pop("plan", js_runner.JsPlan(js_runner.JsDetection(framework="vitest", vitest_intent=True)))
+    return coverage_run.PipelineContext(
+        root=None, output_path="o.html", requested_sources=kw.pop("requested", ["auto"]), slow_threshold=0.5,
+        pytest_args=[], js_plan=plan, **kw,
+    )
+
+
+def test_run_info_for_a_python_only_project_names_only_python():
+    ctx = _ctx(plan=js_runner.JsPlan(js_runner.JsDetection()), cov_sources=["app", "lib"])
+
+    assert coverage_run._report_run_info(ctx) == {"python": {"ran": True, "scope": "app, lib"}}
+
+
+def test_run_info_scope_distinguishes_the_whole_project_forms():
+    fallback = _ctx(plan=js_runner.JsPlan(js_runner.JsDetection()), whole_project=True)
+    explicit = _ctx(plan=js_runner.JsPlan(js_runner.JsDetection()), whole_project=True, requested=["."])
+
+    assert coverage_run._report_run_info(fallback)["python"]["scope"] == "whole project (fallback)"
+    assert coverage_run._report_run_info(explicit)["python"]["scope"] == "whole project (--source .)"
+
+
+def test_run_info_says_no_js_disabled_javascript():
+    info = coverage_run._report_run_info(_ctx(no_js=True))
+
+    assert info["javascript"] == {"ran": False, "reason": "disabled", "detail": "disabled by --no-js", "fix": "via coverage run"}
+
+
+def test_run_info_carries_the_cause_and_fix_when_javascript_cannot_run():
+    plan = js_runner.JsPlan(
+        js_runner.JsDetection(framework="vitest", vitest_intent=True),
+        not_runnable=js_runner.NotRunnable("node was not found on PATH", "install Node.js"),
+    )
+    info = coverage_run._report_run_info(_ctx(plan=plan))["javascript"]
+
+    assert (info["ran"], info["reason"], info["detail"], info["fix"]) == (False, "not-installed", "node was not found on PATH", "install Node.js")
+
+
+def test_run_info_reports_a_failed_vitest_run_and_a_good_one():
+    failed = _ctx(run_js=True, js_result=js_runner.JsRunResult(reason="vitest timed out after 5s and was stopped"))
+    good = _ctx(
+        run_js=True, js_roots=["src"], requested_js_sources=["auto"],
+        js_result=js_runner.JsRunResult(ok=True, versions={"vitest": "4.0.1", "node": "v22.1.0"}),
+    )
+
+    assert coverage_run._report_run_info(failed)["javascript"]["reason"] == "run-failed"
+    assert coverage_run._report_run_info(good)["javascript"] == {
+        "ran": True, "versions": {"vitest": "4.0.1", "node": "v22.1.0"}, "scope": "src",
+    }
+
+
+def test_run_info_marks_python_not_run_for_js_only_and_for_no_tests():
+    js_only = _ctx(run_python=False)
+    no_tests = _ctx(python_ran=False)
+
+    assert coverage_run._report_run_info(js_only)["python"]["reason"] == "disabled"
+    assert coverage_run._report_run_info(no_tests)["python"]["reason"] == "no-tests"

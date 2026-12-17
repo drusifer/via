@@ -9,22 +9,18 @@ TLDR:
 """
 
 import ast
-import copy
-import hashlib
 import json
 import os
 import sqlite3
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import coverage
 from coverage.results import Numbers
 
-from via.commands.source_roots import is_excluded_path
-from via.commands.test_languages import PythonAdapter
+from via.commands.source_roots import JS_NON_SOURCE_DIRS, is_excluded_path
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore
@@ -37,8 +33,8 @@ from via.web.api.coverage import (
 
 DEFAULT_REPORT_PATH = 'coverage/via-test-quality-report.html'
 DEFAULT_SLOW_THRESHOLD = 0.5
+DEFAULT_SLOW_THRESHOLD_JS = 0.1
 _LOW_MODULE_COV_THRESHOLD = 85.0
-_COVERAGE_HISTORY_FILE = 'coverage_history.json'
 _LOW_COV_SYMBOL_FLOOR = 15
 _LOW_COV_SPS_FLOOR = 25.0
 _HIGH_OVERLAP_PCT = 85.0
@@ -50,6 +46,7 @@ _MOCK_ASSERT_PREFIXES = (
     'assert_has_calls',
 )
 _FLAG_RANK = {
+    'failed': -1,
     'slow-zero': 0,
     'slow-low': 1,
     'slow-overlap': 2,
@@ -57,6 +54,7 @@ _FLAG_RANK = {
     'mocks-only': 4,
     'smelly-assert': 5,
     'ok': 6,
+    'skipped': 7,
 }
 
 
@@ -544,6 +542,8 @@ def _summarize_kpis(tests: List[Dict[str, Any]], slow_threshold: float) -> Dict[
         'mocks_only_count': sum(1 for t in tests if t['mocks_only']),
         'smelly_flag_count': sum(1 for t in tests if t['flag'] == 'smelly-assert'),
         'flagged_count': sum(1 for t in tests if t['flag'] != 'ok'),
+        'failed_count': sum(1 for t in tests if t.get('failed')),
+        'skipped_count': sum(1 for t in tests if t.get('skipped')),
         'smelly_count': smelly_count,
         'smell_counts': dict(smell_counts),
     }
@@ -587,16 +587,33 @@ def _compute_module_coverage(data_file: str, index_root: str) -> Dict[str, Any]:
     }
 
 
-def _compute_symbol_safety_net(store: DatabaseStore) -> Dict[str, Any]:
-    """Summarize production symbol coverage and top 15 uncovered symbols by LOC."""
-    raw_rows = store.get_symbol_coverage_counts_for('python')
-    prod_rows = [
-        r
-        for r in _drop_redundant_class_rows(raw_rows)
-        if not r['file_path'].startswith('tests/')
-        and not r['file_path'].endswith('conftest.py')
-        and r['file_path'] not in ('<test>', '<coverage>', '<external>')
-    ]
+def _is_javascript_test_path(path: str) -> bool:
+    """A JS/TS file that holds tests or lives in a non-source directory (never a production symbol)."""
+    parts = [p for p in path.replace('\\', '/').split('/') if p]
+    name = parts[-1] if parts else ''
+    return (
+        any(p in JS_NON_SOURCE_DIRS or p.startswith('.') for p in parts[:-1])
+        or '.test.' in name
+        or '.spec.' in name
+    )
+
+
+def _compute_symbol_safety_net(store: DatabaseStore, language: str = 'python') -> Dict[str, Any]:
+    """Summarize production symbol coverage and top 15 uncovered symbols by LOC (one language)."""
+    raw_rows = store.get_symbol_coverage_counts_for(language)
+    if language == 'javascript':
+        prod_rows = [
+            r for r in _drop_redundant_class_rows(raw_rows)
+            if not _is_javascript_test_path(r['file_path'])
+        ]
+    else:
+        prod_rows = [
+            r
+            for r in _drop_redundant_class_rows(raw_rows)
+            if not r['file_path'].startswith('tests/')
+            and not r['file_path'].endswith('conftest.py')
+            and r['file_path'] not in ('<test>', '<coverage>', '<external>')
+        ]
     all_keys: Set[str] = set()
     covered_keys: Set[str] = set()
     uncovered: List[Dict[str, Any]] = []
@@ -636,7 +653,10 @@ def _build_symbol_test_index(
     prod_rows: List[Dict[str, Any]],
     tests: List[Dict[str, Any]],
 ) -> List[List[Any]]:
-    """Build compact `[symbol_key, symbol_type, [test_indices...]]` lookup rows."""
+    """Build compact `[symbol_key, symbol_type, [test_indices...], lang?]` lookup rows.
+
+    The 4th element is present only for non-Python symbols (absent means Python).
+    """
     test_idx = {t['test_id']: i for i, t in enumerate(tests)}
     edges_by_sym: Dict[int, List[int]] = defaultdict(list)
     rows = store.conn.execute(
@@ -661,141 +681,12 @@ def _build_symbol_test_index(
         )
         key = f"{r['file_path']}:{sym_label}"
         tids = sorted(set(edges_by_sym.get(r['id'], ())))
-        entries.append([key, r['symbol_type'], tids])
+        entry: List[Any] = [key, r['symbol_type'], tids]
+        if r.get('lang') and r['lang'] != 'python':
+            entry.append(r['lang'])  # Python rows keep the 3-element shape of the pre-language payload
+        entries.append(entry)
     entries.sort(key=lambda e: (-len(e[2]), e[0]))
     return entries
-
-
-def _file_fingerprint(data_file: str) -> str:
-    h = hashlib.sha256()
-    with open(data_file, 'rb') as f:
-        for chunk in iter(lambda: f.read(65536), b''):
-            h.update(chunk)
-    return h.hexdigest()[:16]
-
-
-def _build_comparison(
-    prev: Dict[str, Any],
-    cov_pct: float,
-    kpis: Dict[str, Any],
-    flagged_count: int,
-    file_durs: Dict[str, float],
-    all_keys: Set[str],
-    covered_keys: Set[str],
-) -> Dict[str, Any]:
-    """Compute before/after deltas and symbol coverage regressions against `prev`."""
-    prev_cov_set = set(prev.get('covered_keys', ()))
-    # Only flag symbols that still exist in the codebase (avoid false alarms on deleted code)
-    newly_uncovered = sorted((prev_cov_set & all_keys) - covered_keys)
-    prev_files = prev.get('file_durations') or {}
-    file_deltas = []
-    for fname in set(prev_files) | set(file_durs):
-        before = float(prev_files.get(fname, 0.0))
-        after = float(file_durs.get(fname, 0.0))
-        delta = round(after - before, 2)
-        if abs(delta) >= 0.5:
-            file_deltas.append({
-                'file': fname,
-                'before': round(before, 2),
-                'after': round(after, 2),
-                'delta': delta,
-            })
-    file_deltas.sort(key=lambda x: -abs(x['delta']))
-
-    prev_dur = float(prev.get('total_dur', kpis['total_dur']))
-    prev_cov = float(prev.get('cov_pct', cov_pct))
-    prev_slow_dur = float(prev.get('slow_dur', kpis['slow_dur']))
-    prev_flagged = int(prev.get('flagged_count', flagged_count))
-    prev_covered = int(prev.get('covered_symbols', len(prev_cov_set)))
-    return {
-        'has_previous': True,
-        'cov_delta_pct': round(cov_pct - prev_cov, 1),
-        'dur_delta_s': round(kpis['total_dur'] - prev_dur, 1),
-        'newly_uncovered': newly_uncovered,
-        'newly_covered_count': len(covered_keys - prev_cov_set),
-        'comparison': {
-            'total_dur': {'before': prev_dur, 'after': kpis['total_dur'], 'delta': round(kpis['total_dur'] - prev_dur, 1)},
-            'slow_dur': {'before': prev_slow_dur, 'after': kpis['slow_dur'], 'delta': round(kpis['slow_dur'] - prev_slow_dur, 1)},
-            'flagged_count': {'before': prev_flagged, 'after': flagged_count, 'delta': flagged_count - prev_flagged},
-            'cov_pct': {'before': prev_cov, 'after': cov_pct, 'delta': round(cov_pct - prev_cov, 1)},
-            'covered_symbols': {'before': prev_covered, 'after': len(covered_keys), 'delta': len(covered_keys) - prev_covered},
-            'file_deltas': file_deltas[:8],
-            'prev_scatter': prev.get('scatter_points') or [],
-        },
-    }
-
-
-def _update_coverage_history(
-    root: Path,
-    fingerprint: str,
-    cov_pct: float,
-    kpis: Dict[str, Any],
-    tests: List[Dict[str, Any]],
-    files: List[Dict[str, Any]],
-    all_keys: Set[str],
-    covered_keys: Set[str],
-) -> Dict[str, Any]:
-    """Compare against prior run idempotently (rotates snapshot only when `.coverage` changes)."""
-    hist_path = root / '.via' / _COVERAGE_HISTORY_FILE
-    state: Dict[str, Any] = {}
-    if hist_path.is_file():
-        try:
-            state = json.loads(hist_path.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            state = {}
-
-    flagged_count = int(
-        kpis.get(
-            'flagged_count',
-            kpis['slow_zero_count']
-            + kpis['slow_low_count']
-            + kpis['slow_overlap_count']
-            + kpis['slow_0uniq_count']
-            + kpis['mocks_only_count']
-            + kpis.get('smelly_flag_count', 0),
-        )
-    )
-    file_durs = {f['file']: round(float(f['dur']), 2) for f in files}
-    scatter_pts = [[t['test_id'], t['dur'], t['cov'], t['flag']] for t in tests]
-    snapshot = {
-        'cov_pct': cov_pct,
-        'total_dur': kpis['total_dur'],
-        'slow_dur': kpis['slow_dur'],
-        'slow_count': kpis['slow_count'],
-        'flagged_count': flagged_count,
-        'total_tests': kpis['total_tests'],
-        'covered_symbols': len(covered_keys),
-        'covered_keys': sorted(covered_keys),
-        'file_durations': file_durs,
-        'scatter_points': scatter_pts,
-    }
-    prev = state.get('previous')
-    cur = state.get('current')
-    if state.get('current_hash') != fingerprint:
-        if cur:
-            prev = cur
-        state = {
-            'current_hash': fingerprint,
-            'current': snapshot,
-            'previous': prev,
-        }
-        hist_path.parent.mkdir(parents=True, exist_ok=True)
-        hist_path.write_text(json.dumps(state), encoding='utf-8')
-    elif not (cur and cur.get('scatter_points') and cur.get('file_durations')):
-        state['current'] = snapshot
-        hist_path.parent.mkdir(parents=True, exist_ok=True)
-        hist_path.write_text(json.dumps(state), encoding='utf-8')
-
-    if not prev:
-        return {
-            'has_previous': False,
-            'cov_delta_pct': None,
-            'dur_delta_s': None,
-            'newly_uncovered': [],
-            'newly_covered_count': 0,
-            'comparison': None,
-        }
-    return _build_comparison(prev, cov_pct, kpis, flagged_count, file_durs, all_keys, covered_keys)
 
 
 def build_test_quality_data(
@@ -804,173 +695,16 @@ def build_test_quality_data(
     slow_threshold: float = DEFAULT_SLOW_THRESHOLD,
     update_history: bool = True,
 ) -> Dict[str, Any]:
-    """Assemble test-quality metrics, branch-arc overlaps, coverage safety net, and file rollups."""
-    adapter = PythonAdapter()
-    eff = adapter.test_efficiency(store)
-    cov_sets = store.get_test_covered_symbol_ids('python')
-    unique_by_test = _compute_unique_counts(cov_sets)
+    """Python-only test-quality payload (the pre-Sprint-29 entry point; see `build_unified_quality_data`)."""
+    from via.commands.coverage_unified import build_unified_quality_data  # lazy: it imports this module
 
-    overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(branch_data_file)
-    overlap_mode = 'branches'
-    mod_cov = adapter.module_coverage(branch_data_file, store.index_root)
-    sym_net = _compute_symbol_safety_net(store)
-
-    dur_by_id = {t['test_id']: float(t['duration_seconds'] or 0.0) for t in eff}
-    fast_pool = [
-        (tid, s, dur_by_id[tid])
-        for tid, s in overlap_sets.items()
-        if s and tid in dur_by_id
-    ]
-
-    assert_cache: Dict[str, Dict[Tuple[Optional[str], str], Tuple[int, List[str], str, Set[str]]]] = {}
-    ast_by_tid = {
-        row['test_id']: adapter.test_ast_info(row['test_id'], store.index_root, assert_cache)
-        for row in eff
-    }
-    shared_attr = _resolve_shared_fixture_attribution(eff, ast_by_tid)
-    file_rollup: Dict[str, Dict[str, Any]] = {}
-    tests: List[Dict[str, Any]] = []
-
-    for row in eff:
-        tid = row['test_id']
-        dur = float(row['duration_seconds'] or 0.0)
-        cov = int(row['covered_symbol_count'] or 0)
-        sps = (cov / dur) if dur > 0 else None
-        uniq = int(unique_by_test.get(tid, 0))
-        mocks_only = bool(row['mocks_only'])
-        asserts, smells, smell_detail, _ = ast_by_tid[tid]
-        shared_fixture = shared_attr.get(tid)
-        tfile = tid.split('::', 1)[0]
-
-        if dur >= slow_threshold and cov > 0:
-            peer, overlap_pct, subsumed = _nearest_faster_overlap(tid, dur, overlap_sets, fast_pool)
-        else:
-            peer, overlap_pct, subsumed = None, 0.0, False
-
-        flag = _classify_test(
-            dur,
-            cov,
-            sps,
-            uniq,
-            subsumed,
-            overlap_pct,
-            mocks_only,
-            slow_threshold,
-            has_smell=bool(smells),
-            shared_fixture_cov=bool(shared_fixture),
-        )
-        tests.append({
-            'test_id': tid,
-            'file': tfile,
-            'status': row['status'],
-            'dur': round(dur, 4),
-            'cov': cov,
-            'imp': row['imported_module_covered_count'],
-            'uniq': uniq,
-            'sps': round(sps, 1) if sps is not None else None,
-            'asserts': asserts,
-            'smells': smells,
-            'smell_detail': smell_detail,
-            'shared_fixture': shared_fixture,
-            'mocks': row['mock_call_count'],
-            'mocks_only': mocks_only,
-            'overlap_pct': overlap_pct,
-            'subsumed': subsumed,
-            'peer': peer,
-            'flag': flag,
-            'lang': adapter.language,
-        })
-        fr = file_rollup.setdefault(
-            tfile,
-            {
-                'file': tfile,
-                'tests': 0,
-                'dur': 0.0,
-                'cov_sum': 0,
-                'unique_sum': 0,
-                'zero_cov': 0,
-                'slow_low': 0,
-            },
-        )
-        fr['tests'] += 1
-        fr['dur'] += dur
-        fr['cov_sum'] += cov
-        fr['unique_sum'] += uniq
-        if cov == 0 and not shared_fixture:
-            fr['zero_cov'] += 1
-        if flag != 'ok':
-            fr['slow_low'] += 1
-
-    tests.sort(key=lambda r: (_FLAG_RANK[r['flag']], -r['dur'], r['cov']))
-    files = sorted(
-        [
-            {
-                **fr,
-                'dur': round(fr['dur'], 2),
-                'avg_cov': round(fr['cov_sum'] / fr['tests'], 1) if fr['tests'] else 0.0,
-                'lang': adapter.language,
-            }
-            for fr in file_rollup.values()
-        ],
-        key=lambda x: -x['dur'],
+    return build_unified_quality_data(
+        store,
+        branch_data_file,
+        slow_threshold=slow_threshold,
+        update_history=update_history,
+        languages=('python',),
     )
-    kpis = _summarize_kpis(tests, slow_threshold)
-    if update_history:
-        diff = _update_coverage_history(
-            Path(store.index_root),
-            _file_fingerprint(branch_data_file),
-            mod_cov['cov_pct'],
-            kpis,
-            tests,
-            files,
-            sym_net['all_keys'],
-            sym_net['covered_keys'],
-        )
-    else:
-        diff = {
-            'has_previous': False,
-            'cov_delta_pct': None,
-            'dur_delta_s': None,
-            'newly_uncovered': [],
-            'newly_covered_count': 0,
-            'comparison': None,
-        }
-    coverage_summary = {
-        'cov_pct': mod_cov['cov_pct'],
-        'stmts': mod_cov['stmts'],
-        'miss_stmts': mod_cov['miss_stmts'],
-        'branches': mod_cov['branches'],
-        'miss_branches': mod_cov['miss_branches'],
-        'total_symbols': sym_net['total_symbols'],
-        'covered_symbols': sym_net['covered_symbols'],
-        'uncovered_symbols': sym_net['uncovered_symbols'],
-        'low_modules': mod_cov['low_modules'],
-        'uncovered_top': sym_net['uncovered_top'],
-        **diff,
-    }
-    symbol_index = _build_symbol_test_index(store, sym_net['prod_rows'], tests)
-    return {
-        'generated_at': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
-        'overlap_mode': overlap_mode,
-        'kpis': kpis,
-        'coverage': coverage_summary,
-        'tests': tests,
-        'files': files,
-        'symbols': symbol_index,
-        # Additive multi-language keys (ADR-29-4); Python-only values until Phase 4.
-        'lang': adapter.language,
-        'kpis_by_lang': {adapter.language: copy.deepcopy(kpis)},
-        'languages': [{
-            'id': adapter.language,
-            'label': adapter.label,
-            'tests': len(tests),
-            'ran': True,
-            'reason': None,
-            'tool_version': None,
-            'slow_threshold': slow_threshold,
-            'last_run': None,
-        }],
-    }
 
 
 _HTML_TEMPLATE = """<!DOCTYPE html>
@@ -2083,10 +1817,20 @@ document.getElementById('copy-playbook-btn').addEventListener('click', async () 
 """
 
 
+_SCRIPT_UNSAFE = {
+    '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029',
+}
+
+
+def _script_safe_json(payload: Dict[str, Any]) -> str:
+    """JSON for embedding in a `<script>`: `<`, `>`, `&`, U+2028, U+2029 become `\\uXXXX` (C10), parse-identical."""
+    text = json.dumps(payload)
+    return ''.join(_SCRIPT_UNSAFE.get(ch, ch) for ch in text)
+
+
 def render_test_quality_html(payload: Dict[str, Any]) -> str:
     """Render a self-contained HTML test quality report from a structured payload."""
-    data_json = json.dumps(payload).replace('</', '<\\/')
-    return _HTML_TEMPLATE.replace('__REPORT_DATA__', data_json)
+    return _HTML_TEMPLATE.replace('__REPORT_DATA__', _script_safe_json(payload))
 
 
 def generate_coverage_report(
@@ -2094,8 +1838,17 @@ def generate_coverage_report(
     output_path: str = DEFAULT_REPORT_PATH,
     slow_threshold: float = DEFAULT_SLOW_THRESHOLD,
     coverage_file: str = '.coverage',
+    slow_threshold_js: float = DEFAULT_SLOW_THRESHOLD_JS,
+    run_info: Optional[Dict[str, Any]] = None,
 ) -> int:
-    """Generate a standalone HTML test quality report from `.via/index.db` and branch `.coverage`."""
+    """Generate a standalone HTML test quality report from `.via/index.db` and branch `.coverage`.
+
+    One report covers every language that has data: Python from branch coverage,
+    JavaScript from the index. *run_info* (the pipeline's account of what ran)
+    lets the report say so when a language was skipped.
+    """
+    from via.commands.coverage_unified import build_unified_quality_data  # lazy: it imports this module
+
     root = Path(project_root).resolve()
     db_path = root / '.via' / 'index.db'
     if not db_path.exists():
@@ -2108,8 +1861,12 @@ def generate_coverage_report(
     try:
         with DatabaseStore(str(db_path), str(root)) as store:
             store.initialize_schema()
-            payload = build_test_quality_data(
-                store, branch_data_file=resolved_cov, slow_threshold=slow_threshold
+            payload = build_unified_quality_data(
+                store,
+                branch_data_file=resolved_cov,
+                slow_threshold=slow_threshold,
+                slow_threshold_js=slow_threshold_js,
+                run_info=run_info,
             )
     except ValueError as exc:
         print(f"Error: {safe_display(exc)}", file=sys.stderr)
