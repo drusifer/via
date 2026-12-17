@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import coverage
 import pytest
 
+from tests.plugin_state import swapped_test_runs
 from tests.via_runner import run_via
 from via import pytest_plugin
 from via.commands import coverage as cov
@@ -27,15 +28,15 @@ def _report(nodeid, when, outcome, duration=0.01):
     return SimpleNamespace(nodeid=nodeid, when=when, outcome=outcome, duration=duration)
 
 
-def _record(monkeypatch, root, outcomes):
+def _record(root, outcomes):
     """Drive the real plugin hooks for *outcomes* ({nodeid: (setup, call)}) and write test_runs.json."""
-    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", {})
-    for nodeid, (setup, call) in outcomes.items():
-        pytest_plugin.pytest_runtest_logreport(_report(nodeid, "setup", setup))
-        if call is not None:
-            pytest_plugin.pytest_runtest_logreport(_report(nodeid, "call", call))
-        pytest_plugin.pytest_runtest_logreport(_report(nodeid, "teardown", "passed"))
-    pytest_plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(rootdir=str(root))), 0)
+    with swapped_test_runs():
+        for nodeid, (setup, call) in outcomes.items():
+            pytest_plugin.pytest_runtest_logreport(_report(nodeid, "setup", setup))
+            if call is not None:
+                pytest_plugin.pytest_runtest_logreport(_report(nodeid, "call", call))
+            pytest_plugin.pytest_runtest_logreport(_report(nodeid, "teardown", "passed"))
+        pytest_plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(rootdir=str(root))), 0)
 
 
 @pytest.fixture
@@ -81,7 +82,7 @@ PY_OUTCOMES = {
 
 
 def test_python_test_runs_row_count_equals_collected_tests(project, monkeypatch):
-    _record(monkeypatch, project, PY_OUTCOMES)
+    _record(project, PY_OUTCOMES)
     data = _write_coverage(project, {T + "test_pass": {2}, T + "test_fail": {5}})
 
     assert cov.import_contexts(str(project), str(data)) == EXIT_SUCCESS
@@ -123,7 +124,7 @@ def test_mixed_import_keeps_one_row_per_collected_test_per_language(project, mon
     js = [{"test_id": "t.test.js::a", "status": "pass", "duration": 0.01, "lines": {"src/math.js": [2]}}]
     (cov_dir / "100-aa.json").write_text(json.dumps({"version": 1, "unmapped_files": 0, "tests": js}))
     assert import_js_contexts(str(project)) == EXIT_SUCCESS
-    _record(monkeypatch, project, PY_OUTCOMES)
+    _record(project, PY_OUTCOMES)
     data = _write_coverage(project, {T + "test_pass": {2}})
 
     assert cov.import_contexts(str(project), str(data)) == EXIT_SUCCESS
@@ -246,27 +247,78 @@ def test_one_test_hitting_several_files_links_symbols_in_each(shapes_project):
     assert sorted(edges) == [("test_both", "gamma"), ("test_both", "top"), ("test_one", "gamma")]
 
 
-def test_the_autouse_guard_fires_when_a_test_clears_the_plugin_run_history(monkeypatch):
+def _request(nodeid="a::t"):
+    return SimpleNamespace(node=SimpleNamespace(nodeid=nodeid))
+
+
+def test_the_autouse_guard_fires_when_a_test_clears_the_plugin_run_history():
     """Drive the guard fixture by hand: it must pass untouched and fail on a clear or a replace."""
     from tests.conftest import _guard_pytest_plugin_state
 
     guard = _guard_pytest_plugin_state.__wrapped__
-    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", {"a::t": {"status": "pass"}})
-
-    untouched = guard()
-    next(untouched)
-    with pytest.raises(StopIteration):
+    with swapped_test_runs({"a::t": {"status": "pass"}}):
+        untouched = guard(_request())
         next(untouched)
+        with pytest.raises(StopIteration):
+            next(untouched)
 
-    cleared = guard()
-    next(cleared)
-    pytest_plugin._TEST_RUNS.clear()
-    with pytest.raises(AssertionError, match="cleared"):
+        cleared = guard(_request())
         next(cleared)
+        pytest_plugin._TEST_RUNS.clear()
+        with pytest.raises(AssertionError, match="cleared"):
+            next(cleared)
 
-    pytest_plugin._TEST_RUNS["a::t"] = {"status": "pass"}
-    replaced = guard()
-    next(replaced)
-    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", {"a::t": {"status": "pass"}})
-    with pytest.raises(AssertionError, match="replaced"):
+        pytest_plugin._TEST_RUNS["a::t"] = {"status": "pass"}
+        replaced = guard(_request())
         next(replaced)
+        with swapped_test_runs({"a::t": {"status": "pass"}}):
+            with pytest.raises(AssertionError, match="replaced"):
+                next(replaced)
+
+
+def test_the_autouse_guard_fires_when_a_test_swaps_the_history_across_its_own_call_report():
+    """A passing test that left `status=None` behind would be written to test_runs.json as a false `error`."""
+    from tests.conftest import _guard_pytest_plugin_state
+
+    guard = _guard_pytest_plugin_state.__wrapped__
+    with swapped_test_runs({"a::t": {"duration": 0.0, "status": None}}):
+        stranded = guard(_request("a::t"))
+        next(stranded)
+        with pytest.raises(AssertionError, match="call report"):
+            next(stranded)
+
+    with swapped_test_runs({"a::t": {"duration": 0.0, "status": "pass"}}):
+        recorded = guard(_request("a::t"))
+        next(recorded)
+        with pytest.raises(StopIteration):
+            next(recorded)
+
+
+def test_a_test_swapping_the_history_with_the_helper_keeps_its_own_call_report_in_the_real_store(tmp_path):
+    """Replay pytest's phases for a test that swaps the history: only the helper leaves a `pass` row (not `error`)."""
+    def written_status(test_body, root):
+        with swapped_test_runs():  # stands in for the real store of the session being recorded
+            pytest_plugin.pytest_runtest_logreport(_report("t.py::a", "setup", "passed"))
+            fixture_teardown = test_body()
+            pytest_plugin.pytest_runtest_logreport(_report("t.py::a", "call", "passed"))
+            fixture_teardown()
+            pytest_plugin.pytest_runtest_logreport(_report("t.py::a", "teardown", "passed"))
+            pytest_plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(rootdir=str(root))), 0)
+        return json.loads((root / ".via" / "test_runs.json").read_text())["t.py::a"]["status"]
+
+    def helper_body():
+        with swapped_test_runs():  # body-scoped: already restored when the call report is logged
+            pass
+        return lambda: None
+
+    def monkeypatch_body():
+        real = pytest_plugin._TEST_RUNS
+        pytest_plugin._TEST_RUNS = {}  # monkeypatch.setattr undoes this only in fixture teardown, after the call report
+        def undo():
+            pytest_plugin._TEST_RUNS = real
+        return undo
+
+    (tmp_path / "helper").mkdir()
+    (tmp_path / "naive").mkdir()
+    assert written_status(helper_body, tmp_path / "helper") == "pass"
+    assert written_status(monkeypatch_body, tmp_path / "naive") == "error"

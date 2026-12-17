@@ -11,6 +11,7 @@ import pytest
 
 import via.db.store as store_module
 from tests.coverage_projects import NODE_AVAILABLE, link_vitest_modules
+from tests.plugin_state import swapped_test_runs
 from tests.unit.test_coverage_import_js import (
     SRC,
     _python_import,
@@ -351,12 +352,11 @@ def test_a_near_cap_bundle_keeps_line_data_compact(project, monkeypatch, tmp_pat
 # --- Morpheus 1: plugin statuses and per-entry skipping ---------------------------------------------
 
 @pytest.mark.parametrize("outcome", ["rerun", "xfailed", "weird", ""])
-def test_plugin_writes_only_known_statuses(outcome, monkeypatch):
-    runs_state: dict = {}
-    monkeypatch.setattr(pytest_plugin, "_TEST_RUNS", runs_state)
+def test_plugin_writes_only_known_statuses(outcome):
     report = type("R", (), {"nodeid": "a.py::t", "duration": 0.1, "when": "call", "outcome": outcome})()
 
-    pytest_plugin.pytest_runtest_logreport(report)
+    with swapped_test_runs() as runs_state:
+        pytest_plugin.pytest_runtest_logreport(report)
 
     assert runs_state["a.py::t"]["status"] == "error"
 
