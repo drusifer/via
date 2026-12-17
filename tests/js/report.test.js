@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { JS, PY, entries, kpis, mixed, pythonOnly, row } from './report_payload.js';
+import { JS, PY, analyzedJs, entries, kpis, mixed, pythonOnly, row } from './report_payload.js';
 
 // Built from a variable: eslint's no-script-url flags any literal that starts with "javascript:", banner text included.
 const JS_NAME = 'JavaScript';
@@ -340,6 +340,20 @@ describe('language-specific text', () => {
     expect(fast.querySelectorAll('td.num')[4].textContent).toBe('—');
     expect(r.text('.lang-kpis[data-lang="javascript"]')).toContain('assertion analysis: not available for JS');
     expect(r.text('.lang-kpis[data-lang="python"]')).toBe('');
+  });
+
+  it('drops the card-level "not available" note once any JS test has an assertion count, keeping the per-row hint for unresolved tests', () => {
+    const r = render(analyzedJs());
+    r.click('#lang-filter [data-lang="javascript"]');
+    allChips(r);
+
+    expect(r.text('.lang-kpis[data-lang="javascript"]')).not.toContain('assertion analysis');
+    const fast = r.rows().find(tr => tr.querySelector('.mono').textContent === JS + 'fast add');
+    expect(fast.querySelectorAll('td.num')[4].textContent).toBe('2');
+    expect(fast.textContent).not.toContain('assertion analysis');
+    const unresolved = r.rows().find(tr => tr.textContent.includes('fails sub'));
+    expect(unresolved.querySelectorAll('td.num')[4].textContent).toBe('—');
+    expect(unresolved.textContent).toContain('assertion analysis: not available for JS');
   });
 
   it('shows the active slow threshold and its flag on each language card', () => {

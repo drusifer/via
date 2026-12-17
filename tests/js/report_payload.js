@@ -80,6 +80,13 @@ export function mixed(over = {}) {
   };
 }
 
+/** JS tests the analyzer resolved (asserts counts); `fails sub` stays unresolved (null) to prove the row-level hint is independent. */
+export function analyzedJs() {
+  const p = mixed();
+  const counts = { 'fast add': 2, 'slow add': 1 };
+  return { ...p, tests: p.tests.map(t => (t.lang === 'javascript' && counts[t.test_id.split('::')[1]] != null ? { ...t, asserts: counts[t.test_id.split('::')[1]] } : t)) };
+}
+
 export function pythonOnly() {
   const p = mixed();
   return {

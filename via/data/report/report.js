@@ -350,7 +350,8 @@
       });
       const subs = [`${k.slow_zero_count || 0} zero • ${k.slow_low_count || 0} low • ${k.slow_overlap_count || 0} overlap${k.smelly_count ? ` • ${k.smelly_count} smelly` : ''}`];
       if (k.failed_count) subs.push(`${k.failed_count} failed`);
-      if (entry.assertion_note) subs.push(entry.assertion_note);
+      // The note is true only while no test was analyzed; per-row hints cover tests the analyzer could not resolve.
+      if (entry.assertion_note && !rows.some(t => t.asserts != null)) subs.push(entry.assertion_note);
       out.push({
         label: 'Flagged Tests',
         val: `${flagged}`,
