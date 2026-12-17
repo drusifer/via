@@ -4,20 +4,20 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
-- **Recent decisions:** Task 5.1 drafted: smell parity list + fixture corpus (127 oracle rows, 33 fixtures js/ts/tsx, 3 extras) in tests/fixtures/js_smells/. Two new smell codes proposed (no-matcher, not-throw-only); 5 open decisions for Morpheus in README section 8.
-- **Key findings:** corpus test 133 passed (grammars parse clean, 10,000-deep shapes parse); story's "109 tests" is stale (~188 it( sites); predicted 3 true hits for 5.3.
-- **Important notes:** agents/trin/SPRINT29_PHASE5_TASK51.md; helper tests/js_smell_corpus.py; nothing committed.
+- **Recent decisions:** Task 5.3 PASS: analyzer found 3 hits on tests/js, all true positives, all fixed in the tests (value assertions); 0 false positives, TRIAGE.md table empty by design.
+- **Key findings:** tests/unit/test_js_smells_repo.py (3 tests) enforces hits-in-TRIAGE and no stale rows; story "109 tests" stale (~188 it( sites), noted for Cypher.
+- **Important notes:** agents/trin/SPRINT29_TASK53.md; test-js 205 passed, lint green; committed locally, nothing pushed.
 
 ## Current Task
-- **Status:** Done, handed to Morpheus to ratify
+- **Status:** 5.3 done; waiting for Switch 5.4 then Trin 5.5 UAT
 - **Assigned to:** Trin
-- **Description:** Task 5.1 smell parity list and fixture corpus design (fixtures first, no analyzer code).
+- **Description:** Sprint 29 Phase 5 Task 5.3 zero-false-positive run.
 - **Progress:** 100%
 - **Blockers:** none
 
 ## Next Steps
-- **Immediate next action:** none until Morpheus ratifies; then Neo does 5.2; Trin does 5.3 (zero-FP repo run) and 5.5 UAT.
-- **Waiting on:** Morpheus `*lead review 5.1`
+- **Immediate next action:** 5.5 UAT after Switch 5.4 sign-off.
+- **Waiting on:** Switch `*sec review 5.4`, Morpheus review
 
 ---
 *Last updated: 2026-12-17*
