@@ -716,3 +716,73 @@ describe('comparison card follows the language filter (Gate 4 B2)', () => {
     expect(labels(r)).toEqual(['Total Test Duration', 'Slow Test Time (≥0.5s)', 'Flagged Tests', 'Coverage (Stmt + Branch)', 'Covered Symbols']);
   });
 });
+
+describe('Morpheus and Smith review items', () => {
+  const JS_OVERLAP = 'JavaScript overlap compares covered functions, not lines; it can over-report overlap. Check the neighbour before deleting.';
+
+  it('warns that JavaScript overlap compares functions, in the All and JS views', () => {
+    const r = render(mixed());
+
+    expect(r.$('#overlap-js-note').hidden).toBe(false);
+    expect(r.text('#overlap-js-note')).toBe(JS_OVERLAP);
+    expect(ViaReport.JS_OVERLAP_NOTE).toBe(JS_OVERLAP);
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.$('#overlap-js-note').hidden).toBe(false);
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.$('#overlap-js-note').hidden).toBe(true);
+    expect(r.text('#overlap-js-note')).toBe('');
+  });
+
+  it('does not show the JavaScript overlap warning in a Python-only report or when JS has no data', () => {
+    expect(render(pythonOnly()).$('#overlap-js-note').hidden).toBe(true);
+    const none = render(mixed({ languages: { javascript: { ran: false, status: 'no-data', tests: 0, reason: 'disabled' } } }));
+    expect(none.$('#overlap-js-note').hidden).toBe(true);
+  });
+
+  it('scopes coverage regressions to the language filter (banner, card and comparison meta)', () => {
+    const p = mixed();
+    const lang = (a, b) => ({ total_dur: { before: a, after: b, delta: b - a }, slow_dur: { before: 0, after: 0, delta: 0 }, flagged_count: { before: 0, after: 0, delta: 0 }, total_tests: { before: 1, after: 1, delta: 0 } });
+    p.coverage = {
+      ...p.coverage, has_previous: true, newly_uncovered: ['app.py:alpha', 'src/m.js:add', 'src/other.ts:thing'],
+      comparison: {
+        total_dur: { before: 1, after: 1.5, delta: 0.5 }, slow_dur: { before: 0, after: 0.3, delta: 0.3 }, flagged_count: { before: 1, after: 3, delta: 2 },
+        cov_pct: { before: 90, after: 91.2, delta: 1.2 }, covered_symbols: { before: 4, after: 4, delta: 0 }, file_deltas: [], prev_scatter: [], source_scope: null,
+        by_lang: { javascript: lang(0.2, 0.5), python: lang(1, 1) },
+      },
+    };
+    const r = render(p);
+
+    expect(r.text('#reg-title')).toContain('3 symbols');
+    expect(r.text('#ba-meta')).toContain('3 coverage regressions');
+    r.click('#lang-filter [data-lang="javascript"]');
+    expect(r.text('#reg-title')).toContain('2 symbols');
+    expect(r.text('#reg-list')).not.toContain('alpha');
+    expect(r.text('#ba-meta')).toContain('2 coverage regressions');
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.text('#reg-title')).toContain('1 symbol lost');
+    expect(r.text('#ba-meta')).toContain('1 coverage regressions');
+    expect(r.text('.lang-kpis[data-lang="python"]')).toContain('1 regressions');
+  });
+
+  it('hides the regression banner when the selected language has none', () => {
+    const p = mixed();
+    p.coverage = { ...p.coverage, newly_uncovered: ['app.py:alpha'] };
+    const r = render(p);
+    r.click('#lang-filter [data-lang="javascript"]');
+
+    expect(r.$('#reg-banner').style.display).toBe('none');
+  });
+
+  it('marks failed tests with a dark outline, apart from the red slow + 0 cov dots', () => {
+    const p = pythonOnly();
+    p.tests.push(row(PY + 'test_boom', 'python', { status: 'fail', failed: true, flag: 'ok' }));
+    p.tests.push(row(PY + 'test_zero', 'python', { flag: 'slow-zero', cov: 0 }));
+    const r = render(p);
+    const failed = r.$$('#scatter-box circle[data-failed="true"]');
+
+    expect(failed).toHaveLength(1);
+    expect(failed[0].getAttribute('stroke')).toBe('#111827');
+    expect(r.$$('#scatter-box circle').filter(c => !c.dataset.failed).every(c => !c.getAttribute('stroke'))).toBe(true);
+    expect(r.text('.legend')).toContain('Failed (dark outline)');
+  });
+});

@@ -28,6 +28,7 @@
   };
   const JS_NO_DENOMINATOR = 'stmts/branches: n/a (JS) - V8 provides no executable-line denominator';
   const JS_NO_ASSERTS = 'assertion analysis: not available for JS';
+  const JS_OVERLAP_NOTE = 'JavaScript overlap compares covered functions, not lines; it can over-report overlap. Check the neighbour before deleting.';
   const OVERLAP_NOTE = 'Overlap is computed within each language only; a Python test and a JS test never overlap.';
   const LIMIT_ROWS = 250;
 
@@ -172,6 +173,12 @@
         lower: key.toLowerCase(), shortLower: shortName.toLowerCase(), leafLower: leafName.toLowerCase(),
       };
     });
+
+    // Regression keys are `file:symbol`; the language comes from the symbol index, else from the file extension.
+    const symLang = new Map(syms.map(s => [s.key, s.lang]));
+    const regLang = key => symLang.get(key) || (/\.[cm]?[jt]sx?:/.test(key) ? 'javascript' : 'python');
+    const regsFor = lang => regs.filter(r => regLang(r) === lang);
+    const regsInView = () => regs.filter(r => state.lang === 'all' || regLang(r) === state.lang);
 
     const state = { lang: 'all', flag: 'flagged', q: '', sort: { col: 'dur', dir: -1 }, focusEmpty: false };
 
@@ -351,13 +358,14 @@
       } else {
         const cdelta = cmp && cmp.cov_pct;
         const symDelta = cmp ? ` (${signed(cmp.covered_symbols.delta)})` : '';
-        const regText = regs.length ? `${regs.length} regressions` : (cov.has_previous ? '0 regressions' : 'baseline saved');
+        const langRegs = regsFor(lang);
+        const regText = langRegs.length ? `${langRegs.length} regressions` : (cov.has_previous ? '0 regressions' : 'baseline saved');
         out.push({
           label: 'Coverage Safety Net',
           val: `${c.cov_pct != null ? c.cov_pct : 0}%`,
-          cls: regs.length ? 'danger' : 'ok',
+          cls: langRegs.length ? 'danger' : 'ok',
           delta: cdelta ? signed(cdelta.delta, '%') : null,
-          deltaCls: cdelta ? (regs.length > 0 || cdelta.delta < -0.5 ? 'b-zero' : cdelta.delta > 0 ? 'b-ok' : 'b-neutral') : '',
+          deltaCls: cdelta ? (langRegs.length > 0 || cdelta.delta < -0.5 ? 'b-zero' : cdelta.delta > 0 ? 'b-ok' : 'b-neutral') : '',
           subs: [`${c.covered_symbols || 0}/${c.total_symbols || 0} syms${symDelta} • ${regText}`],
           scope,
         });
@@ -524,6 +532,10 @@
       const mode = multi && DATA.overlap_modes
         ? Object.entries(DATA.overlap_modes).map(([l, m]) => `${m} for ${nameOf(safeLang(l))}`).join(', ')
         : DATA.overlap_mode;
+      const jsNote = $('overlap-js-note');
+      const jsInView = viewLangs().some(l => l.id === 'javascript' && l.status !== 'no-data');
+      jsNote.hidden = !jsInView;
+      jsNote.textContent = jsInView ? JS_OVERLAP_NOTE : '';
       fill($('overlap-note'),
         el('strong', { text: `Overlap (${mode})` }),
         ' = highest Jaccard similarity (or strict subset ',
@@ -604,10 +616,11 @@
 
     function renderRegressions() {
       const banner = $('reg-banner');
-      if (!regs.length) { banner.style.display = 'none'; return; }
+      const shown = regsInView();
+      if (!shown.length) { banner.style.display = 'none'; return; }
       banner.style.display = 'block';
-      $('reg-title').textContent = `Coverage Regression Alert: ${regs.length} symbol${regs.length === 1 ? '' : 's'} lost coverage vs. previous run`;
-      fill($('reg-list'), ...regs.map(s => el('li', { text: s })));
+      $('reg-title').textContent = `Coverage Regression Alert: ${shown.length} symbol${shown.length === 1 ? '' : 's'} lost coverage vs. previous run`;
+      fill($('reg-list'), ...shown.map(r => el('li', { text: r })));
     }
 
     function renderComparison() {
@@ -644,7 +657,7 @@
           { name: multi ? 'Slow Test Time (each language at its own threshold)' : `Slow Test Time (≥${k0.slow_threshold}s)`, o: cmp.slow_dur, u: 's', good: cmp.slow_dur.delta <= 0 },
           { name: 'Flagged Tests', o: cmp.flagged_count, u: '', good: cmp.flagged_count.delta <= 0 },
           { name: primaryLang === 'python' ? 'Coverage (Stmt + Branch)' : 'Symbol coverage', o: cmp.cov_pct, u: '%', good: cmp.cov_pct.delta >= -0.5 },
-          { name: 'Covered Symbols', o: cmp.covered_symbols, u: '', good: cmp.covered_symbols.delta >= 0 && regs.length === 0 },
+          { name: 'Covered Symbols', o: cmp.covered_symbols, u: '', good: cmp.covered_symbols.delta >= 0 && regsInView().length === 0 },
         ];
         if (multi) {
           viewLangs().forEach(l => {
@@ -659,8 +672,8 @@
       if (headline) {
         const pctSaved = headline.before > 0 ? Math.round((-headline.delta / headline.before) * 100) : 0;
         $('ba-meta').textContent = (headline.delta < 0
-          ? `${Math.abs(headline.delta)}s faster (${pctSaved}% reduction) • ${regs.length} coverage regressions`
-          : `${headline.delta >= 0 ? '+' : ''}${headline.delta}s runtime change • ${regs.length} coverage regressions`) + scopeMsg;
+          ? `${Math.abs(headline.delta)}s faster (${pctSaved}% reduction) • ${regsInView().length} coverage regressions`
+          : `${headline.delta >= 0 ? '+' : ''}${headline.delta}s runtime change • ${regsInView().length} coverage regressions`) + scopeMsg;
       } else {
         $('ba-meta').textContent = `No previous ${nameOf(only)} results to compare${scopeMsg}`;
       }
@@ -871,6 +884,12 @@
         nodes.forEach(n => {
           const c = n.cur;
           const circle = svg('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: c.r.toFixed(2), fill: rgbStr(c.rgb), 'fill-opacity': c.op.toFixed(2) });
+          if (n.after && n.after.failed) {
+            // Failed tests get a dark outline and a larger dot so they never read as "slow + 0 cov" (also red).
+            circle.setAttribute('stroke', '#111827');
+            circle.setAttribute('stroke-width', '2');
+            circle.setAttribute('data-failed', 'true');
+          }
           circle.style.cursor = 'pointer';
           circle.style.pointerEvents = n.stAfter.visible ? 'auto' : 'none';
           n.el = circle;
@@ -967,6 +986,7 @@
       renderTests();
       renderOverlapNotes();
       renderComparison();
+      renderRegressions();
       renderFiles();
       renderSafetyNet();
       scatter.build();
@@ -1008,13 +1028,12 @@
     renderHeader();
     renderBanners();
     renderFooter();
-    renderRegressions();
     renderAll();
     return { state, setLang, renderAll };
   }
 
   root.ViaReport = {
     initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, scopeLine,
-    isFlagged, langOfId, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE,
+    isFlagged, langOfId, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
   };
 }(typeof window !== 'undefined' ? window : globalThis));
