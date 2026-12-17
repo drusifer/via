@@ -1,0 +1,6 @@
+import { chromium } from '/home/drusifer/Projects/via/node_modules/playwright/index.mjs';
+const b = await chromium.launch(); const p = await b.newPage();
+await p.goto('file://' + process.argv[2]); await p.waitForTimeout(300);
+console.log(JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#files-tbody tr')].map(r => r.innerText.replace(/\s+/g,' ').slice(0,70)))));
+console.log(JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#low-mods-tbody tr, #uncov-syms-tbody tr')].map(r => r.innerText.replace(/\s+/g,' ').slice(0,70)))));
+await b.close();

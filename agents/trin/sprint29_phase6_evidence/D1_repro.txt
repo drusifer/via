@@ -1,0 +1,14 @@
+D1 reproduction (scratch copy of tests/fixtures/coverage_projects/mixed, never the repo):
+  cp -r tests/fixtures/coverage_projects/mixed $SCRATCH/m && cd $SCRATCH/m
+  # extra files that are NOT in the auto-detected Python source (calc):
+  for d in build .venv venv x.egg-info .tox test scripts vendor_x .hidden; do mkdir -p $d; echo "def f(): return 1" > $d/m.py; done
+  # (dist/ and node_modules/pk/ were also created; they did not appear in the report)
+  via coverage run          # prints: Auto-detected Python sources: calc
+Open the report. Header and every KPI card say `Source scope: calc`, yet:
+  Coverage safety net card:  2/12 syms        (calc has 3 functions; 9 more from the extra dirs)
+  Uncovered symbols table lists: .hidden/m.py, .tox/m.py, .venv/m.py, build/m.py, scripts/m.py,
+                                 test/m.py, vendor_x/m.py, venv/m.py, x.egg-info/m.py  (PY rows)
+Whole-project run (`--source . --js-source .`) also lists .hidden/ and vendor_x/ symbols (the omit list is not applied to symbols). `--source calc` explicitly was not run.
+Cause: via/commands/coverage_report.py _compute_symbol_safety_net (python branch) filters only
+`tests/` prefix, conftest.py and the <test>/<coverage>/<external> pseudo files; the JS branch uses
+_is_javascript_test_path (non-source dirs + hidden dirs). No Python equivalent of JS_NON_SOURCE_DIRS/roots.

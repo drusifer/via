@@ -1,0 +1,28 @@
+FAILED JS web/tests/math.test.ts::math > clamp > deliberately fails status: fail 0.014 1 0 69.5 1 —
+SWALLOWED JS web/tests/smells.test.ts::docs claims 2 > catch never rethrows smell: expect(add(1, 2)).toBe(4) 0.008 1 0 119.0 1 —
+OK PY tests/test_ops.py::test_add 0.005 1 1 193.9 1 —
+NOT-THROW ONLY JS web/tests/smells.test.ts::smells > only not-throw smell: 1 .not.toThrow() assert(s) only (nothing is checked) 0.002 1 0 408.7 1 —
+MOCK ASSERTS JS web/tests/smells.test.ts::smells > mock only smell: 1 mock assert(s) only (no value checks) 0.002 0 0 0.0 1 —
+OK JS web/tests/Greeting.test.tsx::Greeting > creates an element for the component 0.002 1 0 481.6 1 —
+OK JS web/tests/math.test.ts::math > add > adds two numbers 0.002 1 0 555.0 1 —
+OK PY tests/test_ops.py::test_divide 0.002 1 0 686.5 1 —
+OK PY tests/test_ops.py::test_divide_by_zero 0.002 1 0 676.7 1 —
+NO ASSERTS JS web/tests/smells.test.ts::smells > has no assertions smell: 0 assertions, expects or assert helpers 0.001 1 0 762.5 0 —
+TAUTOLOGY JS web/tests/smells.test.ts::smells > tautology smell: expect(true).toBe(true) 0.001 0 0 0.0 1 —
+NO MATCHER JS web/tests/smells.test.ts::smells > dangling expect smell: expect(add(1, 2)) 0.001 1 0 1079.8 0 —
+OK JS web/tests/Greeting.test.tsx::Greeting > greets Ada 0.001 2 0 2309.6 1 —
+BROAD RAISES JS web/tests/smells.test.ts::docs claims > broad toThrow Error smell: expect(() => { throw new Error('x'); }).toThrow(Error) 0.001 0 0 0.0 1 —
+NOT-THROW ONLY JS web/tests/smells.test.ts::docs claims > only not-throwError smell: 1 .not.toThrow() assert(s) only (nothing is checked) 0.001 1 0 1270.8 1 —
+OK JS web/tests/math.test.ts::math > add > adds 1 and 1 0.001 1 0 1588.4 1 —
+OK JS web/tests/math.test.ts::math > add > works#2 0.001 1 0 1782.5 1 —
+OK JS web/tests/smells.test.ts::hooked > relies on the hook 0.001 1 0 1652.8 1 —
+MOCK ASSERTS JS web/tests/smells.test.ts::docs claims 2 > mock called star smell: 1 mock assert(s) only (no value checks) 0.001 0 0 0.0 1 —
+OK JS web/tests/math.test.ts::math > clamp > clamps below the lower bound 0.001 1 0 1969.9 1 —
+SWALLOWED JS web/tests/smells.test.ts::smells > swallowed smell: expect(add(1, 1)).toBe(2) 0.000 1 0 2752.3 1 —
+OK JS web/tests/math.test.ts::math > add > works 0.000 1 0 2844.5 1 —
+OK JS web/tests/smells.test.ts::smells > good test with two assertions 0.000 1 0 2461.0 2 —
+TAUTOLOGY JS web/tests/smells.test.ts::docs claims 2 > x tobe x smell: expect(x).toBe(x) 0.000 1 0 3304.7 1 —
+OK JS web/tests/math.test.ts::math > add > adds 2 and 3 0.000 1 0 3642.9 1 —
+OK JS web/tests/Greeting.test.tsx::Greeting > greets Grace 0.000 2 0 6320.9 1 —
+LOOP/IF ONLY JS web/tests/smells.test.ts::smells > conditional only smell: all 1 assertion(s) inside if/loop/catch/uninvoked callback 0.000 1 0 5372.0 1 —
+SKIPPED JS web/tests/math.test.ts::math > clamp > clamps above the upper bound status: skip 0.000 0 0 — 1 —
