@@ -71,7 +71,7 @@ test-js:
 
 # Run Playwright E2E tests (requires via installed; ux-*.png written to tests/e2e/test-results/ux (use `make ux-screenshots` to refresh the tracked baselines); failure artifacts in tests/e2e/test-results/)
 test-e2e:
-	npx playwright test
+	npx playwright test $(E2E_ARGS)
 
 # Deliberately refresh the tracked ux-*.png baselines used by the docs
 ux-screenshots:

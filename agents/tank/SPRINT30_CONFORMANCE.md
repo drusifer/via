@@ -31,9 +31,9 @@ Trin stopped the broad `bobp make test-e2e` run after repeated 30-second failure
 
 Static findings: the app loads Google font stylesheets and dynamic jsDelivr D3/Mermaid scripts, while `report.spec.js` opens self-contained `file://` HTML. These are different test paths; a focused report run would directly validate the changed report. At inspection during the later dogfood run, `/tmp` used 3.0/4.0 GiB (76%), `/dev/shm` used 5.7 MiB/4.0 GiB (1%), `MemAvailable` was about 2.6 GiB, swap had 528 KiB free, and load was 6.94/11.00/6.23 on four cores. These current measurements do not establish the earlier failure cause. The kernel journal inspection found no matching OOM/Chromium crash entry in the run window. All browser/server children from the interrupted run were gone per Trin's process check.
 
-### Proposal awaiting user approval
+### Approved optional E2E selection
 
-Classification: **Mechanism**, SDLC Section 6 (make-target behavior); requires Tank and user approval before applying. Tank recommends this optional argument forwarding so Trin can run the relevant report E2E without repeating unrelated failures. The default command remains unchanged. No dependency, server configuration or test assertion changes are proposed.
+Classification: **Mechanism**, SDLC Section 6 (make-target behavior). Tank recommended optional argument forwarding, and the user explicitly approved the one-line change on 2026-12-17. It has now been applied so Trin can select the relevant report E2E without repeating unrelated failures. The default command remains unchanged. No dependency, server configuration or test assertion was changed.
 
 ```diff
  test-e2e:
@@ -41,6 +41,6 @@ Classification: **Mechanism**, SDLC Section 6 (make-target behavior); requires T
 +	npx playwright test $(E2E_ARGS)
 ```
 
-After approval, use `bobp make test-e2e E2E_ARGS=tests/e2e/report.spec.js`. The existing target ignores this variable, so it must not be presented as working until the one-line patch is applied. Run only after Trin's current dogfood ends, with Trin retaining ownership of builds. A passing focused run would clear the report-specific browser check; it would not turn the interrupted broad app/coverage E2E run into a pass.
+Use `bobp make test-e2e E2E_ARGS=tests/e2e/report.spec.js`, with Trin retaining ownership of builds after the prior dogfood process has ended. A passing focused run would clear the report-specific browser check; it would not turn the interrupted broad app/coverage E2E run into a pass.
 
-**Status:** Proposal only. Makefile unchanged; explicit user approval pending. No additional browser test, probe, server or scan was launched by Tank during diagnosis.
+**Status:** User-approved one-line Makefile change applied; SDLC usage updated. Read-only diff check passed; target execution remains pending with Trin. No additional browser test, probe, server or scan was launched by Tank during diagnosis or application.

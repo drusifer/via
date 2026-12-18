@@ -49,7 +49,7 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `coverage` | `pytest --cov=via --cov-report=lcov:coverage/lcov.info` | terminal + LCOV export |
 | `test-coverage` | `python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/` (in `.venv`) | self-contained pipeline: index, pytest per-test coverage (branch-aware `covered-by` + `test_runs`), optional Vitest, import, and `coverage/via-test-quality-report.html`. Passes `--source via`, so JavaScript stays on `--source auto` and Vitest runs here when Node and local Vitest 4+ are present (otherwise it is skipped with a note; `--no-js` opts out). Executes project test code: see the trust-model note below |
 | `test-js` | `npm test` | Vitest + jsdom unit tests for `via/web/static/` |
-| `test-e2e` | `npx playwright test` | Playwright browser E2E suite for the web UI |
+| `test-e2e` | `npx playwright test $(E2E_ARGS)` | Playwright browser E2E suite for the web UI; optional selection, e.g. `bobp make test-e2e E2E_ARGS=tests/e2e/report.spec.js`. Omitted `E2E_ARGS` runs the full suite as before |
 | `test-all` | `test` + `test-js` + `test-e2e` | runs all three suites sequentially |
 | `lint-fast` | `ruff check via/ --select F401,F841,ERA` | fast hygiene check (~1s) |
 | `lint` | `fix` + `ruff check` + `bandit -r via/` | medium hygiene + security check |
@@ -169,4 +169,4 @@ Run by Tank at sprint close (`*devops sdlc-check`):
 7. Confirm Sprint changes followed Section 6 (proper gates, recorded in `task.md`, `agents/CHAT.md`, and docs).
 
 ---
-*Last verified: 2026-12-17 by Tank. Sprint 29 C.1 full gates remain recorded in `agents/tank/SPRINT29_C1_GATES.md`. JS follow-up static conformance checked through `cfe8e2e`: manifests, targets, hook, ignores and release workflow unchanged; no new dependency or build mechanism. Final follow-up validation and reviews remain pending; see `agents/tank/SPRINT30_CONFORMANCE.md`.*
+*Last verified: 2026-12-17 by Tank. Sprint 29 C.1 full gates remain recorded in `agents/tank/SPRINT29_C1_GATES.md`. JS follow-up static conformance checked through `cfe8e2e`, then the user-approved optional `E2E_ARGS` forwarding was added to `test-e2e`; manifests, hook, ignores and release workflow remain unchanged. Final follow-up validation, including the selected E2E run, and reviews remain pending; see `agents/tank/SPRINT30_CONFORMANCE.md`.*
