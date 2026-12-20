@@ -17,10 +17,12 @@ def test_history_retains_recorded_order_and_deduplicates_report_regeneration(tmp
     dates = [run["recorded_at"] for run in result["history"]["runs"]]
     assert all(date.endswith("Z") for date in dates)
     assert dates == sorted(dates)
-    assert not ({"covered_keys", "scatter_points", "file_durations"} & result["history"]["runs"][0].keys())
+    assert not ({"covered_keys", "file_durations"} & result["history"]["runs"][0].keys())
+    assert result["history"]["runs"][0]["scatter_points"] == [["t.py::a", 1.0, 1, "ok"]]
 
 
-def test_history_keeps_only_twenty_aggregates_and_latest_detailed_pair(tmp_path):
+def test_history_keeps_only_twenty_aggregates_and_latest_detailed_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(hist, "MAX_RETAINED_SCATTER_BYTES", 100)
     for number in range(25):
         result = _run(tmp_path, str(number), kpis={
             "total_tests": number, "total_dur": number, "slow_dur": 0, "slow_count": 0,
@@ -32,6 +34,12 @@ def test_history_keeps_only_twenty_aggregates_and_latest_detailed_pair(tmp_path)
     state = hist.read_state(tmp_path)
     assert state["previous"]["total_tests"] == 23
     assert state["current"]["total_tests"] == 24
+    point_bytes = sum(len(json.dumps(run["scatter_points"], separators=(",", ":")).encode()) for run in runs if "scatter_points" in run)
+    assert point_bytes <= 100
+    assert "scatter_points" not in runs[0]
+    assert runs[-1]["scatter_points"] == [["t.py::a", 1.0, 1, "ok"]]
+    oversized = {"total_dur": 1, "scatter_points": [["t.py::a", 1, 1, "ok"]] * (hist.MAX_SCATTER_POINTS_PER_RUN + 1)}
+    assert "scatter_points" not in hist._clean_summary(oversized)  # No partial plot for an over-budget run.
 
 
 def test_legacy_history_is_seeded_without_inventing_dates_or_language_coverage(tmp_path):
@@ -43,6 +51,7 @@ def test_legacy_history_is_seeded_without_inventing_dates_or_language_coverage(t
     assert "coverage_by_lang" not in before
     assert after["recorded_at"].endswith("Z")
     assert result["comparison"]["total_dur"]["before"] == 4
+    assert before["scatter_points"] == _legacy_snapshot()["scatter_points"]
 
 
 def test_malformed_history_summaries_are_dropped_and_bounded(tmp_path):
@@ -53,7 +62,7 @@ def test_malformed_history_summaries_are_dropped_and_bounded(tmp_path):
         "total_dur": 8, "recorded_at": "<script>", "source_scope": {"python": "src", "constructor": "bad"},
         "by_lang": {"javascript": {"total_tests": 1, "total_dur": 2, "slow_dur": 0, "flagged_count": 0}},
         "coverage_by_lang": {"python": {"kind": "module", "cov_pct": 80, "covered_symbols": 3}},
-        "scatter_points": [["should not survive", 1, 2, "ok"]],
+        "scatter_points": [["should not survive", 1, 2, "constructor"], ["valid but incomplete", 1, 2, "ok"]],
     }]
     path.write_text(json.dumps(state))
     runs = hist.read_state(tmp_path)["runs"]
@@ -71,6 +80,12 @@ def test_write_never_replaces_readable_history_with_an_oversized_file(tmp_path, 
     monkeypatch.setattr(hist, "MAX_HISTORY_BYTES", len(before) + 10)
     hist._write_state(tmp_path, {"pad": "x" * (len(before) + 20)})
     assert path.read_bytes() == before
+    summaries = [{"total_dur": i, "scatter_points": [["x" * 200, 1, 1, "ok"]]} for i in range(20)]
+    hist._write_state(tmp_path, {"current_hash": "new", "runs": summaries})
+    retained = json.loads(path.read_text())
+    assert len(retained["runs"]) == 20
+    assert not any("scatter_points" in run for run in retained["runs"])
+    assert len(path.read_bytes()) <= hist.MAX_HISTORY_BYTES
 
 
 def test_no_history_stays_legacy_shaped():

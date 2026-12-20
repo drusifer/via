@@ -664,6 +664,7 @@
     function renderHistory() {
       const controls = $('history-controls');
       controls.hidden = history.length < 2;
+      $('history-trend').hidden = controls.hidden;
       if (controls.hidden) return;
       const latest = history.length - 1;
       const select = $('history-baseline');
@@ -934,33 +935,56 @@
       const box = $('scatter-box');
       const tip = $('scatter-tip');
       const toggleEl = $('scatter-mode-toggle');
-      const prevAll = ((cmp && cmp.prev_scatter) || []).map(p => ({ test_id: p[0], dur: p[1], cov: p[2], flag: p[3] }));
       let mode = 'after';
       let raf = null;
       let nodes = [];
       let wrap = null;
+      let baselineRecorded = false;
+      let baselineAvailable = false;
 
       const hexToRgb = hex => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
       const rgbStr = c => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 
-      function build() {
+      function selectedPoints() {
+        if (history.length < 2) return cmp && Array.isArray(cmp.prev_scatter) ? cmp.prev_scatter : null;
+        const selected = history[baselineIndex];
+        if (Array.isArray(selected.scatter_points)) return selected.scatter_points;
+        const immediate = baselineIndex === history.length - 2 && cov.history.previous_retained === true;
+        return immediate && cmp && Array.isArray(cmp.prev_scatter) && cmp.prev_scatter.length ? cmp.prev_scatter : null;
+      }
+
+      function describeBaseline() {
+        const label = history.length > 1 ? recordedRun(history[baselineIndex], baselineIndex) : 'immediate previous run';
+        const status = !baselineRecorded ? `Graph data for ${label} is unavailable; showing latest run.`
+          : !baselineAvailable ? `No ${state.lang === 'all' ? '' : `${nameOf(state.lang)} `}test points in ${label}; showing latest run.`
+            : `Showing ${mode === 'before' ? 'Before' : 'After'}. Before: ${label}. After: latest run.`;
+        $('scatter-baseline-status').textContent = status;
+      }
+
+      function build(showBefore = false) {
+        if (showBefore === true) mode = 'before';
         if (raf != null) { win.cancelAnimationFrame(raf); raf = null; }
         if (wrap) wrap.remove();
         tip.style.display = 'none';
         const cur = viewTests();
+        const points = selectedPoints();
+        baselineRecorded = points !== null;
+        const prevAll = (points || []).map(p => ({ test_id: p[0], dur: p[1], cov: p[2], flag: p[3] }));
         const prev = prevAll.filter(p => inView(langOfId(p.test_id, idToLang)));
         const hasPrev = prev.length > 0;
+        baselineAvailable = hasPrev;
         toggleEl.style.display = hasPrev ? 'inline-flex' : 'none';
         if (!hasPrev) mode = 'after';
+        describeBaseline();
         const all = hasPrev ? cur.concat(prev) : cur;
         const zones = viewLangs().filter(l => l.slow_threshold != null).map(l => ({ name: l.name || LANG_NAME[l.id], at: l.slow_threshold }));
         if (!zones.length) zones.push({ name: 'Python', at: k0.slow_threshold || 0.5 });
 
         const W = 680, H = 265, padL = 48, padR = 20, padT = 16, padB = 34;
         const plotW = W - padL - padR, plotH = H - padT - padB;
-        const maxDur = Math.max(10, ...all.map(t => t.dur));
+        const maxDur = all.reduce((largest, point) => Math.max(largest, point.dur), 10);
         const minLogX = Math.log10(0.001), maxLogX = Math.log10(maxDur);
-        const maxY = Math.max(100, ...all.map(t => t.cov));
+        const maxY = all.reduce((largest, point) => Math.max(largest, point.cov), 100);
         const sx = d => padL + ((Math.log10(Math.max(0.001, d)) - minLogX) / (maxLogX - minLogX)) * plotW;
         const sy = c => padT + plotH - (c / maxY) * plotH;
         const yLow = sy(20);
@@ -978,10 +1002,11 @@
         nodes = [...new Set([...after.keys(), ...before.keys()])].map(id => {
           const b = before.get(id) || null, a = after.get(id) || null;
           const stB = state1(b, a), stA = state1(a, b);
+          const initial = mode === 'before' ? stB : stA;
           return {
             test_id: id, before: b, after: a, stBefore: stB, stAfter: stA,
             priority: ((b && b.flag !== 'ok') || (a && (a.flag !== 'ok' || a.failed))) ? 1 : 0,
-            cur: { x: stA.x, y: stA.y, r: stA.r, op: stA.op, rgb: [...stA.rgb] }, el: null,
+            cur: { x: initial.x, y: initial.y, r: initial.r, op: initial.op, rgb: [...initial.rgb] }, el: null,
           };
         });
         nodes.sort((p, q) => p.priority - q.priority);
@@ -1017,7 +1042,7 @@
             circle.setAttribute('data-failed', 'true');
           }
           circle.style.cursor = 'pointer';
-          circle.style.pointerEvents = n.stAfter.visible ? 'auto' : 'none';
+          circle.style.pointerEvents = (mode === 'before' ? n.stBefore : n.stAfter).visible ? 'auto' : 'none';
           n.el = circle;
           circle.addEventListener('mouseenter', e => showTip(n, e));
           circle.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
@@ -1031,9 +1056,7 @@
         });
         wrap = el('div', {}, root1);
         box.insertBefore(wrap, tip);
-        if (hasPrev) {
-          toggleEl.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
-        }
+        toggleEl.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
       }
 
       function showTip(n, e) {
@@ -1070,6 +1093,7 @@
       function transitionTo(next) {
         if (next === mode) return;
         mode = next;
+        describeBaseline();
         tip.style.display = 'none';
         if (raf != null) win.cancelAnimationFrame(raf);
         const targets = nodes.map(n => (next === 'before' ? n.stBefore : n.stAfter));
@@ -1155,6 +1179,7 @@
       if (Number.isInteger(next) && next >= 0 && next < history.length - 1) {
         baselineIndex = next;
         renderComparison();
+        scatter.build(true);
       }
     });
 

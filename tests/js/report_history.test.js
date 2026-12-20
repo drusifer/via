@@ -22,8 +22,10 @@ function payload() {
   };
   data.coverage.history = { previous_retained: true, runs: [
     { ...aggregate(10), recorded_at: '2026-12-18T10:00:00Z', source_scope: { python: 'old', javascript: 'src' },
+      scatter_points: [['tests/test_app.py::old baseline', 2, 8, 'slow-low'], ['tests/js/m.test.js::old baseline', 1, 7, 'ok']],
       by_lang: { python: aggregate(6), javascript: aggregate(4) } },
-    { ...aggregate(4), recorded_at: '2026-12-19T10:00:00Z', by_lang: { python: aggregate(3), javascript: aggregate(1) } },
+    { ...aggregate(4), recorded_at: '2026-12-19T10:00:00Z', scatter_points: [['tests/test_app.py::previous', 0.8, 3, 'ok']],
+      by_lang: { python: aggregate(3), javascript: aggregate(1) } },
     { ...aggregate(1.5), recorded_at: '2026-12-20T10:00:00Z', source_scope: data.source_scope,
       by_lang: { python: aggregate(1), javascript: aggregate(0.5) } },
   ] };
@@ -53,7 +55,8 @@ describe('older baseline versus latest comparison', () => {
     expect(control.value).toBe('1');
     const latestTests = doc.querySelector('#tests-tbody').textContent;
     const latestKpis = doc.querySelector('#kpi-grid').textContent;
-    const latestScatter = doc.querySelectorAll('#scatter-box circle').length;
+    expect(doc.querySelectorAll('#history-baseline')).toHaveLength(1);
+    expect(doc.querySelector('#history-controls').compareDocumentPosition(doc.querySelector('#scatter-box')) & 4).toBe(4);
     select(0);
     expect(cells('Total Test Duration')).toContain('10s1.5s-8.5s');
     expect(doc.querySelector('#history-after').textContent).toContain('Latest');
@@ -61,10 +64,16 @@ describe('older baseline versus latest comparison', () => {
     expect(doc.querySelector('#ba-files-panel').hidden).toBe(true);
     expect(doc.querySelector('#tests-tbody').textContent).toBe(latestTests);
     expect(doc.querySelector('#kpi-grid').textContent).toBe(latestKpis);
-    expect(doc.querySelectorAll('#scatter-box circle')).toHaveLength(latestScatter);
+    expect(doc.querySelector('#scatter-mode-toggle [data-mode="before"]').classList.contains('active')).toBe(true);
+    const visible = () => [...doc.querySelectorAll('#scatter-box circle')].filter(circle => Number(circle.getAttribute('r')) > 0);
+    expect(visible()).toHaveLength(2);
+    visible()[0].dispatchEvent(new doc.defaultView.MouseEvent('mouseenter', { clientX: 5, clientY: 5 }));
+    expect(doc.querySelector('#scatter-tip').textContent).toContain('old baseline');
+    expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('2026-12-18');
     select(1);
     expect(cells('Total Test Duration')).toContain('4s1.5s-2.5s');
     expect(doc.querySelector('#ba-files-panel').hidden).toBe(false);
+    expect(visible()).toHaveLength(1);
   });
 
   it('follows the language filter and leaves missing older metrics unavailable', () => {
@@ -78,6 +87,21 @@ describe('older baseline versus latest comparison', () => {
     expect(doc.querySelector('#history-trend-data').textContent).toContain('Unavailable');
     expect(doc.querySelectorAll('#history-trend-chart circle')).toHaveLength(2);
     expect(doc.querySelectorAll('#tests-tbody tr[data-lang="python"]')).toHaveLength(0);
+    expect(doc.querySelector('#scatter-mode-toggle [data-mode="before"]').classList.contains('active')).toBe(true);
+    expect([...doc.querySelectorAll('#scatter-box circle')].filter(circle => Number(circle.getAttribute('r')) > 0)).toHaveLength(1);
+    delete data.coverage.history.runs[1].scatter_points;
+    select(1);
+    expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('unavailable');
+    expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('latest');
+    expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('none');
+    data.coverage.comparison.prev_scatter = [['tests/js/m.test.js::legacy previous', 0.8, 3, 'ok']];
+    select(1);
+    expect(doc.querySelector('#scatter-mode-toggle [data-mode="before"]').classList.contains('active')).toBe(true);
+    expect(doc.querySelector('#scatter-baseline-status').textContent).not.toContain('unavailable');
+    delete data.coverage.history.runs[0].scatter_points;
+    select(0);
+    expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('unavailable');
+    expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('none');
   });
 
   it('shows retained duration trend data and labels an undated legacy baseline honestly', () => {

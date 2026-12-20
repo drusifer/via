@@ -247,7 +247,7 @@ def test_bad_fields_of_a_good_snapshot_are_dropped_and_the_comparison_still_work
 
     cmp = _run(tmp_path, scope={"python": "whole project (fallback)"})["comparison"]
 
-    assert cmp["prev_scatter"] == [["t.py::a", 1.0, 1, "ok"]]
+    assert cmp["prev_scatter"] == []  # Invalid points make the complete historical graph unavailable.
     assert cmp["by_lang"]["python"]["total_dur"]["before"] == 4.0  # `by_lang` was invalid: read as Python-only
     assert cmp["source_scope"]["was"] == hist.LEGACY_SCOPE
 
@@ -256,7 +256,7 @@ def test_bad_fields_of_a_good_snapshot_are_dropped_and_the_comparison_still_work
 def test_every_embedded_scatter_point_has_a_known_flag(tmp_path, flag):
     _write_hist(tmp_path, {**_legacy_snapshot(), "scatter_points": [["t.py::a", 1.0, 1, flag], ["t.py::b", 1.0, 1, "slow-low"]]})
 
-    assert _run(tmp_path)["comparison"]["prev_scatter"] == [["t.py::b", 1.0, 1, "slow-low"]]
+    assert _run(tmp_path)["comparison"]["prev_scatter"] == []  # Never plot a silently partial baseline.
 
 
 @pytest.mark.parametrize("text", ["{not json", "[1,2]", "NaN", '{"current": {"total_dur": NaN}}', "[" * 5000, ""])

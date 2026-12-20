@@ -35,6 +35,8 @@ _MAX_FINGERPRINT_FILE = 16 * 1024 * 1024
 MAX_HISTORY_BYTES = 16 * 1024 * 1024
 MAX_HISTORY_ITEMS = 200_000
 MAX_RETAINED_RUNS = 20
+MAX_SCATTER_POINTS_PER_RUN = 10_000
+MAX_RETAINED_SCATTER_BYTES = 2 * 1024 * 1024
 _FLAGS = frozenset({
     'failed', 'slow-zero', 'slow-low', 'slow-overlap', 'slow-0uniq', 'mocks-only', 'smelly-assert', 'ok', 'skipped',
 })
@@ -96,6 +98,11 @@ def _clean_snapshot(raw: Any) -> Optional[Dict[str, Any]]:
             k: v for k, v in list(files.items())[:MAX_HISTORY_ITEMS] if is_clean_string(k, 1024) and _is_number(v)
         }
     snap['scatter_points'] = _clean_scatter(raw.get('scatter_points'))
+    raw_points = raw.get('scatter_points')
+    snap['scatter_complete'] = (
+        isinstance(raw_points, list) and len(snap['scatter_points']) == len(raw_points)
+        and raw.get('scatter_complete') is not False
+    )
     by_lang = _clean_by_lang(raw.get('by_lang'))
     if by_lang:
         snap['by_lang'] = by_lang
@@ -137,7 +144,7 @@ def _clean_coverage_summaries(coverage: Any) -> Dict[str, Any]:
 
 
 def _clean_summary(raw: Any) -> Optional[Dict[str, Any]]:
-    """A small aggregate only; older runs never retain test, file or symbol rows."""
+    """Aggregate metrics plus optional complete, compact graph points; no full test/file/symbol rows."""
     if not isinstance(raw, dict) or not _valid_metric(raw.get('total_dur')):
         return None
     summary = {
@@ -154,7 +161,33 @@ def _clean_summary(raw: Any) -> Optional[Dict[str, Any]]:
     coverage = _clean_coverage_summaries(raw.get('coverage_by_lang'))
     if coverage:
         summary['coverage_by_lang'] = coverage
+    points = _compact_scatter(raw.get('scatter_points')) if raw.get('scatter_complete') is not False else None
+    if points is not None:
+        summary['scatter_points'] = points
     return summary
+
+
+def _compact_scatter(raw: Any) -> Optional[List[List[Any]]]:
+    """Keep an entire small point set or none; never pass off partial capture as the whole baseline."""
+    if not isinstance(raw, list) or len(raw) > MAX_SCATTER_POINTS_PER_RUN:
+        return None
+    points = _clean_scatter(raw)
+    return points if len(points) == len(raw) else None
+
+
+def _bound_scatter_history(runs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Preserve every retained summary, preferring complete point arrays from the newest runs."""
+    retained = [dict(run) for run in runs[-MAX_RETAINED_RUNS:]]
+    remaining = MAX_RETAINED_SCATTER_BYTES
+    for run in reversed(retained):
+        points = run.get('scatter_points')
+        if points is not None:
+            size = len(json.dumps(points, separators=(',', ':')).encode('utf-8'))
+            if size > remaining:
+                run.pop('scatter_points')
+            else:
+                remaining -= size
+    return retained
 
 
 def _summary(snapshot: Dict[str, Any], recorded_at: Optional[str] = None) -> Dict[str, Any]:
@@ -179,7 +212,18 @@ def _retained_runs(state: Dict[str, Any]) -> List[Dict[str, Any]]:
             runs.append(_summary(cur))
         if isinstance(prev, dict) and (len(runs) < 2 or not _summary_matches(prev, runs[-2])):
             runs.insert(len(runs) - 1, _summary(prev))
-    return runs
+    return _seed_pair_points(runs, cur, prev)
+
+
+def _seed_pair_points(
+    runs: List[Dict[str, Any]], cur: Optional[Dict[str, Any]], prev: Optional[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    for offset, snapshot in ((1, cur), (2, prev)):
+        if isinstance(snapshot, dict) and len(runs) >= offset and _summary_matches(snapshot, runs[-offset]):
+            points = _summary(snapshot).get('scatter_points')
+            if points is not None:
+                runs[-offset]['scatter_points'] = points
+    return _bound_scatter_history(runs)
 
 
 def read_state(root: Path) -> Dict[str, Any]:
@@ -201,7 +245,9 @@ def read_state(root: Path) -> Dict[str, Any]:
         'previous': _clean_snapshot(raw.get('previous')),
     }
     if isinstance(raw.get('runs'), list):
-        state['runs'] = [run for item in raw['runs'][-MAX_RETAINED_RUNS:] if (run := _clean_summary(item)) is not None]
+        state['runs'] = _bound_scatter_history([
+            run for item in raw['runs'][-MAX_RETAINED_RUNS:] if (run := _clean_summary(item)) is not None
+        ])
     return state
 
 
@@ -209,6 +255,10 @@ def _write_state(root: Path, state: Dict[str, Any]) -> None:
     """Write the history without following links; a refusal only means no history is kept this run."""
     try:
         encoded = json.dumps(state, separators=(',', ':'))
+        if len(encoded.encode('utf-8')) > MAX_HISTORY_BYTES and isinstance(state.get('runs'), list):
+            for run in state['runs']:
+                run.pop('scatter_points', None)
+            encoded = json.dumps(state, separators=(',', ':'))
         if len(encoded.encode('utf-8')) > MAX_HISTORY_BYTES:
             return  # Keep any existing readable history rather than writing a file the next run refuses.
         write_via_file(root, (HISTORY_FILE,), encoded)
@@ -374,7 +424,7 @@ def build_comparison(
         'cov_pct': {'before': prev_cov, 'after': cov_pct, 'delta': round(cov_pct - prev_cov, 1)},
         'covered_symbols': {'before': prev_covered, 'after': len(covered_keys), 'delta': len(covered_keys) - prev_covered},
         'file_deltas': file_deltas[:8],
-        'prev_scatter': prev.get('scatter_points') or [],
+        'prev_scatter': [] if prev.get('scatter_complete') is False else prev.get('scatter_points') or [],
         'by_lang': _by_lang_comparison(prev, by_lang) if by_lang else {},
         'source_scope': _scope_change(prev, source_scope),
     }
@@ -450,7 +500,7 @@ def update_history(
         if cur:
             prev = cur
         runs.append(_summary(snapshot, datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')))
-        runs = runs[-MAX_RETAINED_RUNS:]
+        runs = _bound_scatter_history(runs)
         state = {
             'current_hash': fingerprint_value,
             'current': snapshot,
@@ -464,7 +514,7 @@ def update_history(
 
     if runs:
         # Rendering the same capture can refresh aggregate metrics without inventing another dated run.
-        runs = [*runs[:-1], _summary(snapshot, runs[-1].get('recorded_at'))]
+        runs = _bound_scatter_history([*runs[:-1], _summary(snapshot, runs[-1].get('recorded_at'))])
     if not isinstance(prev, dict) or not prev:
         result = _no_previous()
     else:

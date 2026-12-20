@@ -364,6 +364,16 @@
 
   <div class="kpis" id="kpi-grid"></div>
 
+  <div class="card" id="history-controls" hidden>
+    <div class="controls">
+      <label for="history-baseline">Before: compare an older run</label>
+      <select id="history-baseline" aria-describedby="history-caveat"></select>
+      <span id="history-after" class="meta"></span>
+    </div>
+    <p class="note" id="history-caveat">Runs may measure different source scopes or use different slow thresholds. Compare like-for-like results. Dates show when each summary was first recorded; legacy dates may be unknown.</p>
+    <p class="note">This baseline controls the graph, comparison metrics and trend marker. Audit tables, KPIs and symbol lookup show the latest run. Coverage regression alerts and retained per-file details compare latest with the immediate previous run. Older graph data may be unavailable; older per-file details are not retained.</p>
+  </div>
+
   <div class="card">
     <div class="section-head">
       <h2>Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)</h2>
@@ -372,6 +382,7 @@
         <button class="seg-btn active" type="button" data-mode="after">After</button>
       </div>
     </div>
+    <p class="note" id="scatter-baseline-status" role="status" aria-live="polite"></p>
     <div class="legend" style="margin-bottom:8px">
       <span class="legend-item"><span class="dot" style="background:#ef4444"></span>Slow + 0 cov</span>
       <span class="legend-item"><span class="dot" style="background:#f97316"></span>Slow + Low cov</span>
@@ -384,7 +395,7 @@
     <div class="scatter-box" id="scatter-box">
       <div id="scatter-tip"></div>
     </div>
-    <div class="note">X-axis uses log scale (1ms &rarr; 10s) shared across Before/After. Before is the immediate previous run; After is the latest run. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the audit table.</div>
+    <div class="note">X-axis uses log scale (1ms &rarr; 10s) shared across Before/After. Before is the selected baseline (the immediate previous run when no picker is shown); After is the latest run. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the latest audit table.</div>
   </div>
 
   <div class="card" id="before-after-card" style="display:none">
@@ -392,14 +403,7 @@
       <h2 id="ba-title">Before vs. After (vs. Previous Run)</h2>
       <span class="meta" id="ba-meta" role="status" aria-live="polite"></span>
     </div>
-    <div id="history-controls" hidden>
-      <div class="controls">
-        <label for="history-baseline">Before: compare an older run</label>
-        <select id="history-baseline" aria-describedby="history-caveat"></select>
-        <span id="history-after" class="meta"></span>
-      </div>
-      <p class="note" id="history-caveat">Runs may measure different source scopes or use different slow thresholds. Compare like-for-like results. Dates show when each summary was first recorded; legacy dates may be unknown.</p>
-      <p class="note">The selected baseline changes only these comparison metrics and the trend marker. Audit tables, KPIs and symbol lookup show the latest run; scatter and coverage regression alerts compare latest with the immediate previous run. Older per-file details are not retained.</p>
+    <div id="history-trend" hidden>
       <h3 id="history-trend-title">Total test duration trend</h3>
       <div id="history-trend-chart"></div>
       <details><summary>Trend values</summary>
