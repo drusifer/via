@@ -382,9 +382,24 @@ def test_loop_over_a_non_empty_literal_stays_unconditional():
     assert info.smells == []
 
 
-def test_analyzer_result_is_a_pure_function_of_the_source():
+def test_analyzer_preserves_oracle_results_across_different_sources_at_the_same_path():
     source = variant_path('conditional_only', 'js').read_text(encoding='utf-8')
-    assert analyze_test_file('a.test.js', source) == analyze_test_file('a.test.js', source)
+    other_source = variant_path('good_assertions', 'js').read_text(encoding='utf-8')
+    expected = _expected(MANIFEST['files']['conditional_only']['rows'])
+    other_expected = _expected(MANIFEST['files']['good_assertions']['rows'])
+    assert expected, 'the primary source needs a non-empty independent oracle'
+    assert other_expected, 'the intervening source needs a non-empty independent oracle'
+    assert other_expected != expected, 'the intervening source must exercise different results'
+
+    first = analyze_test_file('a.test.js', source)
+    assert _actual(first) == expected
+
+    other = analyze_test_file('a.test.js', other_source)
+    assert _actual(other) == other_expected
+    assert _actual(first) == expected, 'analyzing another source must not mutate earlier results'
+
+    repeated = analyze_test_file('a.test.js', source)
+    assert _actual(repeated) == expected
 
 
 # ---------------------------------------------------------------- template tokens (js_test_ids)

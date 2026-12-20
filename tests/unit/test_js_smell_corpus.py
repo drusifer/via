@@ -57,6 +57,7 @@ def test_variant_parses_clean_with_its_own_grammar(base, variant, path, rows):
 
 @pytest.mark.parametrize('base,variant,path,rows', CASES, ids=CASE_IDS)
 def test_every_manifest_title_appears_in_every_variant(base, variant, path, rows):
+    assert rows, f'{base}/{variant} must define at least one oracle row'
     text = path.read_text(encoding='utf-8')
     for row in rows:
         assert _title(row[0]) in text, f'{row[0]!r} missing from {path.name}'
@@ -71,6 +72,7 @@ def test_plain_js_fixture_is_valid_under_the_other_grammars(base, ext, tmp_path)
 
 @pytest.mark.parametrize('base,variant,path,rows', CASES, ids=CASE_IDS)
 def test_manifest_rows_are_well_formed(base, variant, path, rows):
+    assert rows, f'{base}/{variant} must define at least one oracle row'
     ids = [r[0] for r in rows]
     assert len(ids) == len(set(ids))
     for row_id, asserts, smells, shared in rows:
