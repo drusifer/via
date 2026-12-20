@@ -7,6 +7,7 @@ import builtins
 import io
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -391,7 +392,10 @@ def test_a_100k_test_file_imports(project):
 
     assert import_js_contexts(str(project)) == EXIT_SUCCESS
 
-    assert len(runs(project)) == 100_000
+    # Only cardinality is under test; do not transfer/materialize 100,000 status rows.
+    with db(project) as conn:
+        count = conn.execute("SELECT COUNT(*) FROM test_runs WHERE language = 'javascript'").fetchone()[0]
+    assert count == 100_000
 
 
 def test_duplicate_test_ids_across_files_ignore_the_later_file(project, capsys):
@@ -828,10 +832,17 @@ def test_real_js_only_run_imports_tests_edges_and_statuses(coverage_project, tmp
 def test_real_mixed_run_keeps_python_data_intact(coverage_project, tmp_path, capsys):
     project = coverage_project("mixed")
     link_vitest_modules(project / "web")
+    out = tmp_path / "mixed.html"
 
-    rc = run_pipeline(str(project), output_path=str(tmp_path / "m.html"), pytest_args=["tests/", "-q"])
+    rc = run_pipeline(str(project), output_path=str(out), pytest_args=["tests/", "-q"])
 
+    text = capsys.readouterr().out
     assert rc == EXIT_SUCCESS
+    assert len([line for line in text.splitlines() if re.match(r"^\[\d+/\d+\]", line)]) == 6
+    assert "Imported JavaScript test run metadata: 11 tests" in text
+    assert "Note: some JavaScript tests failed" in text
+    assert list((project / ".via" / "js" / "cov").glob("*.json"))
+    assert out.exists()
     py_runs, js_runs = runs(project, "python"), runs(project, "javascript")
     assert py_runs
     assert len(js_runs) == 11

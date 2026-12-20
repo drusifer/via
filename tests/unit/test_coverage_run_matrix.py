@@ -502,22 +502,6 @@ def test_parse_warnings_from_the_index_child_follow_the_step_header_on_a_pipe(co
 # --- real end-to-end runs ---------------------------------------------------------------------
 
 @needs_node
-def test_real_mixed_run_captures_javascript_and_keeps_python(coverage_project, tmp_path, capsys):
-    project = _mixed(coverage_project)
-    out = tmp_path / "mixed.html"
-
-    rc = run_pipeline(str(project), output_path=str(out), pytest_args=["tests/", "-q"])
-
-    text = capsys.readouterr().out
-    assert rc == EXIT_SUCCESS
-    assert len(_steps(text.splitlines())) == 6
-    assert "Imported JavaScript test run metadata: 11 tests" in text
-    assert "Note: some JavaScript tests failed" in text
-    assert list((project / ".via" / "js" / "cov").glob("*.json"))
-    assert out.exists()
-
-
-@needs_node
 def test_real_js_only_run_exits_zero_despite_a_failing_js_test(coverage_project, capsys):
     project = coverage_project("js_only", link_node_modules=True)
 

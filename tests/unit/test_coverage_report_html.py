@@ -293,12 +293,28 @@ def test_different_data_gives_a_different_script_hash():
     assert first != second
 
 
+def _style_rules():
+    """Parse only stylesheet blocks once, preserving selector and declaration order."""
+    css = "\n".join(re.findall(r"<style\b[^>]*>(.*?)</style>", TEMPLATE_HTML, flags=re.S))
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return tuple(
+        (
+            tuple(part.strip() for part in selectors.split(",")),
+            {key.strip(): value.strip() for key, value in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)},
+        )
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    )
+
+
+_STYLE_RULES = _style_rules()
+
+
 def _declarations(selector_part):
     """Merged declarations of every template rule whose selector list contains `selector_part` (later rules win)."""
     merged = {}
-    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", TEMPLATE_HTML, flags=re.S)):
-        if selector_part in [part.strip() for part in selectors.split(",")]:
-            merged.update({k.strip(): v.strip() for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)})
+    for selectors, declarations in _STYLE_RULES:
+        if selector_part in selectors:
+            merged.update(declarations)
     return merged
 
 

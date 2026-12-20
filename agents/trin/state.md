@@ -4,6 +4,7 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
+- **2026-12-20 Slow+Low then merges:** Used saved20:49UTC report (3257rows/140flags/0failures), not rewritten. Exact CSSpair improved21.08s->1.64s with same4assertions; stylesheet rules parsed once. RealindexUAT4p retained:12.79ssetup/.06scall. Real100kimport retained; SQLcount avoids100k-rowmaterialization,8.58->8.30scall (no robust speedclaim). Mixedpipeline2methods->1 preserved every observation and separate noJSrerun (6.28->4.47selapsed). DOMvisibility2methods->1 retained4assertions; JS225p->224p. Details `agents/trin/SLOW_LOW_AND_SUB_MERGES.md`.
 - **2026-12-20 fresh report/oracle guards:** One capture on c4a7e33 generated2026-12-20 18:26UTC (3257rows, JS225p, Python3026p/5f/1s). Five failures depended on checkout-nested TMPDIR; exact default-/tmp rerun5p/2.46s, no full rerun. User-facing flagged totals Py152/JS35; report remains pre-edit. Strengthened analyzer oracle/interleaved-state checks and nonempty corpus row guarantees. Targeted67p/205deselected/2.03s; expected7mutation failures proved guards, mutations removed. Details `agents/trin/FRESH_REPORT_ORACLE_GUARDS.md`.
 - **2026-12-20 Merge Test Method:** Audited61 flagged SUB rows from old report (44Py/17JS;35slow-overlap/26slow-low). Eight candidate methods share verified setup/action and fold to four in3groups: arrow captures3->1, js_only fixture2->1, focused overlap guidance3->2. One old memo case already addressed;52other candidates retained for distinct inputs/contracts or stale JS evidence. Details `agents/trin/MERGE_SUB_TESTS.md`.
 - **2026-12-20 report-driven test-quality slice:** Right-sized the at-depth-cap helper memoization fixture from400,000 calls to321 (hop cap64 + depth256 +1); depth and all original probe/file-size/entry assertions preserved. Separate400k/10k-depth stress fixture untouched. Old completed report measured208.4657s; current normal instrumented targeted run measured0.03s call phase, not a controlled same-environment comparison. Details `agents/trin/REPORT_DRIVEN_TEST_QUALITY.md`.
@@ -12,15 +13,15 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Do not add .mjs scripts to the repo. Earlier Dec17 tmpfs pressure is historical. Keep future capture temporary fixtures outside the checkout: nested build TMPDIR changes database/pytest-root discovery and absolute-path assertions. Preserved dated HTML copies and capture/targeted logs are listed in FRESH_REPORT_ORACLE_GUARDS.md.
 
 ## Current Task
-- **Status:** Fresh report captured with qualified failures; bounded oracle/non-vacuity test improvements verified.
+- **Status:** Slow+Low-first optimization and two verified scenario merges complete; targeted checks pass.
 - **Assigned to:** Trin
-- **Description:** Strengthen report-identified test blind spots using independent oracles and explicit non-empty corpus rows. Browser validation remains with the user.
-- **Progress:** Exactly one full capture finished; old/new pre-edit HTML and logs preserved. Two test files improved after capture. Normal targeted67cases pass; exact5placement-related failure reruns pass. No production/threshold changes, second full report or browser/profiling.
-- **Blockers:** No blocker for this slice. Saved full report still contains5failed rows; do not call the full Python suite clean or infer post-edit flag totals.
+- **Description:** Apply embedded Agent Instructions to Slow+Low first, then verified duplicate fixture/action merges, with no new tests or production changes.
+- **Progress:** Realindex4p unchanged, CSS2p before/after,100k1p before/after, mixed2p->1p, JS225p->224p. Parser budget/width/grammar/depth stress sizes and distinct DOM stale-content cases retained. No full capture, browser or profiling; all builds serial/default temporary directory.
+- **Blockers:** None for this slice. Latest saved report20:49UTC is clean but predates graph-picker fix and these edits; do not claim refreshed flags or a new full-suite result.
 
 ## Next Steps
-- **Immediate next action:** Hand scoped oracle-guard commit, fresh report metrics and failure qualifications to conductor/Morpheus. No tests remain running.
-- **Then:** User handles browser validation. Do not automatically run another full report; latest report is2026-12-20 18:26UTC and predates these guard edits. Broader gate closure requires explicit qualified evidence, not wrapper exit0 alone.
+- **Immediate next action:** Hand scoped Slow+Low/merge commit and measured rationale to conductor/Morpheus. No tests remain running.
+- **Then:** User handles browser validation. Keep20:49UTC report untouched; no automatic full capture or flag claims. Any optimization of the real-index endpoint itself is separate production work, not test fakery.
 
 ---
 *Last updated: 2026-12-20*

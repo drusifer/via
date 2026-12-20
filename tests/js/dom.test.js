@@ -138,18 +138,14 @@ async function getModule() {
 describe('showLoading', () => {
   beforeEach(createFixture);
 
-  it('makes #loading visible', async () => {
+  it('shows #loading and hides the initial, empty and error states', async () => {
     const { showLoading } = await getModule();
-    showLoading();
-    expect(document.getElementById('loading').style.display).toBe('block');
-  });
-
-  it('hides #initial-state, #empty-state and #error-state', async () => {
-    const { showLoading } = await getModule();
+    document.getElementById('loading').style.display = 'none';
     document.getElementById('initial-state').style.display = 'block';
     document.getElementById('empty-state').style.display = 'block';
     document.getElementById('error-state').style.display = 'block';
     showLoading();
+    expect(document.getElementById('loading').style.display).toBe('block');
     expect(document.getElementById('initial-state').style.display).toBe('none');
     expect(document.getElementById('empty-state').style.display).toBe('none');
     expect(document.getElementById('error-state').style.display).toBe('none');
