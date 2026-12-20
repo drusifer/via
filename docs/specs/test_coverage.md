@@ -61,6 +61,16 @@ Callbacks, deeper nested functions, class-field arrows, generators, prototype as
 
 After an extraction upgrade, the index compares stored per-language parser versions and re-parses changed languages even when source mtimes are unchanged. Legacy JS indexes are refreshed once; Python is unchanged by this upgrade. If an individual file fails during that refresh, it can retain old symbols until it changes or you run `via index --force`. See [ADR-30-1](../DECISIONS.md#adr-30-1-shared-bounded-extraction-of-js-module-pattern-symbols) for bounds, identity rules and migration details.
 
+### Comparing runs over time
+
+The report's **Before vs. After** section can use an older saved run as **Before**. **After** always shows the latest run in the report. The default baseline is the previous run. The duration trend helps put that comparison in context. When the source scope changes, check the scope notice before interpreting the numbers.
+
+VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. Historical summaries support the comparison and trend. The test table and symbol lookup still describe the latest run. The detailed scatter and coverage regressions use the latest and immediately previous runs. Reports opened as standalone HTML include the history available when they were generated. Legacy runs without a recorded date appear as undated.
+
+### Reviewing `SUB` overlap results
+
+`SUB` means the named faster test covers every measured element of the flagged test. Compare the setup, inputs, action, and assertions before merging. If the two tests perform the same action from the same state, run it once and keep each distinct assertion. Keep different scenarios as separate cases, using parameterization or a shared setup helper where appropriate. For JavaScript, VIA compares covered symbols, so even equal coverage sets can hide different paths through a function.
+
 ### Parse warnings and `.tsx`
 
 `.tsx` files with JSX are parsed with the TSX grammar (`.ts` keeps the plain TypeScript grammar), so React components index with their functions and classes. A file that still fails to parse is indexed with whatever symbols were recovered and listed once at the end of `via index` (and in step 1 of `via coverage run`) as `Parse warnings: <N> file(s)` followed by `  <path>: syntax error near line <L>`, at most 20 lines; the report header shows the same count. It does not change the exit code.
