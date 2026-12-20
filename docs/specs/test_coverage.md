@@ -63,9 +63,9 @@ After an extraction upgrade, the index compares stored per-language parser versi
 
 ### Comparing runs over time
 
-The report's **Before vs. After** section can use an older saved run as **Before**. **After** always shows the latest run in the report. The default baseline is the previous run. The duration trend helps put that comparison in context. When the source scope changes, check the scope notice before interpreting the numbers.
+Use the baseline picker above the **Duration vs. Symbols Covered** graph to select **Before** for the graph, **Before vs. After** table, and duration trend. **After** always shows the latest run, and the default baseline is the previous run. When the source scope changes, check the scope notice before interpreting the numbers.
 
-VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. Historical summaries support the comparison and trend. The test table and symbol lookup still describe the latest run. The detailed scatter and coverage regressions use the latest and immediately previous runs. Reports opened as standalone HTML include the history available when they were generated. Legacy runs without a recorded date appear as undated.
+VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. The graph can show a historical baseline when its per-test points are available. Older summaries without those points remain available in the comparison table and trend. The test table and symbol lookup describe the latest run, and coverage regression alerts compare it with the immediately previous run. Standalone HTML includes the history available when the report was generated. Legacy runs without a recorded date appear as undated.
 
 ### Reviewing `SUB` overlap results
 
