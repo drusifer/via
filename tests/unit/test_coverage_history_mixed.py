@@ -203,6 +203,9 @@ def test_two_unified_runs_record_languages_and_notice_a_scope_change(root):  # n
     assert set(cmp["by_lang"]) == {"python", "javascript"}
     assert "source scope changed (was Python: app; JavaScript: src," in cmp["source_scope"]["message"]
     assert second["source_scope"] == {"python": "app", "javascript": "src, lib"}
+    retained = second["coverage"]["history"]["runs"][-1]
+    assert retained["coverage_by_lang"]["python"]["kind"] == "module"
+    assert retained["coverage_by_lang"]["javascript"]["kind"] == "symbol"
 
 
 # --- the history file is untrusted input (Switch P4-1) ------------------------------------------

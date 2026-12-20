@@ -18,6 +18,7 @@ import math
 import os
 import re
 import stat
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
@@ -27,11 +28,13 @@ from via.core.untrusted_json import UntrustedJsonError, is_clean_string, load_un
 HISTORY_FILE = 'coverage_history.json'
 LEGACY_SCOPE = 'not recorded'
 _WORKER_FILE = re.compile(r'[0-9]+-[0-9a-f]+\.json')
+_RECORDED_DATE = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z')
 _LANGUAGE_NAMES = {'python': 'Python', 'javascript': 'JavaScript'}
 _WHOLE_PROJECT = 'whole project'
 _MAX_FINGERPRINT_FILE = 16 * 1024 * 1024
 MAX_HISTORY_BYTES = 16 * 1024 * 1024
 MAX_HISTORY_ITEMS = 200_000
+MAX_RETAINED_RUNS = 20
 _FLAGS = frozenset({
     'failed', 'slow-zero', 'slow-low', 'slow-overlap', 'slow-0uniq', 'mocks-only', 'smelly-assert', 'ok', 'skipped',
 })
@@ -40,7 +43,10 @@ _COUNT_FIELDS = ('slow_count', 'flagged_count', 'total_tests', 'covered_symbols'
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _clean_scatter(value: Any) -> List[List[Any]]:
@@ -101,6 +107,81 @@ def _clean_snapshot(raw: Any) -> Optional[Dict[str, Any]]:
     return snap
 
 
+def _valid_metric(value: Any, rate: bool = False) -> bool:
+    return _is_number(value) and value >= 0 and (not rate or value <= 100)
+
+
+def _recorded_date(recorded: Any) -> Optional[str]:
+    try:
+        if not isinstance(recorded, str) or not _RECORDED_DATE.fullmatch(recorded):
+            raise ValueError
+        datetime.fromisoformat(recorded[:-1] + '+00:00')
+    except ValueError:
+        return None
+    return recorded
+
+
+def _clean_coverage_summaries(coverage: Any) -> Dict[str, Any]:
+    clean = {}
+    if not isinstance(coverage, dict):
+        return clean
+    for lang in _LANGUAGE_NAMES:
+        entry = coverage.get(lang)
+        if isinstance(entry, dict) and entry.get('kind') in ('module', 'symbol'):
+            clean[lang] = {'kind': entry['kind']}
+            clean[lang].update({
+                key: entry[key] for key in ('cov_pct', 'covered_symbols')
+                if _valid_metric(entry.get(key), rate=key == 'cov_pct')
+            })
+    return clean
+
+
+def _clean_summary(raw: Any) -> Optional[Dict[str, Any]]:
+    """A small aggregate only; older runs never retain test, file or symbol rows."""
+    if not isinstance(raw, dict) or not _valid_metric(raw.get('total_dur')):
+        return None
+    summary = {
+        key: raw[key] for key in (*_NUMBER_FIELDS, *_COUNT_FIELDS)
+        if _valid_metric(raw.get(key), rate=key == 'cov_pct')
+    }
+    summary['recorded_at'] = _recorded_date(raw.get('recorded_at'))
+    by_lang = _clean_by_lang(raw.get('by_lang'))
+    if by_lang:
+        summary['by_lang'] = by_lang
+    scope = raw.get('source_scope')
+    if isinstance(scope, dict):
+        summary['source_scope'] = {key: scope[key] for key in _LANGUAGE_NAMES if is_clean_string(scope.get(key), 2048)}
+    coverage = _clean_coverage_summaries(raw.get('coverage_by_lang'))
+    if coverage:
+        summary['coverage_by_lang'] = coverage
+    return summary
+
+
+def _summary(snapshot: Dict[str, Any], recorded_at: Optional[str] = None) -> Dict[str, Any]:
+    raw = {**snapshot, 'recorded_at': recorded_at}
+    if not raw.get('by_lang'):
+        raw['by_lang'] = _prev_by_lang(snapshot)
+    return _clean_summary(raw) or {}
+
+
+def _summary_matches(snapshot: Dict[str, Any], summary: Dict[str, Any]) -> bool:
+    """Match the authoritative latest pair without borrowing a timestamp from a different summary."""
+    keys = (*_NUMBER_FIELDS, *_COUNT_FIELDS, 'by_lang', 'source_scope')
+    expected = _summary(snapshot)
+    return all(expected.get(key) == summary.get(key) for key in keys)
+
+
+def _retained_runs(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    prev, cur = state.get('previous'), state.get('current')
+    runs = state.get('runs') or [_summary(s) for s in (prev, cur) if isinstance(s, dict)]
+    if isinstance(cur, dict):
+        if not runs or not _summary_matches(cur, runs[-1]):
+            runs.append(_summary(cur))
+        if isinstance(prev, dict) and (len(runs) < 2 or not _summary_matches(prev, runs[-2])):
+            runs.insert(len(runs) - 1, _summary(prev))
+    return runs
+
+
 def read_state(root: Path) -> Dict[str, Any]:
     """The history file as `{current_hash, current, previous}`; anything unreadable or malformed is "no history".
 
@@ -114,17 +195,23 @@ def read_state(root: Path) -> Dict[str, Any]:
     if not isinstance(raw, dict):
         return {}
     digest = raw.get('current_hash')
-    return {
+    state = {
         'current_hash': digest if is_clean_string(digest, 64) else None,
         'current': _clean_snapshot(raw.get('current')),
         'previous': _clean_snapshot(raw.get('previous')),
     }
+    if isinstance(raw.get('runs'), list):
+        state['runs'] = [run for item in raw['runs'][-MAX_RETAINED_RUNS:] if (run := _clean_summary(item)) is not None]
+    return state
 
 
 def _write_state(root: Path, state: Dict[str, Any]) -> None:
     """Write the history without following links; a refusal only means no history is kept this run."""
     try:
-        write_via_file(root, (HISTORY_FILE,), json.dumps(state))
+        encoded = json.dumps(state, separators=(',', ':'))
+        if len(encoded.encode('utf-8')) > MAX_HISTORY_BYTES:
+            return  # Keep any existing readable history rather than writing a file the next run refuses.
+        write_via_file(root, (HISTORY_FILE,), encoded)
     except (UnsafePathError, OSError):
         pass
 
@@ -328,6 +415,7 @@ def update_history(
     covered_keys: Set[str],
     kpis_by_lang: Optional[Dict[str, Dict[str, Any]]] = None,
     source_scope: Optional[Dict[str, str]] = None,
+    coverage_by_lang: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Compare against the prior run idempotently (rotates the snapshot only when the fingerprint changes)."""
     state = read_state(root)
@@ -353,24 +441,39 @@ def update_history(
         'scatter_points': scatter_pts,
         'by_lang': by_lang,
         'source_scope': dict(source_scope) if source_scope else None,
+        'coverage_by_lang': coverage_by_lang or {},
     }
     prev = state.get('previous')
     cur = state.get('current')
+    runs = _retained_runs(state)
     if state.get('current_hash') != fingerprint_value:
         if cur:
             prev = cur
+        runs.append(_summary(snapshot, datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')))
+        runs = runs[-MAX_RETAINED_RUNS:]
         state = {
             'current_hash': fingerprint_value,
             'current': snapshot,
             'previous': prev,
+            'runs': runs,
         }
         _write_state(root, state)
     elif not (cur and cur.get('scatter_points') and cur.get('file_durations')):
         state['current'] = snapshot
         _write_state(root, state)
 
+    if runs:
+        # Rendering the same capture can refresh aggregate metrics without inventing another dated run.
+        runs = [*runs[:-1], _summary(snapshot, runs[-1].get('recorded_at'))]
     if not isinstance(prev, dict) or not prev:
-        return _no_previous()
-    return build_comparison(
-        prev, cov_pct, kpis, flagged_count, file_durs, all_keys, covered_keys, by_lang, source_scope,
-    )
+        result = _no_previous()
+    else:
+        result = build_comparison(
+            prev, cov_pct, kpis, flagged_count, file_durs, all_keys, covered_keys, by_lang, source_scope,
+        )
+    if len(runs) > 1:
+        result['history'] = {
+            'runs': runs[-MAX_RETAINED_RUNS:],
+            'previous_retained': isinstance(prev, dict) and _summary_matches(prev, runs[-2]),
+        }
+    return result

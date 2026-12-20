@@ -166,6 +166,9 @@
     const cov = DATA.coverage || {};
     const covByLang = DATA.coverage_by_lang || { python: { kind: 'module', ...cov } };
     const cmp = cov.comparison || null;
+    const history = cov.history && Array.isArray(cov.history.runs)
+      ? cov.history.runs.slice(-20).filter(r => r && typeof r === 'object' && Number.isFinite(r.total_dur)) : [];
+    let baselineIndex = history.length - 2;
     const regs = cov.newly_uncovered || [];
     const languages = (Array.isArray(DATA.languages) && DATA.languages.length ? DATA.languages : [{
       id: 'python', name: 'Python', label: 'Python (pytest)', ran: true, status: 'ran', tests: tests.length,
@@ -646,8 +649,116 @@
       fill($('reg-list'), ...shown.map(r => el('li', { text: r })));
     }
 
+    const recordedRun = (run, index) => `Run ${index + 1} — ${run.recorded_at || 'date not recorded'}`;
+    const historyValue = (run, field) => {
+      const source = state.lang === 'all' ? run : own(run.by_lang || {}, state.lang);
+      const value = source && source[field];
+      return Number.isFinite(value) && value >= 0 ? value : null;
+    };
+    const historyScope = run => {
+      const scope = run.source_scope || {};
+      const langs = state.lang === 'all' ? LANGS : [state.lang];
+      return langs.filter(id => own(scope, id)).map(id => `${LANG_NAME[id]}: ${scope[id]}`).join('; ') || 'not recorded';
+    };
+
+    function renderHistory() {
+      const controls = $('history-controls');
+      controls.hidden = history.length < 2;
+      if (controls.hidden) return;
+      const latest = history.length - 1;
+      const select = $('history-baseline');
+      if (!select.options.length) {
+        history.slice(0, -1).forEach((run, i) => select.appendChild(el('option', { value: i, text: recordedRun(run, i) })));
+      }
+      select.value = String(baselineIndex);
+      $('history-after').textContent = `After: Latest — ${recordedRun(history[latest], latest)}`;
+      $('ba-title').textContent = 'Before vs. After (Selected Run vs. Latest)';
+      const label = state.lang === 'all' ? 'Total test duration' : `${nameOf(state.lang)} test duration`;
+      $('history-trend-title').textContent = `${label} trend`;
+      const values = history.map(run => historyValue(run, 'total_dur'));
+      const max = Math.max(1, ...values.filter(v => v != null));
+      const chart = svg('svg', { viewBox: '0 0 600 140', width: '100%', height: '140', role: 'img',
+        'aria-label': `${label} across ${history.length} retained runs. Selected baseline: ${recordedRun(history[baselineIndex], baselineIndex)}. See Trend values for dates, durations and source scopes.` });
+      const x = i => 36 + i * 528 / latest;
+      const y = value => 108 - (value / max) * 88;
+      chart.appendChild(svg('line', { x1: 36, y1: 108, x2: 564, y2: 108, stroke: 'currentColor' }));
+      values.forEach((value, i) => {
+        if (value == null) return;
+        if (i && values[i - 1] != null) chart.appendChild(svg('line', {
+          x1: x(i - 1), y1: y(values[i - 1]), x2: x(i), y2: y(value), stroke: '#64748b', 'stroke-width': 2,
+        }));
+        chart.appendChild(svg('circle', { cx: x(i), cy: y(value), r: i === baselineIndex || i === latest ? 5 : 3,
+          fill: i === baselineIndex ? '#a855f7' : '#3b82f6', 'data-baseline': String(i === baselineIndex) },
+        svg('title', {}, `${recordedRun(history[i], i)}: ${num(value, 2)}s${i === baselineIndex ? ' (selected baseline)' : i === latest ? ' (latest)' : ''}`)));
+      });
+      chart.appendChild(svg('text', { x: 36, y: 132, fill: 'currentColor', 'font-size': 11 }, 'Oldest retained'));
+      chart.appendChild(svg('text', { x: 564, y: 132, fill: 'currentColor', 'text-anchor': 'end', 'font-size': 11 }, 'Latest'));
+      fill($('history-trend-chart'), chart);
+      const body = clear($('history-trend-data'));
+      history.forEach((run, i) => body.appendChild(el('tr', {},
+        el('td', { text: recordedRun(run, i) + (i === baselineIndex ? ' (Before)' : i === latest ? ' (After: latest)' : '') }),
+        el('td', { class: 'num', text: values[i] == null ? 'Unavailable' : `${num(values[i], 2)}s` }),
+        el('td', { text: historyScope(run) }))));
+    }
+
+    function renderComparisonFiles(deltas) {
+      const body = clear($('ba-files-tbody'));
+      (deltas || []).forEach(f => body.appendChild(el('tr', {},
+        el('td', { class: 'mono', text: f.file }),
+        el('td', { class: 'num', text: `${num(f.before, 1)}s` }),
+        el('td', { class: 'num' }, el('strong', { text: `${num(f.after, 1)}s` })),
+        el('td', { class: 'num' }, badge(`${f.delta > 0 ? '+' : ''}${num(f.delta, 1)}s`, f.delta <= 0 ? 'b-ok' : 'b-zero')))));
+      if (!(deltas || []).length) body.appendChild(el('tr', {}, el('td', { colspan: '4', text: 'No per-file duration changes ≥ 0.5s.' })));
+    }
+
+    function renderHistoryComparison() {
+      const before = history[baselineIndex], after = history[history.length - 1];
+      const body = clear($('ba-metrics-tbody'));
+      const only = state.lang !== 'all';
+      const prefix = only ? nameOf(state.lang) : 'Total Test';
+      const rows = [
+        [`${prefix} Duration`, 'total_dur', 's'],
+        [only ? `${nameOf(state.lang)} slow test time` : 'Slow Test Time', 'slow_dur', 's'],
+        [only ? `${nameOf(state.lang)} flagged tests` : 'Flagged Tests', 'flagged_count', ''],
+        [only ? `${nameOf(state.lang)} tests` : 'Tests', 'total_tests', ''],
+      ];
+      // Use the same visible language label as the immediate-previous comparison.
+      if (only) rows[0][0] = `${nameOf(state.lang)} duration`;
+      const append = (label, b, a, unit, higherIsBetter = false, neutral = false) => {
+        const delta = b == null || a == null ? null : Number((a - b).toFixed(2));
+        const good = delta != null && (higherIsBetter ? delta >= 0 : delta <= 0);
+        body.appendChild(el('tr', {}, el('td', { text: label }),
+          el('td', { class: 'num', text: b == null ? '—' : `${b}${unit}` }),
+          el('td', { class: 'num' }, el('strong', { text: a == null ? '—' : `${a}${unit}` })),
+          el('td', { class: 'num' }, delta == null ? '—' : badge(signed(delta, unit), neutral ? 'b-neutral' : good ? 'b-ok' : 'b-zero'))));
+      };
+      rows.forEach(([label, key, unit]) => append(label, historyValue(before, key), historyValue(after, key), unit, false, key === 'total_tests'));
+      const active = only ? [state.lang] : viewLangs().map(l => l.id);
+      active.forEach(id => {
+        const b = own(before.coverage_by_lang || {}, id), a = own(after.coverage_by_lang || {}, id);
+        const comparable = b && a && b.kind === a.kind;
+        append(`${nameOf(id)} coverage${a && a.kind === 'symbol' ? ' (symbols)' : a && a.kind === 'module' ? ' (Stmt + Branch)' : ''}`,
+          comparable && Number.isFinite(b.cov_pct) ? b.cov_pct : null, a && Number.isFinite(a.cov_pct) ? a.cov_pct : null, '%', true);
+      });
+      const was = historyScope(before), now = historyScope(after);
+      const scope = was !== now ? `source scope changed (was ${was}, now ${now})` : `Source scope: ${now}`;
+      const details = baselineIndex === history.length - 2 && cmp && cov.history.previous_retained === true;
+      $('ba-meta').textContent = `${recordedRun(before, baselineIndex)} → Latest. ${scope}. Unavailable metrics are shown as —.`
+        + (details ? ` ${regsInView().length} coverage regressions vs. immediate previous run.` : ' Per-file details are not retained for this baseline.');
+      body.appendChild(el('tr', {}, el('td', { colspan: '4', role: 'status', text: scope })));
+      $('ba-files-panel').hidden = !details;
+      if (details) renderComparisonFiles(cmp.file_deltas);
+    }
+
     function renderComparison() {
       const card0 = $('before-after-card');
+      renderHistory();
+      if (history.length > 1) {
+        card0.style.display = 'block';
+        renderHistoryComparison();
+        return;
+      }
+      $('ba-files-panel').hidden = false;
       if (!cmp) { card0.style.display = 'none'; return; }
       card0.style.display = 'block';
       const sc = cmp.source_scope;
@@ -710,15 +821,7 @@
       if (sc && sc.changed) {
         body.appendChild(el('tr', {}, el('td', { colspan: '4', role: 'status', text: sc.message })));
       }
-      const fbody = clear($('ba-files-tbody'));
-      (cmp.file_deltas || []).forEach(f => fbody.appendChild(el('tr', {},
-        el('td', { class: 'mono', text: f.file }),
-        el('td', { class: 'num', text: `${num(f.before, 1)}s` }),
-        el('td', { class: 'num' }, el('strong', { text: `${num(f.after, 1)}s` })),
-        el('td', { class: 'num' }, badge(`${f.delta > 0 ? '+' : ''}${num(f.delta, 1)}s`, f.delta <= 0 ? 'b-ok' : 'b-zero')))));
-      if (!(cmp.file_deltas || []).length) {
-        fbody.appendChild(el('tr', {}, el('td', { colspan: '4', text: 'No per-file duration changes ≥ 0.5s.' })));
-      }
+      renderComparisonFiles(cmp.file_deltas);
     }
 
     // ---- symbol lookup -------------------------------------------------------------------------
@@ -1044,6 +1147,14 @@
         win.setTimeout(() => { copyPlaybook.textContent = 'Copy Instructions'; }, 1500);
       } catch (_) {
         copyPlaybook.textContent = 'Copy unavailable';
+      }
+    });
+
+    $('history-baseline').addEventListener('change', () => {
+      const next = Number($('history-baseline').value);
+      if (Number.isInteger(next) && next >= 0 && next < history.length - 1) {
+        baselineIndex = next;
+        renderComparison();
       }
     });
 

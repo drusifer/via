@@ -479,6 +479,7 @@ def build_unified_quality_data(
     covered_keys: Set[str] = set().union(*(a.sym_net['covered_keys'] for a in active))
     scope = {e['id']: e['source_scope'] for e in entries if e['source_scope']} or None
 
+    coverage_by_lang = {a.adapter.language: _coverage_summary(a) for a in active}
     if update_history:
         diff = coverage_history.update_history(
             root,
@@ -491,11 +492,11 @@ def build_unified_quality_data(
             covered_keys,
             kpis_by_lang=kpis_by_lang,
             source_scope=scope,
+            coverage_by_lang=coverage_by_lang,
         )
     else:
         diff = coverage_history.no_history()
 
-    coverage_by_lang = {a.adapter.language: _coverage_summary(a) for a in active}
     coverage_summary = {**coverage_by_lang[primary.adapter.language], **diff}
     coverage_summary.pop('kind')
     prod_rows = [{**r, 'lang': a.adapter.language} for a in active for r in a.sym_net['prod_rows']]

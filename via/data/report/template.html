@@ -384,13 +384,27 @@
     <div class="scatter-box" id="scatter-box">
       <div id="scatter-tip"></div>
     </div>
-    <div class="note">X-axis uses log scale (1ms &rarr; 10s) shared across Before/After. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the audit table.</div>
+    <div class="note">X-axis uses log scale (1ms &rarr; 10s) shared across Before/After. Before is the immediate previous run; After is the latest run. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the audit table.</div>
   </div>
 
   <div class="card" id="before-after-card" style="display:none">
     <div class="section-head">
-      <h2>Before vs. After (vs. Previous Run)</h2>
-      <span class="meta" id="ba-meta"></span>
+      <h2 id="ba-title">Before vs. After (vs. Previous Run)</h2>
+      <span class="meta" id="ba-meta" role="status" aria-live="polite"></span>
+    </div>
+    <div id="history-controls" hidden>
+      <div class="controls">
+        <label for="history-baseline">Before: compare an older run</label>
+        <select id="history-baseline" aria-describedby="history-caveat"></select>
+        <span id="history-after" class="meta"></span>
+      </div>
+      <p class="note" id="history-caveat">Runs may measure different source scopes or use different slow thresholds. Compare like-for-like results. Dates show when each summary was first recorded; legacy dates may be unknown.</p>
+      <p class="note">The selected baseline changes only these comparison metrics and the trend marker. Audit tables, KPIs and symbol lookup show the latest run; scatter and coverage regression alerts compare latest with the immediate previous run. Older per-file details are not retained.</p>
+      <h3 id="history-trend-title">Total test duration trend</h3>
+      <div id="history-trend-chart"></div>
+      <details><summary>Trend values</summary>
+        <div class="tbl-wrap"><table><thead><tr><th>Recorded run</th><th class="num">Duration</th><th>Source scope</th></tr></thead><tbody id="history-trend-data"></tbody></table></div>
+      </details>
     </div>
     <div class="gaps-grid">
       <div>
@@ -410,8 +424,8 @@
           </table>
         </div>
       </div>
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px">Biggest Per-File Runtime Changes</div>
+      <div id="ba-files-panel">
+        <div class="kpi-label" style="margin-bottom:6px">Biggest Per-File Runtime Changes (Latest vs. Immediate Previous)</div>
         <div class="tbl-wrap">
           <table>
             <colgroup>
@@ -598,29 +612,44 @@
     <p class="note" style="margin-top:0">Follow this repeatable workflow when using this report to speed up and harden a test suite without losing validation coverage:</p>
     <h3>1. Triage by Signal (Worst ROI First)</h3>
     <ol>
-      <li><strong><code>SLOW + 0 COV</code></strong> — Confirm whether the test spawns an uninstrumented subprocess (enable <code>coverage.py</code> <code>parallel = true</code>, <code>sigterm = true</code>, <code>patch = ["subprocess"]</code>, and per-test context propagation) or truly exercises no production code.</li>
-      <li><strong><code>SLOW + LOW</code></strong> — Inspect for blind <code>time.sleep()</code> calls, slow server shutdown loops (e.g. <code>serve_forever(poll_interval=0.5)</code>), repeated heavy DB/index/HTTP setup, or unnecessary disk SQLite I/O.</li>
+      <li><strong><code>SLOW + 0 COV</code></strong> — Confirm whether production code runs outside the captured process or source scope, whether asynchronous work was awaited, or whether the test truly exercises no production code. Check the runner-specific guidance below before changing assertions.</li>
+      <li><strong><code>SLOW + LOW</code></strong> — Inspect for arbitrary delays, slow server shutdown loops, repeated heavy DB/index/HTTP setup, or unnecessary disk I/O.</li>
       <li><strong><code>SLOW + OVERLAP</code> / <code>SLOW + 0 UNIQ</code></strong> — Compare against the named faster neighbor and <strong>Asserts</strong> column. <em>Never delete a test solely because <code>Unique = 0</code></em>; different assertions on the same branches still validate distinct contracts.</li>
+      <li><strong><code>SUB</code> is a comparison hint, not a deletion verdict:</strong> This test's captured coverage is a subset of the named faster peer's coverage; equal sets also qualify. Python compares branch arcs; JavaScript/TypeScript compares covered symbols, which can conceal different executed lines. Never rely on SUB alone.</li>
       <li><strong><code>MOCKS ONLY</code></strong> — Tests using mocks while covering <code>0</code> symbols in their imported project modules; check for hollow tests asserting only mock wiring.</li>
       <li><strong><code>Smelly Asserts</code></strong> — Static AST checks for false-green tests, for Python and JavaScript (Vitest): <code>TAUTOLOGY</code> (<code>assert True</code> / <code>x == x</code>; JS <code>expect(x).toBe(x)</code>), <code>BROAD RAISES</code> (<code>pytest.raises(Exception)</code> without <code>match=</code>; JS <code>toThrow(Error)</code> with no message), <code>SWALLOWED</code> (assert inside a broad <code>try/except</code> or a <code>catch</code> that never rethrows), <code>LOOP/IF ONLY</code> (all assertions inside <code>for</code>/<code>if</code>/<code>catch</code> or a callback that never runs, with no non-empty guard), <code>NO ASSERTS</code> (0 assertions), <code>MOCK ASSERTS</code> (only <code>mock.assert_called*</code> / <code>toHaveBeenCalled*</code> with zero value checks), and two JavaScript-only smells: <code>NO MATCHER</code> (an <code>expect(...)</code> that never reaches a matcher call, e.g. <code>expect(add(1, 2))</code>, so it asserts nothing) and <code>NOT-THROW ONLY</code> (every assertion is <code>.not.toThrow()</code>, which only proves nothing was thrown).</li>
     </ol>
     <h3>2. Apply Fixes in Order of Preference</h3>
     <ol>
       <li><strong>Check symbol coverage before touching a test:</strong> Use the <em>Symbol &rarr; Covering Tests Lookup</em> above (or <code>via -mg '*' --via covers -mg '&lt;symbol&gt;' -n 0</code> / <code>--via covered-by -mg '*&lt;test&gt;*'</code>) to verify what another fast test already guards.</li>
-      <li><strong>Harden smelly assertions (don't silence them):</strong> Add <code>assert len(items) &gt; 0</code> before dynamic loops (<code>LOOP/IF ONLY</code>); use <code>with pytest.raises(ConcreteError, match=...)</code> instead of <code>try/except</code> or bare <code>Exception</code> (<code>BROAD RAISES</code>); assert an observable post-condition (DB state, <code>caplog</code>, flag, or spy) even on <code>*_is_safe</code> / <code>*_does_not_raise</code> tests (<code>NO ASSERTS</code>); pair <code>assert_called*</code> with a real behavioral assertion (<code>MOCK ASSERTS</code>). In JavaScript, finish every <code>expect(...)</code> with a matcher, e.g. <code>expect(add(1, 2)).toBe(3)</code> (<code>NO MATCHER</code>), and replace a lone <code>.not.toThrow()</code> with a check of the result or side effect, or <code>toThrow('message')</code> for the error case (<code>NOT-THROW ONLY</code>).</li>
+      <li><strong>Harden smelly assertions (don't silence them):</strong> Guard dynamic loops with a non-empty check (<code>LOOP/IF ONLY</code>); require a specific error type/message (<code>BROAD RAISES</code>); assert observable return values, saved state, events or logs (<code>NO ASSERTS</code>); pair mock-call checks with real behavioral assertions (<code>MOCK ASSERTS</code>). Finish every expectation with a matcher (<code>NO MATCHER</code>), and replace a lone no-throw assertion with an observable result or side-effect check (<code>NOT-THROW ONLY</code>).</li>
       <li><strong>Prefer lower-resource equivalents:</strong> Test pure logic in-process with <code>:memory:</code> SQLite or direct function calls instead of booting HTTP servers or OS subprocesses when process boundaries are not under test.</li>
-      <li><strong>Replace blind sleeps with event-driven waits:</strong> Launch subprocesses unbuffered (<code>python -u</code>) and wait on a condition/log line (e.g. <code>"Watching"</code>, <code>"Re-indexed:"</code>) rather than fixed delays. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.</li>
-      <li><strong>Reuse expensive resources safely (prefer live sessions over pre-fetched snapshots):</strong> Share one <code>scope="class"</code> or <code>scope="module"</code> live server, session, indexed project, or daemon while keeping each test's actual request/operation inside the test body. Avoid pre-fetching multiple test responses into one snapshot dict in a fixture &mdash; snapshot fixtures attribute all coverage and setup failures to the first test and leave sibling tests with <code>0</code> covered symbols.</li>
+      <li><strong>Replace blind sleeps with event-driven waits:</strong> Await a bounded readiness event, promise or observable condition instead of a fixed delay. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.</li>
+      <li><strong>Reuse expensive resources safely (prefer live sessions over pre-fetched snapshots):</strong> Share a live server, session, indexed project or daemon only when isolation allows it, while keeping each test's actual request/operation inside its test body. Avoid pre-fetching multiple responses into one fixture snapshot &mdash; setup coverage and failures can be attributed to the first test, leaving siblings with <code>0</code> covered symbols.</li>
       <li><strong>Prevent shared-resource flakiness (mandatory):</strong> Only share fixtures across strictly read-only tests, OR isolate side effects using disjoint target files plus output-buffer slicing (<code>mark()</code> / <code>output_since(mark)</code>) so no test can pass on an earlier test's output. Keep mutating, lifecycle, and shutdown tests isolated per test.</li>
       <li><strong>Don't mock away real production bottlenecks:</strong> If a single shared-fixture call stays slow (e.g. a multi-second query against a real index), profile the production code rather than faking it out.</li>
-      <li><strong>Delete only proven duplicates:</strong> Remove a test only when a faster test already covers the same branch arcs <em>and</em> checks the same assertions (confirm via AST review or targeted mutation testing on the covered functions).</li>
+      <li><strong>Apply Merge Test Method to a SUB pair:</strong> Compare fixture state and inputs, the action under test, and all assertions. For an identical scenario, merge the repeated setup/action and retain every distinct assertion with useful failure diagnostics. Parameterize input variants or extract shared setup when scenarios differ; keep distinct contracts as separate cases.</li>
+      <li><strong>Delete only proven duplicates:</strong> Require equivalent scenarios and behavioral assertions, supported by source review or targeted mutation testing. Matching Python branch arcs or JavaScript covered-symbol sets is supporting evidence, never proof of equivalent assertions.</li>
     </ol>
     <h3>3. Verify Idempotently &amp; Know When to Stop</h3>
     <ol>
-      <li>Run targeted modified files with <code>--durations=15</code> and confirm zero failures and zero pytest deprecation warnings (use <code>@classmethod</code> under <code>@pytest.fixture(scope="class")</code>).</li>
-      <li>Re-run the full self-contained, idempotent coverage pipeline (<code>via coverage run</code>: clean <code>.coverage*</code> shards &rarr; <code>via index .</code> &rarr; <code>pytest --cov-branch --cov-context=test</code> &rarr; <code>via coverage import-contexts</code> &rarr; <code>via coverage report</code>).</li>
-      <li>Confirm wall-clock time and flagged test counts dropped with <strong>0% coverage loss</strong> and <strong>0 regressions</strong>. Once <code>Smelly Asserts = 0</code>, <code>Slow + 0 Cov = 0</code>, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.</li>
+      <li>Run the modified cases first, inspect per-test durations, and confirm zero failures and no new runner warnings. Verify the regression guard can still detect the defect; a smaller fixture must preserve that evidence.</li>
+      <li>At a verification checkpoint, run <code>via coverage run</code> to index sources, capture the available pytest/Vitest runs, import per-test coverage and generate this report. Check which languages actually ran before interpreting a change.</li>
+      <li>Compare duration, flagged counts and coverage under equivalent source scopes and thresholds; investigate any coverage loss or regression, and confirm every distinct behavioral assertion survived. Once <code>Smelly Asserts = 0</code>, <code>Slow + 0 Cov = 0</code>, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.</li>
     </ol>
+    <h3>4. Runner-Specific Examples</h3>
+    <h4>Python (pytest)</h4>
+    <ul>
+      <li>Focus: <code>pytest tests/test_example.py -q --durations=15</code>. For shared read-only resources, choose <code>scope="class"</code> or <code>scope="module"</code>; use <code>@classmethod</code> under <code>@pytest.fixture(scope="class")</code> where required, and isolate mutating/lifecycle tests.</li>
+      <li>Capture child processes with <code>coverage.py</code> <code>parallel = true</code>, <code>sigterm = true</code>, <code>patch = ["subprocess"]</code> and per-test context propagation. Launch with <code>python -u</code> and wait for a readiness log such as <code>"Watching"</code> or <code>"Re-indexed:"</code>; inspect slow shutdown polling such as <code>serve_forever(poll_interval=0.5)</code>.</li>
+      <li>Guard loops with <code>assert len(items) &gt; 0</code>; prefer <code>with pytest.raises(ConcreteError, match=...)</code> over broad catches. Pair <code>mock.assert_called*</code> with a returned-value or saved-state assertion; use <code>caplog</code> to verify relevant logs.</li>
+    </ul>
+    <h4>JavaScript/TypeScript (Vitest)</h4>
+    <ul>
+      <li>Focus: <code>npx vitest run tests/js/report.test.js --reporter=verbose</code>. Await promises or bounded event signals so assertions and coverage include completed work; use <code>await expect(promise).rejects.toThrow(expected)</code> for asynchronous error cases.</li>
+      <li>Use <code>beforeEach</code>/<code>afterEach</code> to reset fixture state, restore mocks and close windows/servers. Reserve shared <code>beforeAll</code> resources for isolated/read-only scenarios, keep tested actions inside each test, and do not treat reused hook output as a fresh observation.</li>
+      <li>Check values with <code>expect(add(1, 2)).toBe(3)</code>, not just <code>toHaveBeenCalled*</code>. Guard loops with <code>expect(items.length).toBeGreaterThan(0)</code>; use <code>expect(fn).toThrow(expected)</code> for a specific error. Complete every matcher, and replace a lone <code>.not.toThrow()</code> with a result or state assertion.</li>
+    </ul>
   </div>
 
   <footer class="tool-footer" id="tool-footer"></footer>
