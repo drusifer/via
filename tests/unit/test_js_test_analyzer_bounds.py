@@ -542,14 +542,16 @@ def test_many_distinct_deep_scopes_with_hooks_retain_a_bounded_number_of_label_e
     assert all(info.asserts == 1 for info in entries.values())
 
 
-def test_four_hundred_thousand_helper_calls_in_a_leaf_at_the_depth_cap_finish_fast(monkeypatch):
-    """Bounded by work, not by wall time: a 60 s clock flaked on a memory-starved box (Sprint 30 UAT).
+def test_repeated_helper_calls_at_the_depth_cap_share_one_bounded_lookup(monkeypatch):
+    """One more call than the probe budget detects uncached lookups without a huge parse fixture.
 
-    Every call to `a` shares one memoised scope-chain lookup, so the number of scope probes is a small
-    constant of the nesting depth however many calls the leaf makes; a lookup per call would be 400,000.
+    The global helper is beyond the hop cap, so this also checks that an unsuccessful lookup is
+    memoised. Even one scope probe per uncached call exceeds the unchanged bound; the separate
+    over-depth test below retains the 400,000-call stress fixture.
     """
     cap = analyzer_module.MAX_SCOPE_DEPTH
-    calls = 'a();' * 400_000
+    probe_budget = analyzer_module.MAX_HELPER_HOPS + cap
+    calls = 'a();' * (probe_budget + 1)
     source = (
         'function a() { expect(1).toBe(1); }\n'
         + "describe('d', () => {" * cap
