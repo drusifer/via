@@ -853,22 +853,28 @@ describe('comparison card follows the language filter (Gate 4 B2)', () => {
 
 describe('Morpheus and Smith review items', () => {
   const JS_OVERLAP = 'JavaScript overlap compares covered functions, not lines; it can over-report overlap. Check the neighbour before deleting.';
+  const FIXTURE_GUIDANCE = 'Check Asserts & the named faster neighbor before deleting — high overlap with distinct assertions is a fixture-sharing candidate.';
 
-  it('warns that JavaScript overlap compares functions, in the All and JS views', () => {
+  it('N2: keeps fixture-sharing guidance and the JS overlap warning scoped to each view', () => {
     const r = focus(mixed(), ['renderOverlapNotes']);
 
     expect(r.$('#overlap-js-note').hidden).toBe(false);
     expect(r.text('#overlap-js-note')).toBe(JS_OVERLAP);
     expect(ViaReport.JS_OVERLAP_NOTE).toBe(JS_OVERLAP);
+    expect(r.text('#overlap-note').endsWith(FIXTURE_GUIDANCE), 'All-view fixture-sharing guidance').toBe(true);
     r.view('javascript');
     expect(r.$('#overlap-js-note').hidden).toBe(false);
+    expect(r.text('#overlap-note').endsWith(FIXTURE_GUIDANCE), 'JS-view fixture-sharing guidance').toBe(true);
     r.view('python');
     expect(r.$('#overlap-js-note').hidden).toBe(true);
     expect(r.text('#overlap-js-note')).toBe('');
   });
 
-  it('does not show the JavaScript overlap warning in a Python-only report or when JS has no data', () => {
-    expect(focus(pythonOnly(), ['renderOverlapNotes']).$('#overlap-js-note').hidden).toBe(true);
+  it('N2: keeps Python guidance without a JS warning in Python-only or no-JS-data reports', () => {
+    const py = focus(pythonOnly(), ['renderOverlapNotes']);
+    expect(py.$('#overlap-js-note').hidden, 'Python-only report must have no JS warning').toBe(true);
+    expect(py.text('#overlap-note')).toMatch(/^Overlap \(branches\) = highest Jaccard similarity \(or strict subset SUB\) against a faster test\. /);
+    expect(py.text('#overlap-note').endsWith(FIXTURE_GUIDANCE), 'Python-only fixture-sharing guidance').toBe(true);
     const none = focus(mixed({ languages: { javascript: { ran: false, status: 'no-data', tests: 0, reason: 'disabled' } } }), ['renderOverlapNotes']);
     expect(none.$('#overlap-js-note').hidden).toBe(true);
   });
@@ -1033,19 +1039,6 @@ describe('empty audit table and counts (Sprint 29 Phase 4: N1, N2, N4)', () => {
 
     expect(r.rows()).toHaveLength(2);
     expect(r.$('#empty-state')).toBeNull();
-  });
-
-  it('N2: the overlap note keeps the fixture-sharing sentence in every view', () => {
-    const tail = 'Check Asserts & the named faster neighbor before deleting — high overlap with distinct assertions is a fixture-sharing candidate.';
-    const py = focus(pythonOnly(), ['renderOverlapNotes']);
-    expect(py.text('#overlap-note')).toMatch(/^Overlap \(branches\) = highest Jaccard similarity \(or strict subset SUB\) against a faster test\. /);
-    expect(py.text('#overlap-note').endsWith(tail)).toBe(true);
-
-    const mix = focus(mixed(), ['renderOverlapNotes']);
-    expect(mix.text('#overlap-note').endsWith(tail)).toBe(true);
-    mix.view('javascript');
-    expect(mix.text('#overlap-note').endsWith(tail)).toBe(true);
-    expect(mix.$('#overlap-js-note').hidden).toBe(false);
   });
 
   it('N4: the header and blended line show the skipped delta so the total adds up to the All filter', () => {

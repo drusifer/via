@@ -416,21 +416,13 @@ def _arrow_project(tmp_path):
             if tid.startswith("tests/arrows")}
 
 
-def test_a_called_single_line_expression_arrow_records_its_line(tmp_path):
+def test_arrow_capture_records_each_called_body_without_unrelated_lines(tmp_path):
     lines = _arrow_project(tmp_path)
 
-    assert 1 in lines["one"]
-    assert 8 in lines["dollar"]
-
-
-def test_a_called_multi_line_expression_arrow_records_its_expression_line(tmp_path):
-    assert 3 in _arrow_project(tmp_path)["multi"]
-
-
-def test_uncalled_arrows_and_unrelated_tests_record_nothing(tmp_path):
-    lines = _arrow_project(tmp_path)
-
-    assert lines["nothing"] == []
-    assert 7 not in lines["one"]
-    assert 1 not in lines["multi"]
-    assert 5 in lines["block"]
+    assert 1 in lines["one"], "single-line expression body was not credited"
+    assert 8 in lines["dollar"], "the dollar-named arrow body was not credited"
+    assert 3 in lines["multi"], "multi-line expression body was not credited"
+    assert lines["nothing"] == [], "the test calling no arrow received arrow coverage"
+    assert 7 not in lines["one"], "an uncalled arrow leaked into single-line coverage"
+    assert 1 not in lines["multi"], "the single-line arrow leaked into multi-line coverage"
+    assert 5 in lines["block"], "the block-bodied arrow was not credited"
