@@ -13,10 +13,7 @@ import signal
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
-
-import pytest
 
 
 def _run_watch_once(tmp_dir: Path):
@@ -57,24 +54,11 @@ def _run_watch_once(tmp_dir: Path):
 
 
 class TestWatchCLI:
-    """CLI integration tests for watch mode sharing one event-driven subprocess run."""
+    """Observe startup and graceful shutdown from one event-driven CLI run."""
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def watch_run(cls, tmp_path_factory):
-        return _run_watch_once(tmp_path_factory.mktemp("cli_watch"))
-
-    def test_watch_flag_no_longer_says_not_implemented(self, watch_run):
-        """via index -w should start watch mode, not print an error."""
-        combined, _ = watch_run
-        assert "not implemented" not in combined.lower()
-
-    def test_watch_prints_watching_message(self, watch_run):
-        """via index -w should print 'Watching ... for changes'."""
-        combined, _ = watch_run
-        assert "Watching" in combined
-
-    def test_watch_exits_cleanly_on_sigint(self, watch_run):
-        """via index -w should exit with code 0 on SIGINT."""
-        _, returncode = watch_run
-        assert returncode == 0
+    def test_watch_starts_prints_ready_and_exits_cleanly_on_sigint(self, tmp_path):
+        """Keep all checks with the subprocess action so its coverage belongs to this test."""
+        combined, returncode = _run_watch_once(tmp_path)
+        assert "not implemented" not in combined.lower(), combined
+        assert "Watching" in combined, combined
+        assert returncode == 0, combined
