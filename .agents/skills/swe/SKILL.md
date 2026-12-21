@@ -24,7 +24,7 @@ Detailed execution procedures for all `*swe` commands.
 | `*swe review <TARGET>` | Technical peer review of code/diff for correctness & simplicity | Actionable review notes with file:line citations |
 
 ## Pre-Flight Checklist (Every `*swe` Command)
-1. **Artifacts first (no blind coding):** Read `task.md`, `agents/CHAT.md` (last 10–20 messages), `docs/LESSONS.md` (or `agents/oracle/lessons.md`), and `agents/neo/state.md`.
+1. **Artifacts first (no blind coding):** Read only your assigned task files and their `phase.md`/`sprint.md` (legacy board: your entries in `task.md`), plus `agents/CHAT.md` (last 10–20 messages), `docs/LESSONS.md` (or `agents/oracle/lessons.md`), and `agents/neo/state.md`.
 2. **Code navigation:** Search the codebase before reading whole files; read the definitions and call sites you are about to change.
 3. **Engineering idioms:** Apply **YAGNI** (no speculative checks/layers), **DRY** (factor real duplication), **KISS** (smallest clear solution, stdlib/existing deps first), strict type hints, modular functions, and docstrings explaining *why*.
 
@@ -32,7 +32,7 @@ Detailed execution procedures for all `*swe` commands.
 
 ### `*swe impl <TASK>`
 Read `.agents/skills/impl/SKILL.md` when running a full multi-persona feature loop.
-- **Inputs / Preconditions:** Accepted story/architecture/task in `task.md` (or explicit user task), working build environment per `docs/SDLC.md`.
+- **Inputs / Preconditions:** Accepted story/architecture/assigned task file (or explicit user task), working build environment per `docs/SDLC.md`.
 - **Steps:**
   1. Confirm scope, acceptance criteria, and relevant ADRs/lessons; inspect target modules and their call sites.
   2. Write failing unit/integration tests first (TDD Red) and run `bobp make test-q ARGS="-k <pattern>"` to verify the expected failure.

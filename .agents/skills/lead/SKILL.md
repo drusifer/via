@@ -27,7 +27,7 @@ Detailed execution procedures for all `*lead` and `*advise` commands.
 | `*lead story <STORY>` | Align a technical user story with system constraints & backlog | Updated story notes → `@Cypher *pm` |
 
 ## Pre-Flight Rules (Every `*lead` Command)
-1. **Artifacts first:** Read `task.md`, `docs/SDLC.md`, `docs/LESSONS.md`, `agents/CHAT.md`, and `agents/morpheus/state.md` before making design choices.
+1. **Artifacts first:** Read your assigned task files with their `phase.md`/`sprint.md` (the whole board only for plan review), `docs/SDLC.md`, `docs/LESSONS.md`, `agents/CHAT.md`, and `agents/morpheus/state.md` before making design choices.
 2. **Code navigation:** Trace symbols, imports and call sites in the code itself before judging a design.
 3. **Build-environment check (CRITICAL):** Whenever an architecture introduces a new language, package manager, runtime pin, or make target, flag it explicitly in the handoff so Mouse schedules a **Tank Phase 0** (`@Tank *devops sdlc` / `*devops bootstrap`).
 
@@ -66,9 +66,9 @@ Read `.agents/skills/story/SKILL.md` when designing sprint stories/architecture.
 - **When Preconditions Are Missing / Recovery:** Unaccepted tradeoff with high change cost → run `*advise` first and get confirmation.
 
 ### `*lead review <TARGET>`
-- **Inputs / Preconditions:** Sprint `task.md` (Step 3a), completed phase diff after Trin UAT + Switch Gate 5a (Step 6), or strategy/finding/security review artifact.
+- **Inputs / Preconditions:** Sprint plan, meaning the `task.md` index and sprint folder, or `task.md` itself on a legacy board without a `bobp-board` fence (Step 3a), completed phase diff after Trin UAT + Switch Gate 5a (Step 6), or strategy/finding/security review artifact.
 - **Steps:**
-  1. For `task.md`: grade against the **PLAN rubric** (`agents/templates/_template_task.md` — `SIZE`, `GATE`, `VERIF`, `ALIGN`, `OWNER`, `LEVEL`).
+  1. For a sprint plan: read every file in the sprint folder (legacy board: `task.md`) and grade against the **PLAN rubric** (`agents/templates/_template_task.md` — `SIZE`, `GATE`, `VERIF`, `ALIGN`, `OWNER`, `LEVEL`).
   2. For phase code: verify ADR compliance, SOLID/modularity, error handling, zero unplanned dependencies, regression coverage, and state flush; report `rubric LOOP_IMPL: TFIRST=_ VERIF=_ MODUL=_ REGRESS=_ BUDGET=_`.
   3. For Trin/Switch/Oracle artifacts: apply `STRATEGY`, `UAT`, `SECURITY REVIEW`/`FINDING`, or `FINDING` rubric as applicable.
 - **Output & Handoff:** `APPROVE` → next phase (`@Neo *swe impl phase-N+1`) or sprint close (`@Tank *devops sdlc-check`); `REJECT` → cite exact blocking defects and smallest fix to `@Neo *swe fix` or `@Mouse *sm plan`.

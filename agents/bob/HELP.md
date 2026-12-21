@@ -3,6 +3,9 @@
 Type `*help` anytime to see this. One AI switches between 10 specialized personas driven by `agents/CHAT.md`.
 
 **Basic usage:**
+- `bobp init [persona]` — render full installed initialization sources; omitted persona selects Bob conductor mode, explicit persona selects worker-only startup. Consume stdout verbatim, without rerunning init or rereading embedded sources. No task board, dispatch, installation or tests; unpack recovery stays separate.
+- `bobp tasks` — print the task board from `agents/tasks/` (phase, checkbox, ID, owner, title) and report malformed or duplicate tasks; read-only.
+- `bobp handoff <persona> <Task IDs>` — render a packaged assignment template with full initialization sources and the assigned task files with their sprint/phase context; pass successful stdout verbatim to a new or resumed persona. The conductor dispatches through the harness. Send runtime deltas separately. Initial warm-boots and Mouse planning before IDs exist use normal startup/planning instructions.
 - `*chat <message>` — auto-routes to the right persona
 - `*chat @<Persona> *<command> <args>` — direct invocation
 - `@<Persona> <message>` — direct invocation (Gemini-style)
@@ -33,7 +36,7 @@ Multi-persona autonomous workflows decomposed into two tiers:
 |---------|-------------------------|----------------------|
 | `*plan epic <name>` | Cypher → Smith gate → Morpheus domain → (Spikes) | `VISION.md`, appetite, `docs/DOMAIN.md` |
 | `*plan story <slice>` | Cypher → Smith gate 1 → Morpheus → Smith gate 2 → Trin | Vertical slices, `ARCH.md` ADRs, `TEST_STRATEGY.md` |
-| `*plan sprint [tier1\|tier2]` | Cypher → Smith gate → Morpheus → Smith gate → Switch → Mouse | Sprint commitment, `task.md` with typed Work Loops |
+| `*plan sprint [tier1\|tier2]` | Cypher → Smith gate → Morpheus → Smith gate → Switch → Mouse | Sprint commitment, task board with typed Work Loops |
 
 ### Work Loops (Tactical Execution Chains)
 | Command | Chain | Invariant / Focus |
@@ -135,6 +138,8 @@ Role skill `.agents/skills/sm/SKILL.md` · prefix: `*sm`
 |---------|--------|
 | `*sm status` | Current sprint progress |
 | `*sm plan <sprint>` | Create or update a sprint plan |
+| `*sm add <id> <desc>` | Register an active Bloop task in `agents/tasks/adhoc/` |
+| `*sm update <task> <change>` | Update a task's scope, guardrails, or owner after a plan change |
 | `*sm tasks` | List active tasks |
 | `*sm next` | Identify and assign the next task |
 | `*sm blocked` | Report and triage a blocker |
@@ -199,7 +204,7 @@ Role skill `.agents/skills/sec/SKILL.md` · prefix: `*sec`
   └─ Morpheus *lead arch sprint
   └─ [Smith *user approve]         ← Gate 2 (ARCH Rubric)
   └─ Switch *sec threat <sprint>   ← Design security gate
-  └─ Mouse *sm plan sprint (task.md with typed Work Loops)
+  └─ Mouse *sm plan sprint (task folders with typed Work Loops)
   └─ Morpheus *lead review sprint plan
 
 Per task / phase (execute typed Work Loops):

@@ -74,7 +74,7 @@ Simply describe the task; the active persona reads CHAT.md and routes to the rig
 
 ## Switching Protocol
 
-Run the next persona as its subagent where the harness has them (see "Delegate to Persona Subagents" in `agents/BOB_AGENTS.md`; the user has asked for this). When handing off to another persona:
+Run the next persona as its subagent where the harness has them (see "Delegate to Persona Subagents" in root `AGENTS.md`; the user has asked for this). When handing off to another persona:
 
 1. **Complete your current action** (don't switch mid-task)
 2. **Post to CHAT.md** with the handoff assignment:

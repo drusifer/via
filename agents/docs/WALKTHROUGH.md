@@ -35,7 +35,7 @@ flowchart TD
     end
 
     subgraph Execution ["Work Loops (Tactical)"]
-        Sprint --> TaskBoard["task.md (Ordered Work Loops)"]
+        Sprint --> TaskBoard["task.md index + agents/tasks/ (Ordered Work Loops)"]
         TaskBoard --> Impl["*impl (Beck TDD)"]
         TaskBoard --> Fix["*fix (Agans Debugging)"]
         TaskBoard --> Refactor["*refactor (Fowler Two-Hats)"]
@@ -58,7 +58,7 @@ flowchart TD
 | **Bob** | Prompt Engineer & System Custodian | `*prompt` | Skills, agent instructions, system initialization (`/bob-init`, `*init`) |
 | **Cypher** | Product Manager | `*pm` | Business vision, problem framing, user stories, release launch |
 | **Morpheus** | Tech Lead & Architect | `*lead` | Domain modeling, system architecture (`ARCH.md`), ADRs, code review |
-| **Mouse** | Scrum Master | `*sm` | Sprint cadence, breaking stories into typed Work Loops in `task.md` |
+| **Mouse** | Scrum Master | `*sm` | Sprint cadence, breaking stories into typed Work Loops, one file per task in `agents/tasks/` |
 | **Neo** | Senior Software Engineer | `*swe` | Test-driven development (TDD), surgical bugfixing, refactoring |
 | **Oracle** | Knowledge Officer | `*ora` | Lessons learned, knowledge base queries, documentation grooming |
 | **Smith** | Expert User & UX Advocate | `*user` | Usability audits, ergonomics, review gates (STORIES, ARCH, UAT) |
@@ -247,25 +247,29 @@ User: @Mouse *plan sprint
 
 Mouse verifies that `docs/SDLC.md` exists. Tank confirms the project's native build and test commands. In this new Python project, tests run with `uv run pytest`; a `Makefile` is optional. `bobp make <target>` applies only when that target exists in the project's own Makefile.
 
-### 3.2 Stage 1: Mouse Structures `task.md` into Typed Work Loops
+### 3.2 Stage 1: Mouse Structures the Task Board into Typed Work Loops
 
-Mouse breaks the stories into ordered, atomic **Work Loops**:
+Mouse breaks the stories into ordered, atomic **Work Loops**: one folder per phase, one file per task, with `task.md` as the index.
 
-```markdown
-# Sprint 1: TableCraft Core Seating & Booking
-
-## Phase 1: Domain Entities & Table Management
-- [ ] Task 1.1: (*impl) Implement Table entity and capacity validation (Neo -> Trin -> Switch -> Morpheus)
-- [ ] Task 1.2: (*impl) Implement Reservation entity and TimeSlot overlapping logic (Neo -> Trin -> Switch -> Morpheus)
-
-## Phase 2: Booking Service & Concurrency Protection
-- [ ] Task 2.1: (*impl) Implement ReservationService with atomic double-booking protection (Neo -> Trin -> Switch -> Morpheus)
-- [ ] Task 2.2: (*uat) End-to-end CLI reservation flow verification (Trin -> Smith -> Cypher)
+```text
+task.md                              # index: sprint title, phases, bobp-board fence
+agents/tasks/sprint-1/
+  sprint.md                          # goal, tier, branch, binding rules
+  phase-1-entities/
+    phase.md                         # goal, acceptance criteria, constraints
+    S1-1.1.md                        # (*impl) Table entity and capacity validation (Neo)
+    S1-1.2.md                        # (*impl) Reservation and TimeSlot overlap logic (Neo)
+  phase-2-booking/
+    phase.md
+    S1-2.1.md                        # (*impl) atomic double-booking protection (Neo)
+    S1-2.2.md                        # (*uat) end-to-end CLI reservation flow (Trin)
 ```
+
+A real plan also has the gate and closeout task files (see the `sm` skill); the tree is abridged. Each task file holds its own checkbox, the only completion status. `bobp tasks` prints the board, and each persona reads only its assigned task files.
 
 Morpheus approves the task breakdown. Mouse signals the start of execution:
 ```bash
-uv run bobp chat "Sprint 1 task board ready with typed Work Loops. Starting Phase 1. @Neo *impl Task 1.1" --persona Mouse --cmd "sm handoff" --to Neo
+uv run bobp chat "Sprint 1 task board ready with typed Work Loops. Starting Phase 1. @Neo *impl S1-1.1" --persona Mouse --cmd "sm handoff" --to Neo
 ```
 
 ---
@@ -332,7 +336,7 @@ uv run pytest tests/unit/test_table.py -q
 ```
 Run broader regression tests when changes span multiple areas or at sprint close. Trin hands off to Switch:
 ```bash
-uv run bobp chat "Task 1.1 unit tests green. Acceptance verified. @Switch *sec review Task 1.1" --persona Trin --cmd "qa handoff" --to Switch
+uv run bobp chat "S1-1.1 unit tests green. Acceptance verified. @Switch *sec review S1-1.1" --persona Trin --cmd "qa handoff" --to Switch
 ```
 
 #### Step 4: Switch Reviews Security

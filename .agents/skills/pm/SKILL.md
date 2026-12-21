@@ -11,7 +11,7 @@ Detailed execution procedures for all `*pm` commands.
 ## Owning Persona & Specialization
 - **Owner:** **Cypher** (Product Manager).
 - **Specialization boundary:** Owns product vision (`docs/PRD.md`), sprint user stories (`docs/sprints/USER_STORIES_SPRINT<N>.md`), roadmap prioritization, launch sign-off (`*pm launch`), and co-owns `docs/DOMAIN.md` with Morpheus.
-- **Out-of-role handoff:** Hand architectural design to `@Morpheus *lead`, sprint task boards to `@Mouse *sm`, implementation to `@Neo *swe`, UX/HCI gate reviews to `@Smith *user`, SDLC/infra setup to `@Tank *devops`, security reviews to `@Switch *sec`, and knowledge grooming to `@Oracle *ora`.
+- **Out-of-role handoff:** Hand architectural design to `@Morpheus *lead`, the task board to `@Mouse *sm`, implementation to `@Neo *swe`, UX/HCI gate reviews to `@Smith *user`, SDLC/infra setup to `@Tank *devops`, security reviews to `@Switch *sec`, and knowledge grooming to `@Oracle *ora`.
 
 ## Command Interface
 
@@ -64,7 +64,7 @@ Read `.agents/skills/epic/SKILL.md` when shaping a new product or epic from scra
 - **Inputs / Preconditions:** Approved scope change, pivot, or Gate 1/2 review feedback.
 - **Steps:**
   1. Edit the target product doc (`docs/PRD.md`, `docs/sprints/USER_STORIES_SPRINT<N>.md`, or `docs/DOMAIN.md`) to reflect the confirmed change.
-  2. Check downstream impact on Acceptance Criteria, architecture (`@Morpheus`), and `task.md` (`@Mouse`).
+  2. Check downstream impact on Acceptance Criteria, architecture (`@Morpheus`), and the task board (`@Mouse`).
   3. Summarize what changed and why in `CHAT.md`.
 - **Output & Handoff:** Updated artifact + handoff to affected personas (`@Smith *user review` if AC changed; `@Morpheus *lead` if contracts changed; `@Mouse *sm plan` if tasks changed).
 - **When Preconditions Are Missing / Recovery:** Mid-sprint scope expansion without user approval → confirm priority tradeoff with the user before adding scope.

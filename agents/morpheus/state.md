@@ -13,18 +13,19 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Sprint 28 closed and launched; awaiting explicit user commit/push authorization.
 
 ## Current Task
-- **Status:** Complete (Sprint 29 plan step 3 delivered)
+- **Status:** Complete (Sprint 30 items 2+3 plan written, handed to Neo)
 - **Assigned to:** Morpheus
-- **Started:** 2026-12-15
-- **Description:** `*lead plan` Sprint 29 (unified Python+JS test-quality): ADR-29-1..8 + phased board in `agents/morpheus/SPRINT29_PLAN.md`. Prototype proved in-process V8 per-test coverage (+~10% overhead, lines preserved by Vitest transform).
-- **Progress:** 100% — Switch final verify N1-N8/G1 applied (helpers built in 0.2a, C21 in 3.2/3.4, C26 gate at 5.4, task.md C16-C26 rows); Smith D2-D6, Switch C16-C26 (section 3d, new Task 1.5, Task 0.3 after 0.2a) and Mouse fixes folded in; user's FINAL decisions (default `auto`; fallback omit tests/.venv + standard excludes) recorded in ADR-29-10, Task 0.2a, R8, risks, CHANGELOG (C.4); ADR-29-9 (.tsx routing, STORY-VIA-293) and ADR-29-10 (source roots, 291 AC-src) added; Gate 2 conditions R1-R10 folded into plan (section 3b); awaiting Smith diff re-gate, then Switch, Mouse.
-- **Blockers:** None
-- **Consultations:** Cypher, Neo, Trin, Switch, Smith, Oracle, Mouse.
+- **Started:** 2026-12-17
+- **Description:** `*lead plan` JS false positives: module-pattern symbol extraction (backlog 2) + auto-scope exclusions (backlog 3). Deliverable `agents/morpheus/JS_FALSE_POSITIVES_PLAN.md` (design, closed lists, tests-first slices 1-7, files, acceptance A1-A11, CHANGELOG/ADR items).
+- **Progress:** 100%
+- **Blockers:** None (no open user question; user decisions A and B implemented as given)
+- **Consultations:** none needed; Switch scoped review required on final diff; Smith wording consult only.
 
 ## Next Steps
-- **Immediate next action:** Smith Gate 2 on `agents/morpheus/SPRINT29_PLAN.md`, then Switch, then Mouse.
-- **Waiting on:** Smith Gate 2
-- **Planned work:** Optional Architecture Tech Debt sprint addressing `docs/DOMAIN.md` §3 drifts if prioritized.
+- **Immediate next action:** `@Neo *swe impl` per `agents/morpheus/JS_FALSE_POSITIVES_PLAN.md` slices 1-6 (tests first), slice 7 optional; then Trin verify + dogfood rerun, Switch scoped review, Smith wording consult, Cypher CHANGELOG, Oracle ADR-30-1/2.
+- **Waiting on:** Neo implementation.
+- **Key design facts (for cold start):** JS report scope ignored roots before (fix: plumb roots+explicit); `agents/` excluded only as first path segment; harness excluded by basename via one predicate `is_js_auto_excluded`; shared walker `via/parsers/_js_scopes.py` feeds parser and js_body_ranges; one nested level only inside IIFE/UMD scopes; Python unchanged (no `__init__.py` under agents/, `is_excluded_path` applies in all modes).
+- **Planned work:** Optional Architecture Tech Debt sprint addressing `docs/DOMAIN.md` section 3 drifts if prioritized.
 
 ## Task 0.2 review (Sprint 29 Phase 0 diff) - 2026-12-15
 - **Verdict:** Approve with required changes (Phase 0 architecture sound; boundaries clean: safe_display/safe_write in core, source_roots/coverage_rc in commands, plugin shipped in package).

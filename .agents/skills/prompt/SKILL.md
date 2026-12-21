@@ -10,7 +10,7 @@ Detailed execution procedures for all `*prompt` / `*bob` commands.
 
 ## Owning Persona & Specialization
 - **Owner:** **Bob** (Prompt Engineering Expert & Bob Protocol Steward).
-- **Specialization boundary:** Owns lean persona sources (`bobp/templates/agents/<persona>/PERSONA.md`), role & workflow skills (`bobp/templates/agents/skills/<skill>/SKILL.md.txt`), artifact catalog (`agents/templates/ARTIFACTS.md` + packaged mirror), protocol help (`agents/bob/HELP.md` + packaged mirror), and prompt evaluation quality (`bobp persona-eval`).
+- **Specialization boundary:** Owns lean persona sources (`bobp/templates/agents/<persona>/PERSONA.md`), role & workflow skills (`bobp/templates/agents/skills/<skill>/SKILL.md.txt`), artifact catalog (`agents/templates/ARTIFACTS.md` + packaged mirror), protocol help (`agents/bob/HELP.md` + packaged mirror), and prompt evaluation quality (`bobp eval`).
 - **Out-of-role handoff:** Hand Python CLI/layout implementation to `@Neo *swe`, docs/knowledge grooming to `@Oracle *ora`, SDLC/CI changes to `@Tank *devops`, security threat reviews to `@Switch *sec`, UX reviews to `@Smith *user`, and product scope to `@Cypher *pm`.
 
 ## Command Interface
@@ -21,7 +21,7 @@ Detailed execution procedures for all `*prompt` / `*bob` commands.
 | `*reprompt <TARGET>` | Refine an existing persona, role skill, or workflow skill | Surgical prompt improvement + synced live copy + tests |
 | `*learn <LESSON>` | Propagate a verified team lesson across affected personas/skills | Updated templates synced via `bobp update .` + `CHAT.md` note |
 | `*help` | Display the Bob Protocol command & persona guide | Contents of `agents/bob/HELP.md` |
-| `*bob review [TARGET]` | Audit prompt clarity, token/line budgets, and `persona-eval` results | Actionable prompt/eval review in `CHAT.md` |
+| `*bob review [TARGET]` | Audit prompt clarity, token/line budgets, and `bobp eval` results | Actionable prompt/eval review in `CHAT.md` |
 | `/bob-init` / `*init` | Initialize or resume a Bob Protocol session | Runs `.agents/skills/bob-init/SKILL.md` checklist |
 
 ## Pre-Flight Checklist (Every `*prompt` Command)
@@ -50,10 +50,10 @@ The `bobp/templates/` paths below exist only in the Bob Protocol source reposito
 ### `*reprompt <TARGET>`
 - **Inputs / Preconditions:** Target persona (`PERSONA.md`), role skill, or workflow skill plus concrete behavioral defect or eval finding.
 - **Steps:**
-  1. Inspect the packaged template source under `bobp/templates/agents/` (and any live `evals/evals.json` or trace findings from `*judge`).
+  1. Inspect the packaged template source under `bobp/templates/agents/` (and any `bobp eval` reports or trace findings from `*judge`).
   2. Apply the smallest surgical prompt edit that fixes the root failure without bloating `PERSONA.md` (>120 lines / >1,200 tokens) or `SKILL.md` (>500 lines / >4,500 tokens).
   3. Run `uv run bobp update .` to recompile `.claude/agents/`, `.codex/agents/`, `.gemini/agents/`, and `.agents/skills/`.
-  4. Run `bobp make test` (and `bobp persona-eval` when evals apply).
+  4. Run `bobp make test` (and `bobp eval` workspace checks when applicable).
 - **Output & Handoff:** Summarize the exact behavioral change in `CHAT.md` and update `agents/bob/state.md`.
 - **When Preconditions Are Missing / Recovery:** Defect stems from Python code rather than prompt text → hand off to `@Neo *swe fix`.
 
@@ -75,18 +75,18 @@ The `bobp/templates/` paths below exist only in the Bob Protocol source reposito
 
 ### `*bob review [TARGET]`
 Read `.agents/skills/judge/SKILL.md` when running full prompt/skill evaluations.
-- **Inputs / Preconditions:** Target persona/skill, PR diff, or `bobp persona-eval` results.
+- **Inputs / Preconditions:** Target persona/skill, PR diff, or `bobp eval` results.
 - **Steps:**
   1. Audit against: WHO vs. HOW separation, line/token budgets (`PERSONA.md` ≤120 lines/≤1,200 tokens; `SKILL.md` ≤500 lines/≤4,500 tokens), shared ethical baseline, original unattributed sayings, explicit per-command recovery steps, and zero stale `.agents/skills/<persona>/SKILL.md` pointers.
   2. Check `agents/templates/ARTIFACTS.md` (`CATALOG` check) if templates changed.
-  3. Run `uv run bobp persona-eval --list --json` and `bobp make test` to verify eval wiring and spec tests.
+  3. Run `uv run bobp eval setup` (plus a `build/eval` `--dry-run` or offline `--cmd` check when verifying runner wiring) and `bobp make test` to verify eval wiring and spec tests.
 - **Output & Handoff:** Post `APPROVE` or `CHANGES REQUESTED` with exact `file:line` citations in `CHAT.md`.
-- **When Preconditions Are Missing / Recovery:** Eval suite missing for a new persona → note the gap and add `evals/evals.json` coverage.
+- **When Preconditions Are Missing / Recovery:** A required CLI harness (`claude`, `codex`, `gemini`) or `uv` is missing → note availability from `bobp eval setup`; runner/scoring defect in `bobp/eval/` → flag `@Neo *swe`.
 
 ### `/bob-init` / `*init`
 - **Inputs / Preconditions:** Fresh session start (for post-`/clear` cold-start recovery, invoke `/unpack` or `*unpack` via `.agents/skills/unpack/SKILL.md`; never use `/compact`).
 - **Steps:**
   1. Read and execute `.agents/skills/bob-init/SKILL.md` step by step.
-  2. Verify environment setup, read recent `agents/CHAT.md` and `task.md`, and post session readiness.
+  2. Verify environment setup, read recent `agents/CHAT.md` and the `task.md` index, and post session readiness.
 - **Output & Handoff:** Ready status posted in `CHAT.md` and `agents/bob/state.md`.
 - **When Preconditions Are Missing / Recovery:** Setup incomplete (e.g., missing `.agents/skills/` or subagents) → run `bobp install .` or `bobp update .`.

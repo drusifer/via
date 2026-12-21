@@ -7,15 +7,15 @@ existing project's package-manager and dependency layout unless migration is exp
 
 ## Toolchain and setup facts
 
-- **Runtime:** Python `{version}`, constrained by `requires-python` in `pyproject.toml`.
+- **Runtime:** Python `{version}` (default to latest stable unless explicitly pinned), declared via `requires-python` in `pyproject.toml`.
 - **Manifest:** `pyproject.toml`; identify the project's actual build backend and tools.
-- **Manager and environment:** `uv`, `uv.lock`, and isolated `.venv/` for a new uv project.
+- **Manager and environment:** `uv`, `pyproject.toml` (plus committed `uv.lock` when generated), and isolated `.venv/` for a new uv project.
 - **Install and run:** record actual Makefile targets; recipes use `uv sync` and `uv run` for a uv
   project. Agent invocations use `bobp make <target>`.
 - **Dependencies:** runtime dependencies belong in `[project].dependencies`; new uv project dev
   dependencies belong in `[dependency-groups].dev`. Preserve existing dependency layout when present.
-- **Conformance:** from a clean checkout, verify install/test targets, lockfile consistency, the
-  isolated environment, declared imports, ignored `.venv/`, and runtime pin.
+- **Conformance:** from a clean checkout, verify install/test targets, committed manifest/package
+  list (and `uv.lock` if used), the isolated environment, declared imports, and ignored `.venv/`.
 
 <!-- RUBRIC-START -->
 ## Check — SDLC-PYTHON

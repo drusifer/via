@@ -30,7 +30,8 @@ Detailed execution procedures for all `*devops` commands.
 ## Core Standards & Tool Resolution
 - **Declarative & idempotent:** No manual console clicks; every script/pipeline must be safe to run twice; dev ≈ CI ≈ prod.
 - **Tool preference order:** (1) Official CLI (`gcloud`, `aws`, `render`, `fly`), (2) supported SDK/library, (3) direct HTTP API, (4) hand-rolled script (last resort, justify why).
-- **Secret scanning (ALL projects):** Pin `gitleaks` in `mise.toml`; always run git-aware `gitleaks detect --source .` (never `--no-git`); never allowlist `.env`; require `.githooks/pre-commit` (`gitleaks protect --staged`) wired via `install-hooks` and keep its banner visible.
+- **Latest deps/tools (no backward compatibility):** Always prefer `latest` for dependencies, runtimes, and CLI tools (e.g. `task = "latest"`, `gitleaks = "latest"`); do not add backward-compatibility shims or version pins unless explicitly requested. Reproducibility comes from committing the package list/manifest (and generated lockfile if used) to git.
+- **Secret scanning (ALL projects):** Declare `gitleaks = "latest"` in `mise.toml`; always run git-aware `gitleaks detect --source .` (never `--no-git`); never allowlist `.env`; require `.githooks/pre-commit` (`gitleaks protect --staged`) wired via `install-hooks` and keep its banner visible.
 - **Never pipe `bobp make` output:** Run `bobp make <target>`, then inspect `build/build.out` if needed.
 
 ## Command Procedures
@@ -40,7 +41,7 @@ Read `.agents/skills/build-env/SKILL.md` for full language conventions and templ
 - **Inputs / Preconditions:** Target language/stack and repo root.
 - **Steps:**
   1. Detect existing `Makefile` / `Taskfile.yml` / `mise.toml` / manifests — preserve an established traditional `Makefile` unless migration to `mise` + `Task` was explicitly requested.
-  2. Instantiate `mise.toml` (`_template_MISE.md`, `MISE` rubric — pin `task = "3"`, `gitleaks = "8"`, runtimes), `Taskfile.yml` (`_template_TASKFILE.md`, `TASKFILE` rubric — `version: '3'`, mise shims on `PATH`, `default`/`help`, `preconditions`, `.task/` gitignored), and thin `Makefile` forwarding shim (`_template_MAKEFILE.md`, `MAKEFILE` rubric — `%:` catch-all forwarding to `task` with `ARGS`). Strip template rubric blocks.
+  2. Instantiate `mise.toml` (`_template_MISE.md`, `MISE` rubric — default to `task = "latest"`, `gitleaks = "latest"`, and latest runtimes), `Taskfile.yml` (`_template_TASKFILE.md`, `TASKFILE` rubric — `version: '3'`, mise shims on `PATH`, `default`/`help`, `preconditions`, `.task/` gitignored), and thin `Makefile` forwarding shim (`_template_MAKEFILE.md`, `MAKEFILE` rubric — `%:` catch-all forwarding to `task` with `ARGS`). Strip template rubric blocks.
   3. Wire `.githooks/pre-commit` (`gitleaks protect --staged`) and `install-hooks` task.
   4. Create/update `docs/SDLC.md` to match and verify `bobp make install` + `bobp make test` pass.
 - **Output & Handoff:** Post ready status to `CHAT.md`; hand dependency additions to `@Neo *swe`.
@@ -98,6 +99,6 @@ Read `.agents/skills/deploy/SKILL.md` when running the delivery work-loop.
 - **Inputs / Preconditions:** Target service/runbook or infra diff.
 - **Steps:**
   1. For `monitor`: define/check health endpoints, log inspection targets, and concise failure-mode runbooks.
-  2. For `review`: inspect infra/CI diff for config drift, hard-coded secrets, non-declarative steps, unpinned actions/tools, or divergence from `docs/SDLC.md`.
+  2. For `review`: inspect infra/CI diff for config drift, hard-coded secrets, non-declarative steps, unpinned GitHub Actions, or divergence from `docs/SDLC.md`.
 - **Output & Handoff:** Post verdict with file:line citations; route security concerns to `@Switch *sec audit`.
 - **When Preconditions Are Missing / Recovery:** Missing target or unreadable logs → name exact target/log source required.

@@ -1,94 +1,121 @@
 # Persona Evaluation
 
-Bob Protocol includes per-skill evaluations (`evals/evals.json`) for checking whether installed personas use their skills and produce work that meets a rubric. The runner uses Promptfoo to have a target agent, Codex (default) or Claude, carry out each scenario, then uses TypeSafe Jev to grade the result.
+Bob Protocol evaluates persona workflows with `bobp eval`, a plain-Python CLI harness runner with zero optional dependencies (core `Jinja2>=3.1` only). Each run provisions an isolated workspace under `build/eval/<run>/` with its own `.venv`, installs `bobp`, runs `bobp install .`, invokes a headless subscription-backed CLI harness (`claude`, `codex`, or `gemini`) or an offline `--cmd` JSON argv stub, and scores both candidate code and on-disk protocol artifacts.
 
-Use these evaluations after changing a persona, its skill, or a shared template that affects persona behavior. They are repeatable local checks, not a guarantee that a persona will behave identically on every task.
+Use `bobp eval` after changing packaged persona prompts, role skills, or shared templates, and keep offline `--cmd` / `--dry-run` checks distinct from real subscription CLI runs.
 
-## Requirements
+## Requirements and setup
 
-- Python environment with `bobp` installed (the `typesafe-sdk` Python dependency is installed with Bobp).
-- Node.js `>=22.22.0` and npm on `PATH`.
-- Globally installed versions of Promptfoo and the target's SDK, as pinned by Bobp: the Codex SDK or the Claude Agent SDK.
-- `TYPESAFE_API_KEY` set in the environment.
-- A login for the target: a local Codex login, or for Claude either `ANTHROPIC_API_KEY` or a local Claude Code login.
+- Python environment with `bobp` installed (core runtime dependency is `Jinja2>=3.1` only; zero optional extras and no runtime auto-installs).
+- `uv` is used to create the workspace `.venv` and install `bobp` when available; if missing, `bobp eval prepare` falls back to `python -m venv` and `python -m pip`.
+- `git` is only needed when passing `--rev <ref>` to `bobp eval prepare`.
+- Real CLI runs invoke your existing local `claude`, `codex`, or `gemini` personal subscription login. `bobp eval` inherits your environment so CLI auth works naturally and never reads, forwards, logs, or stores API keys or auth files.
+- Offline checks use `--dry-run` or `--cmd <JSON_ARGV>` stubs with zero LLM calls or network access.
 
-Run setup to check the Node/npm prerequisites and print the pinned global npm install command:
-
-```bash
-uv run bobp persona-eval --setup
-```
-
-Follow the printed npm command, then make sure npm's global executable directory is on `PATH`. Setup checks Node.js/npm; an evaluation also checks the pinned npm package versions and `TYPESAFE_API_KEY`, with actionable errors when these requirements are missing or outdated. Setup only displays instructions; it does not install npm packages or write into your project. Each target uses an existing login, so verify it separately if the provider cannot start.
-
-## Choose the target
+Check availability of `claude`, `codex`, `gemini`, `uv`, and `git` (read-only, no network):
 
 ```bash
-uv run bobp persona-eval --target claude neo-personality
-uv run bobp persona-eval --target claude --model claude-sonnet-5-5 --all
+uv run bobp eval setup
 ```
 
-| Target | Persona file it reads | Default model | Tools in the fixture |
-|---|---|---|---|
-| `codex` (default) | `.codex/agents/<persona>.toml` | `gpt-6-luna` | Codex workspace-write sandbox, including a shell; no network |
-| `claude` | `.claude/agents/<persona>.md` | `claude-opus-5-5` | Read, Grep, Glob, LS, Write, Edit; edits only inside the fixture; no shell, network or subagents |
+In the Bob Protocol source checkout, you can also run `uv run bobp make eval-setup` or `uv run bobp make eval ARGS="..."` (uses `--extra dev`).
 
-A pass on one target says nothing about the other. Claude has no shell, so steps such as `bobp chat` cannot run there.
+## Subcommands
 
-With no `ANTHROPIC_API_KEY`, the Claude target uses your Claude Code login and counts against your plan. As of this writing, Anthropic does not let third-party products offer that login to their users; use an API key if you run these on behalf of others, and check the current terms.
+Every subcommand exits `0` on success, `1` on failure, and `2` on invalid usage or confirmation required. Keep all workspaces, logs, and reports under project-local `build/`, never `/tmp`.
 
-## Find and run evaluations
+### `prepare` — create an isolated `build/eval/<run>/` workspace
 
-List the 12 suites discovered from packaged per-skill `evals/evals.json` files (persona suites stay in the package and are not installed into the project):
+Create a workspace, install `bobp` into its `.venv` (retrying once with `--no-build-isolation` if offline build dependencies are cached), run `bobp install .`, and write `eval_logs/eval_meta.json`, `eval_logs/prompt.txt`, and `eval_logs/prepare.log`:
 
 ```bash
-uv run bobp persona-eval --list
-uv run bobp persona-eval --list --json
+uv run bobp eval prepare
+uv run bobp eval prepare --dir build/eval/local-check --label local
+uv run bobp eval prepare --rev HEAD --label head
 ```
 
-Run one suite by its ID or run every suite for a persona:
+Options:
+- `--dir PATH` — target workspace dir (default: `build/eval/<run-id>`); must be absent or empty.
+- `--source PATH` — local `bobp` checkout directory (default: repo root; mutually exclusive with `--rev`).
+- `--rev REF` — Git commit/ref exported via `git archive` (mutually exclusive with `--source`).
+- `--label NAME` — optional label stored in `eval_meta.json` and shown in reports.
+- `--prompt TEXT` / `--prompt-file PATH` — optional custom prompt saved to `eval_logs/prompt.txt` (default: built-in `merge_intervals` task prompt).
+
+### `run` — execute a headless CLI harness or `--cmd` stub
+
+Run a real CLI harness (`claude`, `codex`, or `gemini`) or an explicit JSON argv array (`--cmd`, `shell=False`) inside a prepared workspace, passing the prompt via stdin:
 
 ```bash
-uv run bobp persona-eval bob-persona-authoring
-uv run bobp persona-eval bob
+# Preview resolved argv, cwd, and prompt digest without executing
+uv run bobp eval run --workspace build/eval/local-check --harness claude --dry-run
+
+# Run a real subscription-backed CLI harness
+uv run bobp eval run --workspace build/eval/local-check --harness claude
+uv run bobp eval run --workspace build/eval/local-check --harness codex
+uv run bobp eval run --workspace build/eval/local-check --harness gemini
+
+# Run an offline argv stub (shell=False)
+uv run bobp eval run --workspace build/eval/local-check --cmd '["python3","-c","print(0)"]'
 ```
 
-Each selected suite runs once in a fresh disposable project by default (`with_skill/`). Pass `--baseline without-skill` (or `--baseline previous` against the saved `skill-snapshot/`) to record a comparison baseline alongside `with_skill/` (opt-in because it doubles external Codex and TypeSafe calls; a baseline result never fails the suite). Repeat with fresh fixtures when checking a change with more than one run:
+Options:
+- `--workspace PATH` — required prepared workspace path containing `eval_logs/eval_meta.json`.
+- `--harness {claude,codex,gemini}` — headless CLI harness binary (specify exactly one of `--harness` or `--cmd`).
+- `--cmd JSON_ARGV` — non-empty JSON array of strings for offline stubs (`shell=False`).
+- `--prompt TEXT` / `--prompt-file PATH` — override prompt text sent via stdin (otherwise reads `eval_logs/prompt.txt`, or the default prompt).
+- `--model NAME` — optional model name passed to the harness.
+- `--permission-mode {acceptEdits,auto,bypassPermissions,manual,dontAsk,plan}` — Claude mode (default: `acceptEdits`).
+- `--sandbox {read-only,workspace-write,danger-full-access}` — Codex sandbox mode (default: `workspace-write`).
+- `--approval-mode {default,auto_edit,yolo,plan}` — Gemini approval mode (default: `auto_edit`).
+- `--timeout SECONDS` — harness timeout seconds (default: `600`, max `7200`).
+- `--dry-run` — print resolved `argv`, `cwd`, and stdin prompt byte count + SHA-256 prefix without executing.
+
+Outputs written under `<workspace>/eval_logs/`: `stdout.log`, `stderr.log`, `run_meta.json` (`schema_version: 1`), and `last_message.txt` (when written by Codex `-o`). Returns exit `1` if the harness times out or exits non-zero.
+
+### `score` — evaluate `solution.py` and protocol artifacts
+
+Score the workspace deterministically and write `<workspace>/eval_logs/score.json` (`schema_version: 1`):
 
 ```bash
-uv run bobp persona-eval --repeat 3 bob-persona-authoring
-uv run bobp persona-eval --baseline without-skill bob-persona-authoring
+uv run bobp eval score --workspace build/eval/local-check
+uv run bobp eval score --workspace build/eval/local-check --solution solution.py --timeout 5
 ```
 
-Run all suites with `uv run bobp persona-eval --all`. This can take longer and makes separate model and grading API calls for every scenario. The suites currently cover Bob authoring, Morpheus design advice, and focused personality behavior suites for the team; `--list` is the current source of truth.
+Options: `--workspace PATH` (required), `--solution PATH` (default: `solution.py`), `--timeout SECONDS` (candidate timeout seconds, default: `5`).
+
+### `report` — aggregate `score.json` files
+
+Discover `eval_logs/score.json` files in a single workspace or parent directory (such as `build/eval/`) and print an aligned summary table (plus optional JSON export, `schema_version: 1`):
+
+```bash
+uv run bobp eval report --dir build/eval
+uv run bobp eval report --dir build/eval --json-out build/eval/report.json
+```
 
 ## What a run checks
 
-Every scenario creates a disposable fixture under `build/persona-eval/runtime/`, installs the current Bobp framework into it, and runs the requested task with the installed persona subagent and its role skill. The evaluator checks the target's trace for a read of those installed files: shell output for Codex, a whole-file `Read` call for Claude. Artifact suites also check that the expected file was created. The artifact is then evaluated against its shared rubric; personality behavior suites check required persona sections and role-specific behavior.
+- **Candidate execution (cross-platform):** Reuses `bobp/eval/checks.py` to run `merge_intervals` `solution.py` in a plain isolated Python subprocess (`sys.executable -I -S -c <inline_driver>`, `shell=False`, stripped environment, finite positive timeout default `5s`, bounded `64 KiB` output, process-group `SIGKILL` on POSIX / `.kill()` on Windows). This is a local benchmark harness, not a hostile-code sandbox.
+- **Static AST scan (`python-ast-v1`):** Runs 4 narrow stdlib AST rules on candidate source: `dynamic-execution`, `shell-execution`, and `unsafe-deserialization` (`high`, −20 each), plus `bare-except` (`medium`, −5 each). Quality starts at `100` and floors at `0`. This syntax-only scan does not replace repository secret or dependency gates.
+- **On-disk protocol artifacts:** Counts timestamped messages in `agents/CHAT.md` (`chat_messages`) and task items across `agents/tasks/` folder layout or legacy `task.md` (`task_count`).
 
-For each applicable rubric criterion, Jev returns both:
+## Reports and unknown values
 
-- A `Choice` classification: `meets`, `partially_meets`, or `does_not_meet`.
-- An ordered three-level `Score`: does not meet = 0, partially meets = 1, meets = 2. The report includes the numeric score and probability distribution; its weighted expected score is descriptive and does not determine the pass by itself.
+Each scored workspace stores `<workspace>/eval_logs/score.json`, and `bobp eval report` displays:
 
-A criterion passes only when the Choice classification is `meets` and the Score's most likely level is also `meets`. If those judgments disagree, the criterion fails and the report flags it for manual review. Deterministic checks also validate countable structure, such as required personality sections and the number of sayings. Criteria that do not apply to a scenario are recorded as N/A.
+- `Run` (`label` when set, otherwise `run_id`), `Harness` (`claude`, `codex`, `gemini`, `custom`, or `N/A`), `Model` (or `default`)
+- `Correctness` (`PASS`, `FAIL`, `ERROR`, or `MISSING`)
+- `Quality` (AST score `0..100`, or `N/A` / JSON `null` when unavailable)
+- `Chat` (count of timestamped `agents/CHAT.md` messages, or `N/A` / JSON `null`)
+- `Tasks` (count of task items in `agents/tasks/` or `task.md`, or `N/A` / JSON `null`)
+- `Tokens` (parsed from known CLI JSON/JSONL output, or `N/A` / JSON `null` when absent or unknown)
+- `Time (s)` (elapsed seconds from `run_meta.json`, or `N/A` / JSON `null`)
+- `Notes` (missing file, failing cases, scan status, timeout, or non-zero exit)
 
-The CLI reports `PASS` only when all selected Promptfoo assertions pass. One failing assertion or missing expected artifact makes that run fail. Since model output and Jev judgments are probabilistic, review the evidence and repeat a run when the change warrants it; do not keep rerunning until a pass appears.
+Missing or unknown metrics are always preserved honestly as `N/A` in tables and `null` in JSON — never fabricated as zeros. Inspect `<workspace>/eval_logs/{stdout.log,stderr.log,run_meta.json,score.json}` directly for raw evidence, and clean up temporary `build/eval/` workspaces when no longer needed.
 
-## Reports and failure review
+## Data sent to providers
 
-Each run writes:
+- `--dry-run`, offline `--cmd` stubs, `score`, and `report` send no data to LLM providers.
+- Real `--harness {claude,codex,gemini}` runs send the prompt and workspace context to that provider using your existing local personal subscription login. Do not run live evaluations on material that should not be sent to that provider.
 
-- An evaluating-skills workspace under `build/persona-eval/<skill>-workspace/iteration-N/eval-<short-name>/{with_skill,without_skill|old_skill}/{outputs/,timing.json,grading.json}`, plus a per-iteration `benchmark.json` (`run_summary` and `delta`). Earlier iterations are never overwritten, and reviewer notes in `<skill>-workspace/feedback.json` are preserved across runs.
-- A JSON report at `build/persona-eval/<suite>-<timestamp>-run<N>.json` (naming the iteration and baseline).
-- Claude runs keep all of the above under `build/persona-eval/claude/` instead, so the two targets never mix.
-- Its disposable fixture project under `build/persona-eval/runtime/<suite>-<timestamp>-run<N>/project/`.
-
-Start with `grading.json` (`{text, passed, evidence}` entries, `declared_assertions`, and `summary`) and the failed test's `gradingResult.reason` in the JSON report. For Jev rubric rows, inspect the criterion's `classification`, `scoreLevel`, confidence values, probability distributions, and `reviewRequired` flag. Then compare the candidate response or artifact with that row's evidence requirements and the fixture's installed persona skill. A low confidence result or Choice/Score disagreement calls for human review; the evaluator does not provide a separate free-form explanation.
-
-The fixture keeps the generated Promptfoo config and files used for review alongside the scenario. Reports, workspaces, and fixtures are kept under `build/`; remove them when they are no longer useful. Record the suite, pass/fail result, iteration, and report path when using an evaluation as a change gate.
-
-## Data sent for grading
-
-Promptfoo runs the scenario through the target's SDK with the user's existing login or API key, so the scenario and the files the agent reads go to OpenAI or Anthropic. The evaluator does not copy credentials or environment variables into the fixture. The TypeSafe Jev request includes the scenario, complete rubric, persona skill instructions, candidate response, candidate artifact when applicable, expected artifact path, and a concise inventory of the fixture's declared capabilities and relevant paths. It omits chat logs, persona state files, and unrelated transcripts, but candidate content can itself contain sensitive information. Scenario content and candidate work are sent to TypeSafe for grading; do not run an evaluation on material that should not be sent to that service.
-
-For evaluation design and troubleshooting workflow, see the [Judge skill](../../.agents/skills/judge/SKILL.md). The implementation and project quality gate are documented in `docs/SDLC.md` in the Bob Protocol source checkout.
+For evaluation diagnosis and fix workflows, see the [Judge skill](../../.agents/skills/judge/SKILL.md). The implementation and project quality gate are documented in `docs/SDLC.md` in the Bob Protocol source checkout.

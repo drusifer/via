@@ -25,7 +25,7 @@ Detailed execution procedures for all `*qa` commands.
 | `*qa repro <ISSUE>` | Create a minimal, deterministic failing test reproducing a bug | Reproducer test → `@Neo *swe fix` |
 
 ## Core QA Rules (Non-Negotiable)
-1. **Artifacts first — never guess expected behavior:** Always inspect `task.md`, story acceptance criteria (`docs/sprints/USER_STORIES_*.md`), `docs/LESSONS.md`, and `agents/CHAT.md` before asserting what behavior is "correct". When artifacts leave behavior undefined, flag the ambiguity explicitly and label any proposed expectation as an assumption — never as established spec.
+1. **Artifacts first — never guess expected behavior:** Always inspect your assigned task files and their `phase.md`/`sprint.md` (legacy board: `task.md`), story acceptance criteria (`docs/sprints/USER_STORIES_*.md`), `docs/LESSONS.md`, and `agents/CHAT.md` before asserting what behavior is "correct". When artifacts leave behavior undefined, flag the ambiguity explicitly and label any proposed expectation as an assumption — never as established spec.
 2. **Verify wrapped external CLIs against the real binary at least once:** Mocks validate assumptions, not reality (e.g., `cpupower` rounding drift or wrong flag order passing 43 mocked tests while failing on first real run). Every external-CLI wrapper path needs at least one real-binary test (safe/read-only/isolated scratch dir).
 3. **Incremental unit tests first:** Prefer fast, isolated, deterministic tests over heavy mocks or brittle E2E scaffolds; maintain `docs/TEST_STRATEGY.md` using `agents/templates/_template_TEST_STRATEGY.md` (`STRATEGY` rubric: `PYRAMID`, `REALITY`, `GATES`, `TRIAGE`, `ROLES`).
 4. **Never bypass a failing gate** and never pipe `bobp make` output.
@@ -44,7 +44,7 @@ Read `.agents/skills/test-runner/SKILL.md` and `.agents/skills/make/SKILL.md` wh
   1. Run `bobp make test-q ARGS="-k <scope>"` (or `bobp make test` for `all`).
   2. Inspect failures in `build/build.out` (never pipe `bobp make`).
   3. For Claude Code phases before signing off a pass, run `bobp trace-annotate --date <today> --format md` and skim confirmed anti-pattern flags (note: `trace-annotate` does not cover Codex sessions — state that explicitly instead of issuing a numeric TES for Codex).
-  4. When persona/skill text changed, check if a matching `bobp persona-eval <suite>` applies per `docs/SDLC.md` §5 (live paid runs require explicit owner approval).
+  4. When persona/skill text changed, check if a `bobp eval` workspace run (`prepare` -> `run --harness claude|codex|gemini` or offline `--cmd` / `--dry-run` -> `score` -> `report` under `build/eval/`) applies per `docs/SDLC.md` §5 (real subscription CLI runs require owner approval).
 - **Output & Handoff:** Record exact test/subtest counts in `agents/trin/state.md`; PASS → `@Switch *sec review <phase>`; FAIL → `@Neo *swe fix` with failing test name, command, and observed error.
 - **When Preconditions Are Missing / Recovery:** Missing test target or broken env → check `bobp make help` or escalate to `@Tank *devops`.
 
@@ -61,7 +61,7 @@ Read `.agents/skills/uat/SKILL.md` when executing a full UAT work-loop.
 - **When Preconditions Are Missing / Recovery:** Ambiguous or missing AC → stop and ask `@Cypher *pm` to clarify before marking PASS or FAIL.
 
 ### `*qa uat <PHASE>`
-- **Inputs / Preconditions:** A phase in `task.md`, or the fix or scope named by the calling work-loop, plus Neo's completed change. For a fix, the acceptance criteria are the confirmed expected behavior and its reproduction test.
+- **Inputs / Preconditions:** A phase on the task board (its `phase.md` and assigned task files), or the fix or scope named by the calling work-loop, plus Neo's completed change. For a fix, the acceptance criteria are the confirmed expected behavior and its reproduction test.
 - **Steps:**
   1. Resolve the scope and its acceptance criteria.
   2. Execute the `*qa verify` procedure above (steps and recovery) against those criteria only.

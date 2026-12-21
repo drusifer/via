@@ -16,9 +16,9 @@ ask `@Tank *devops sdlc <what and why>` — the mechanism and this document chan
 
 | | {Language} |
 |---|---|
-| Runtime version | {version} — pinned in {file} |
+| Runtime version | latest (default) / {version if explicitly pinned} — declared in {file} |
 | Manifest | `{manifest}` |
-| Lockfile | `{lockfile}` (committed) / None — {why} |
+| Lockfile | `{lockfile}` (committed when generated) / None — {why} |
 | Package manager | {tool} |
 | Local environment | `{dir}/` (gitignored) |
 
@@ -59,7 +59,7 @@ Standard targets deliberately absent: {target — why} / None.
 - **Add:** {edit which file/section, then which command}
 - **Upgrade / remove:** {how}
 - **Dev-only tools:** {where they are declared}
-- **Commit afterwards:** {manifest, lockfile}
+- **Commit afterwards:** {manifest/package list, and generated lockfile if used}
 - **Who:** Neo adds and bumps dependencies. A new package manager, language or runtime version
   is a mechanism change — Tank's.
 
@@ -80,7 +80,7 @@ is reported to Tank so one of them gets fixed.
 
 | Class | Examples | Proposed by | Approved by | Must pass | Recorded in |
 |---|---|---|---|---|---|
-| Routine | feature, fix, refactor, docs, adding a dependency via section 4 | {anyone / Cypher story} | {Morpheus review} | section 5 gates | {task board, commit} |
+| Routine | feature, fix, refactor, docs, adding a dependency via section 4 | {anyone / Cypher story} | {Morpheus review} | section 5 gates | {task files, commit} |
 | Mechanism | toolchain, manifest layout, make targets, gates, CI, this document | anyone, via `@Tank *devops sdlc` | Tank{ + user} | from-clean rebuild + section 5 | this file, `{decisions log}` |
 | Release / deploy | version bump, publish, deploy | {who} | {who} | {gates} | {changelog / tag} |
 | Emergency | hotfix outside a sprint | {who} | {who — may be after the fact} | `make test` at minimum | {where}, reviewed at next sprint close |
@@ -127,7 +127,7 @@ Run by Tank at sprint close (`*devops sdlc-check`):
 2. Every third-party import is declared in `{manifest}`; nothing was installed by hand.
 3. Every target in section 3 exists and still does what the table says; new targets are listed.
 4. No doc or script tells people to bypass `make` or install outside `{dir}/`.
-5. Runtime pin, lockfile and ignore rules are as section 1 states.
+5. Manifest/package list, tool declarations, any generated lockfile, and ignore rules match section 1.
 6. This sprint's changes followed section 6: right class, right approval, recorded where it says.
 7. {Project-specific checks} 
 

@@ -86,7 +86,7 @@ flowchart TD
 
 ### Step 3: Loop Conclusion
 - Post official deployment record to `agents/CHAT.md`.
-- Mark the deployment task complete in `task.md`.
+- Have Mouse mark the deployment task file complete (`*sm done <ID>`).
 
 ---
 

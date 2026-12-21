@@ -8,6 +8,7 @@ Restores the last active persona's checkpoint after `/pack` → `/clear` (or a s
 
 TLDR:
     Invoked via `/unpack` or `*unpack` (legacy alias: `*resume`).
+    Step 0 (always first, conductor included): read root `AGENTS.md` in full, since a cleared session has lost it.
     Read `agents/CHAT.md` tail (last 10–20 messages) + `agents/PROJECT.md` + `agents/<persona>/state.md`.
     Post `bobp chat "Unpacking <task> from last session." --persona <Name> --cmd unpack` and continue directly from `## Next Steps`.
     Skip fresh-session greetings, Quick Reference Card, completed items, and full test runs.
@@ -32,6 +33,13 @@ This skill owns the `/unpack` step: fast, deterministic cold-start recovery stra
 ---
 
 ## Step-by-Step Procedure
+
+### 0. Load the Operating Rules (ALWAYS BEFORE EVERYTHING)
+Read root `AGENTS.md` in full; `/clear` dropped it. This is the **conductor's own rulebook**, not just the personas'. Do not copy its rules here. The ones the conductor most often breaks:
+- **Automation First**: run project tasks with `bobp make <target>` only, never bare `make` or uncaptured shell commands.
+- **Edit with tools**: change files with Edit/Write, never `sed -i`, `awk`, `perl -pi`, or shell redirects/heredocs.
+- **Bounded Testing**: run tests only for code that changed, quiet and targeted (`bobp make test-q`).
+- **Delegate persona work**: the conductor routes; warm persona subagents do the persona's work.
 
 ### 1. Inspect Recent Team Chat (`agents/CHAT.md`)
 Read the tail (last 10–20 messages) of `agents/CHAT.md` to locate the most recent `*checkpoint` (from `/pack`) or pending handoff, and identify:

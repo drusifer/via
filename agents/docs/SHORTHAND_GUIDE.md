@@ -27,7 +27,7 @@ Multi-persona automated workflow loops decomposed into two hierarchical tiers: *
 |----------------|-------|----------|------------------------------|------------|
 | `*plan epic <name>` | `skills/epic` | Cypher → Smith → Morpheus → (Spikes) | Problem framing, appetite, `DOMAIN.md`, de-risking spikes | *Shape Up* (Singer) / *Inspired* (Cagan) |
 | `*plan story <slice>` | `skills/story` | Cypher → [Smith Gate 1] → Morpheus → [Smith Gate 2] → Trin | Vertical slice, INVEST criteria, `ARCH.md` ADRs, `TEST_STRATEGY.md` | *User Story Mapping* (Patton) / *Agile Estimating* (Cohn) |
-| `*plan sprint [tier1\|tier2]` | `skills/sprint` | Cypher → Smith → Morpheus → Smith → Switch → Mouse → Morpheus | Sprint goal, scoped stories, prioritized `task.md` with Work Loops | *The Scrum Guide* (Schwaber & Sutherland) |
+| `*plan sprint [tier1\|tier2]` | `skills/sprint` | Cypher → Smith → Morpheus → Smith → Switch → Mouse → Morpheus | Sprint goal, scoped stories, prioritized task folders with Work Loops | *The Scrum Guide* (Schwaber & Sutherland) |
 
 ### Work Loops (Tactical Execution & Verification)
 
@@ -107,8 +107,10 @@ Invoke a persona directly — bypasses `*chat` routing.
 | Trigger | Action |
 |---------|--------|
 | `*sm plan sprint` | Break sprint into short phases (1-3 tasks each) |
+| `*sm add <id> <desc>` | Register an active Bloop task in `agents/tasks/adhoc/` |
+| `*sm update <task> <change>` | Update a task file when the plan changes |
 | `*sm status` | Report current sprint progress |
-| `*sm tasks` | List all active tasks |
+| `*sm tasks` | List and audit tasks (`bobp tasks` prints the board) |
 | `*sm next` | Identify the next task to work on |
 | `*sm blocked` | Report and triage a blocker |
 | `*sm done <task>` | Mark a task complete |

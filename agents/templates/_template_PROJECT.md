@@ -28,7 +28,7 @@ Run through `bobp make <target>` where a Makefile exists; `docs/SDLC.md` is auth
 ## Key documents
 - <`docs/SDLC.md`: how changes are made and released>
 - <`docs/ARCH.md`: architecture and decisions>
-- `task.md`: current sprint board
+- `task.md`: task board index; tasks are one file each under `agents/tasks/` (`bobp tasks`)
 
 ## Working rules
 - <e.g. Say what you will do before changing files, and wait for approval.>

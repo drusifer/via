@@ -1,6 +1,6 @@
 ---
 name: sprint
-description: Sprint planning and execution container loop. Use when planning a sprint (*plan sprint), orchestrating SDLC verification and typed Work Loops in task.md, or executing sprint closeout (*sprint close).
+description: Sprint planning and execution container loop. Use when planning a sprint (*plan sprint), orchestrating SDLC verification and typed Work Loops on the task board, or executing sprint closeout (*sprint close).
 compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
@@ -9,7 +9,7 @@ Sprint planning and execution container loop: orchestrates the sprint cadence fr
 TLDR:
     Literature: Ken Schwaber & Jeff Sutherland (*The Scrum Guide*).
     Hierarchy: Third Planning Loop, consuming deliverables from Epic (`*plan epic`) and Story (`*plan story`) loops.
-    Composition: Compiles stories into an ordered pipeline of typed Work Loops (*impl, *fix, *refactor, *spike, *uat, *deploy) in `task.md`.
+    Composition: Compiles stories into an ordered pipeline of typed Work Loops (*impl, *fix, *refactor, *spike, *uat, *deploy) on the task board.
     Between work loops: Proactively warn the user if context > 60% to run /pack → /clear → /unpack (never /compact).
     Sprint Close: Tank SDLC check → Oracle groom & report → Smith acceptance → Team retro → Cypher launch.
 
@@ -25,7 +25,7 @@ TLDR:
 
 ## Overview
 
-In the Bob Protocol SDLC hierarchy, the `sprint` loop serves as the **Execution Container**. It takes ready stories from the `story` planning loop, verifies SDLC governance ([docs/SDLC.md](../../../docs/SDLC.md)), structures `task.md` as an ordered sequence of typed **Work Loops**, manages context budgeting (`pack` / `unpack`), and coordinates sprint close.
+In the Bob Protocol SDLC hierarchy, the `sprint` loop serves as the **Execution Container**. It takes ready stories from the `story` planning loop, verifies SDLC governance ([docs/SDLC.md](../../../docs/SDLC.md)), structures the task board (`task.md` index plus `agents/tasks/`) as an ordered sequence of typed **Work Loops**, manages context budgeting (`pack` / `unpack`), and coordinates sprint close.
 
 ---
 
@@ -33,7 +33,7 @@ In the Bob Protocol SDLC hierarchy, the `sprint` loop serves as the **Execution 
 
 ```
 Stage 0: SDLC Gate         → docs/SDLC.md verified by Tank (Blocker)
-Stage 1: Sprint Planning   → Smith story gate → Morpheus arch → Smith + Switch design gates → Mouse structures task.md as typed Work Loops; Morpheus reviews
+Stage 1: Sprint Planning   → Smith story gate → Morpheus arch → Smith + Switch design gates → Mouse structures the task board as typed Work Loops; Morpheus reviews
 Stage 2: Work-Loop Execution → Sequential execution of Work Loops (*impl, *fix, *refactor, *spike, *uat, *deploy); each coding phase ends with a Switch security review
 Stage 3: Sprint Close      → Tank SDLC check → Oracle groom → Smith UAT → Retro → Cypher launch
 ```
@@ -163,7 +163,7 @@ bobp chat "Security design gate: Blocked SEC-NNN. Next action in finding. @Morph
 ```
 Mouse *sm plan sprint
 ```
-- Write sprint tasks to root `task.md` using `agents/templates/_template_task.md` (delete rubric block)
+- Create `agents/tasks/<sprint>/` with `sprint.md`, a `phase.md` per phase and one file per task, then point the `task.md` index at it, using the `_template_task*.md`, `_template_sprint.md` and `_template_phase.md` templates (delete rubric blocks); see the `sm` skill
 - Break sprint into phases of **1-3 tasks each** (no larger — context overflow risk)
 - Give every coding phase a Switch security-review task after Trin's UAT and before Morpheus's review (Step 5a)
 - Assign each executable task an L1–L4 complexity level using the task-template definitions. Base it on observable scope, dependencies, and uncertainty; use the lowest fitting level and split separable work with different levels. The level sets execution depth, not priority, duration, or persona rank.

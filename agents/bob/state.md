@@ -4,7 +4,7 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
-- **Sprint 29** (JS/TS test analysis in the same report as Python): the user ordered "/sprint *impl sprint 29 till done". Authorization is **local commits on `main` only**. NO push, tags, releases, PyPI or Forgejo. Commits end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Never commit `.claude/settings.local.json`, `.env*`, `node_modules`, `.via/`. Do not touch `.continue/` (it holds a tracked, apparently real API key at `.continue/agents/config.yaml:10`; the user must rotate it; do not print it or rewrite history).
+- **Authorization:** User renewed sprint continuation on 2026-12-17. Local commits on `main` only; no push, tag, release or publishing. Preserve unrelated edits and never commit secrets or generated output. `.continue/` was removed and its invalid, rotated key has one accepted history fingerprint; do not revive rotation work. User rejected wheel-equals-repo enforcement.
 - **Status (2026-12-17):** Phases 0-3 CLOSED. Phase 4 (unified report, STORY-VIA-289): 4.1-4.3 committed; 4.4 Smith APPROVED; 4.5 Morpheus re-check PASSED (`rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=S DOCS=S HANDOFF=S`, ticked in `task.md`; non-blocking nit: `via/web/api/coverage.py` does not read payload `symbols`, so the N8 test checks row shape only); 4.6 Switch CLEARED. **4.7 Trin UAT is the only open Phase 4 task.** Cypher confirmed the STORY-VIA-289 AC4 amendment (JS overlap by covered-symbol sets within each language, exact on-page JS warning, union-of-lines count dropped; line-level JS overlap filed as Sprint 30 P2 in `agents/cypher/BACKLOG.md`). Phases 5, 6 and closeout not started.
 - **Verified at HEAD `cca90d0`** (run 2026-12-17, after Neo's final batch): `bobp make test` 2414 passed/2 skipped (130s), `bobp make test-js` 194 passed, `bobp make security` clean (Medium 0, High 0), `bobp make security-scan-js` 0 errors/56 warnings. Working tree clean. Nothing pushed.
 - **Skills:** `bobp update` renamed `init`/`prep-clear`/`resume` to `bob-init`/`pack`/`unpack`; they were untracked after `516e687`, now committed in `cca90d0`. `bobp update /home/drusifer/Projects/via` reports "No changes" (`.codex` is a directory now, no stray file).
@@ -13,30 +13,18 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Open concerns:** persona subagents keep drifting from the protocol (manual probes, polling loops, bare `make`, skipping chat). The user is considering mechanical enforcement (permission denies, PreToolUse and SessionStart hooks via the `update-config` skill; show drafts for review first). Not decided. Warm subagent IDs from this session are gone after `/clear`; start fresh ones.
 
 ## Current Task
-- **Status:** Packed at the user's request (`/pack`); no agents running.
-- **Assigned to:** Bob (conductor)
-- **Started:** 2026-12-16
-- **Description:** Drive Sprint 29 to completion with persona subagents.
-- **Progress:**
-  - [x] Phases 0-3 closed
-  - [x] 4.1-4.3 implemented and committed
-  - [x] 4.4 Smith approved
-  - [x] 4.5 Morpheus re-check passed
-  - [x] 4.6 Switch cleared
-  - [x] Neo's final batch verified (2414p/2s, npm 194, security clean, scan-js 0 errors/56 warnings)
-  - [x] Cypher AC4 confirmation
-  - [x] New skills and Sprint 29 docs committed (`cca90d0`)
-  - [ ] 4.7 Trin UAT (real-browser screenshots; "Phase 4 complete; Phase 5 GO")
-  - [ ] Phase 5 (JS assertion smells), Phase 6 (docs), Closeout C.1-C.4
-- **Blockers:** None.
-- **Consultations:** None pending.
+- **Status:** Active conductor; finishing agreed JS follow-up and report-test restructuring after Sprint 29 launch/archive. Older Sprint 29 Context status above is historical, superseded by current CHAT and task.md evidence.
+- **Assigned to:** Bob; native persona subagents Neo and Mouse active.
+- **Completed:** JS module-pattern extraction and auto-scope changes; fix2 `ecc2d3b`; Switch cleared at `5ab2ba4`; Trin final UAT `9ab90ca`: Python 3025 passed/1 skipped, JS 206 passed, JS symbol coverage 98/100, 20 real overlap flags, failed 0. Stale index upgrade verified without force.
+- **In flight:** Neo implements exact additive seam from `agents/trin/REPORT_TESTS_REFACTOR.md`; Mouse reconciles board and scopes remaining closeout.
+- **Remaining:** Trin focused report-test restructuring preserving every assertion; final appropriate checks/dogfood; scoped reviews; CHANGELOG and ADR-30 documentation; local closeout commits.
+- **Deferred:** Optional P30-5/8/9/10 and extraction fallback unless needed for this work. No expansion to unrelated backlog.
 
 ## Next Steps
-- **Immediate next action:** Read `task.md` Phase 4 board, then post a short handoff: `bobp chat "Task 4.7 Phase 4 UAT: real-browser report screenshots (mixed/py_only/node_missing/--no-js), Python-only report unchanged. Gate 4 doc agents/smith/SPRINT29_GATE4.md. @Trin *qa uat 4.7" --persona Bob --cmd handoff --to trin`, then spawn the `trin` subagent with the standard prompt (activate `.venv`, make targets only via `bobp make`, no ad-hoc probes, deterministic gaps go to Neo as unit tests, no push).
-- **Step 1:** Trin runs `bobp make test` and `bobp make test-e2e` (the Playwright report spec) and captures real-browser screenshots; verdict `rubric UAT:` in chat. On pass, Mouse posts `Phase 4 complete; Phase 5 GO` and ticks 4.7 in `task.md`.
-- **Step 2:** Commit any new `agents/` docs and `task.md` locally (check for secrets and `.continue/` first).
-- **Then:** Phase 5 (`via/parsers/js_test_analyzer.py`, fixture corpus first, Switch gate 5.4 C26 iterative walks), Phase 6 (README and docs, CHANGELOG wording for the `--source auto` default flip), closeout C.1-C.4. Final summary to the user. No push or release.
-- **Waiting on:** Nothing; the user has said to drive the sprint to completion.
+- **Immediate:** Wait for Neo seam and Mouse reconciliation. Do not restart completed Sprint 29 phases.
+- **Then:** Route seam commit to Trin for `tests/js/report.test.js` restructuring and one final dogfood run; no tuning flagging logic or overlap thresholds. Preserve full-render integration tests and all existing behavioral assertions.
+- **Reviews/close:** Separate Switch and Morpheus reviewers on final changes; Tank/Oracle/Smith/Cypher scoped closeout as required by reconciled task.md. Run heavy checks serially to avoid shared build/build.out collisions.
+- **Recovery:** Native subagents in this resumed run are `/root/neo` and `/root/mouse`; use existing agents where alive. Fresh sessions recover from current artifact and chat handoffs. Ask at most one user question at a time, only for an actual unresolved decision.
 
 ---
 *Last updated: 2026-12-17*

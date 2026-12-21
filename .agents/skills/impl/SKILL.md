@@ -45,7 +45,7 @@ In this work-loop:
 
 ```mermaid
 flowchart TD
-    Start["*impl <phase> / /impl <phase>"] --> Step0["0. Resolve Phase Scope (task.md)"]
+    Start["*impl <phase> / /impl <phase>"] --> Step0["0. Resolve Phase Scope (task board)"]
     Step0 --> Step1["1. Neo: TDD Implementation (*swe impl)"]
     Step1 --> Step2["2. Trin: UAT Verification (*qa uat)"]
     Step2 --> BranchTrin{"Trin Verifies?"}
@@ -70,7 +70,7 @@ flowchart TD
     SmithStep --> Step4
     Step4 --> CheckContext{"Context > 60%?"}
     CheckContext -- "Yes" --> Pack["Run /pack before next loop"]
-    CheckContext -- "No" --> Done["Mark Task Complete in task.md"]
+    CheckContext -- "No" --> Done["Mouse Marks Task Complete"]
 ```
 
 ---
@@ -78,10 +78,10 @@ flowchart TD
 ## Step-by-Step Procedure
 
 ### Step 0: Scope Resolution
-If `<phase>` is "next phase", read `task.md` or `agents/mouse/state.md` to identify the active phase number. Log resolution to `agents/CHAT.md`.
+If `<phase>` is "next phase", use `bobp tasks` or `agents/mouse/state.md` to identify the active phase number. If `task.md` has no `bobp-board` fence (legacy single-file board), read `task.md` instead; `bobp tasks` rejects it. Log resolution to `agents/CHAT.md`.
 
 ### Step 1: Neo — TDD Implementation (`*swe impl <phase>`)
-- Read phase specifications and acceptance criteria from `USER_STORIES.md` or `task.md`.
+- Read phase specifications and acceptance criteria from your assigned task files and their `phase.md` (legacy board: your entries and shared phase text in `task.md`), or the brief, plus `USER_STORIES.md`.
 - **Test-First (Mandatory)**: Write automated tests reproducing the acceptance criteria *before* creating implementation code.
 - Implement minimal, modular code satisfying the tests.
 - Run local tests via `bobp make test` (or targeted test runner) to confirm green status.

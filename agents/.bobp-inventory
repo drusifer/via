@@ -1,4 +1,4 @@
-version: 0.6.0
+version: 0.7.1
 .agents/skills/bloop
 .agents/skills/bob-init
 .agents/skills/bob-protocol
@@ -89,7 +89,10 @@ agents/templates/_template_TEST_STRATEGY.md
 agents/templates/_template_UAT_PLAN.md
 agents/templates/_template_USER_STORIES.md
 agents/templates/_template_finding.md
+agents/templates/_template_phase.md
+agents/templates/_template_sprint.md
 agents/templates/_template_state.md
 agents/templates/_template_task.md
+agents/templates/_template_task_item.md
 agents/templates/_template_tldr.md
 agents/tools/trace_rules.json

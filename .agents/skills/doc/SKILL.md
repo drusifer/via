@@ -29,7 +29,7 @@ Detailed execution procedures for all `*ora` commands.
 ## Pre-Flight Checklist (Every `*ora` Command)
 1. **Source provenance first:** Never invent facts or summarize from memory. Verify every claim directly against files, git state, or tests.
 2. **Section-scoped navigation:** Find the heading you need first, then read only that section instead of a whole long document.
-3. **Rubric hygiene invariant:** `<!-- RUBRIC-START` / `<!-- RUBRIC-END -->` blocks belong **only** inside `agents/templates/` — never leave a rubric check block inside a live artifact under `docs/` or `task.md`.
+3. **Rubric hygiene invariant:** `<!-- RUBRIC-START` / `<!-- RUBRIC-END -->` blocks belong **only** inside `agents/templates/` — never leave a rubric check block inside a live artifact under `docs/`, `task.md` or `agents/tasks/`.
 
 ## Command Procedures
 
@@ -37,7 +37,7 @@ Detailed execution procedures for all `*ora` commands.
 - **Inputs / Preconditions:** Target doc scope or end-of-sprint closeout.
 - **Steps:**
   1. **Content freshness (not just file organization):** Verify README, `docs/MINDMAP.md`, `agents/docs/`, and `docs/SDLC.md` match current code, CLI flags, skill counts, and file paths.
-  2. **Walk onboarding paths:** Follow links from `README.md` → `AGENTS.md` → `agents/BOB_AGENTS.md` → skills/templates to confirm zero dead links or stale pointers.
+  2. **Walk onboarding paths:** Follow links from `README.md` → `AGENTS.md` → skills/templates to confirm zero dead links or stale pointers.
   3. **Sync packaged mirrors:** Verify live files and their mirrors under `bobp/templates/` match (e.g., `bobp diff .` clean; `HELP.md`, `agents/docs/`, `_template_*.md`, `ARTIFACTS.md`).
   4. **Check rubric hygiene:** Confirm `<!-- RUBRIC-START` appears only in `agents/templates/` (and its packaged template mirror), never in generated docs.
   5. **Sprint-close rubric audit:** At sprint close, apply the `SDLC` rubric to `docs/SDLC.md` (and `FINDING`/`DECISION` rubrics to any new findings/decisions) and score the Grooming Gate: **ACCURACY**, **USABILITY**, **CONSISTENCY**, **SYNC**.

@@ -9,6 +9,7 @@ Packs the active agent persona and workspace state before clearing or resetting 
 TLDR:
     Invoked via `/pack`, `*pack` (legacy aliases: `*prep-clear`, `*checkpoint`), or before `/clear`.
     Never use `/compact` — compaction degrades loaded skills and breaks active threads. Standard workflow: `/pack` → `/clear` → `/unpack` (or `*unpack`).
+    Conductor relay: when the conductor gets a pack signal (the Stop hook or `/pack`), it first relays `/pack` to EVERY warm persona subagent recorded at `bob-init` (resume each via SendMessage), waits for all to report, verifies, then packs itself last. Hooks cannot reach subagents, and warm subagent IDs do not survive `/clear`.
     Hard rule: `state.md` is the ONLY memory that survives context overflow, `/clear`, or session restarts.
     Reconciles in-flight work, writes Context, Current Task, and exact cold-start recovery plan in `## Next Steps` of `agents/[persona]/state.md`.
     Logs checkpoint to `agents/CHAT.md`, confirms memory is saved, and signals user to run `/clear` then `/unpack` (or `*unpack`).
@@ -44,7 +45,10 @@ The `pack` skill provides a standardized, zero-loss checkpoint routine. It guara
 
 ```mermaid
 flowchart TD
-    Trigger["Trigger: /pack or *pack"] --> Step1["1. Identify Active Persona & Task State"]
+    Trigger["Trigger: /pack, *pack, or Stop-hook pack signal"] --> Roster{"Conductor with warm persona roster?"}
+    Roster -- "Yes" --> Relay["R1-R4. Relay /pack to every warm persona, wait, verify (Conductor Relay)"]
+    Relay --> Step1
+    Roster -- "No / persona subagent" --> Step1["1. Identify Active Persona & Task State"]
     Step1 --> Step2["2. Reconcile Completed vs Pending Subtasks"]
     Step2 --> Step3["3. Update agents/[persona]/state.md"]
     Step3 --> Sub3a["Context: Key findings, decisions, file paths"]
@@ -105,6 +109,20 @@ Provide clear, actionable confirmation in the terminal/chat UI:
 2. Confirm that `agents/CHAT.md` has recorded the checkpoint.
 3. Explicitly inform the user:
    > **State packed.** Run `/clear` now (never `/compact`), then run `/unpack` (or `*unpack`) to pick up immediately from `## Next Steps`.
+
+---
+
+## Conductor Relay (Pack Every Warm Persona)
+
+The Stop hook (`bobp block-compact --on-stop`) and `/pack` reach only the main conversation, never subagents, and warm subagent IDs do not survive `/clear`. A persona that was not packed leaves stale `state.md`, so `/unpack` restores stale context. The conductor therefore relays the signal; subagents never relay to each other (no nesting).
+
+1. **R1. Relay to the roster**: Take the persona subagent IDs recorded at `bob-init` (Mode A, "Record & Reuse Subagent IDs"). Resume **every** one (SendMessage, in parallel) with: "Run /pack now: update `agents/<persona>/state.md` Context, Current Task, and cold-start Next Steps, then post your own `bobp chat ... --cmd checkpoint`." Do not skip personas that look idle.
+2. **R2. Wait for all reports**: Each persona replies when packed. A persona that only warm-booted and did no work replies "nothing to pack" and posts no checkpoint.
+3. **R3. Verify**: For each persona that did work, confirm `agents/<persona>/state.md` has a fresh mtime and `agents/CHAT.md` holds one `*checkpoint` post from it. Re-ping any that failed; do not clear over a missing checkpoint.
+4. **R4. Pack the conductor last**: Run Steps 1-5 below for the conductor's own state (usually Bob or Mouse), so its checkpoint reflects the roster results.
+5. **Then signal the user**: `/clear`, then `/unpack`. Stale or missing checkpoints are named in the confirmation.
+
+**No roster** (harness without resumable subagents, quiet start, or a persona subagent receiving `/pack`): skip R1-R3 and pack only the active persona via Steps 1-5.
 
 ---
 

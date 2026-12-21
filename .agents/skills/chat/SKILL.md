@@ -49,18 +49,19 @@ bobp chat "fix the bug in parser.py" --persona User --cmd request
 
 ### Post a persona response
 ```bash
-bobp chat "Fixed bug in parser.py line 42" --persona Neo --cmd "swe fix" --to Trin
+bobp chat "FIX-1: fixed parser.py line 42; targeted tests green. Why: unblocks QA verification." --persona Neo --cmd "swe fix" --to Trin
 ```
 
 ### Assign work to another persona
 ```bash
-bobp chat "@Trin please verify the fix in parser.py" --persona Neo --cmd handoff --to Trin
+bobp chat "FIX-1 ready for verification. @Trin *qa uat FIX-1 Why: regression test and fix are in place." --persona Neo --cmd handoff --to Trin
 ```
 
 ## Guidelines & Rules
 
 1.  **Character Limit (HARD):** Every chat message must be under **512 characters** (using UTF-8 characters).
 2.  **Elaborations ("the why?"):** All chat entries MUST include a brief explanation detailing *why* you are taking the action or proposing the handoff.
+3.  **Reference Task IDs (Do Not Redefine Scope):** For sprint tasks or multi-persona Bloobs, cite the board Task ID (e.g., `S9-1.1`, `FIX-1`) and report only new status, evidence, or deltas — never re-specify the task in chat. If the plan changes, route through `@Mouse *sm update <TASK_ID>` first.
 
 ## When to Post
 
