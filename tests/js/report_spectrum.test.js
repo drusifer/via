@@ -40,6 +40,22 @@ describe('continuous coverage breadth', () => {
     expect(JSON.stringify(data)).toBe(before);
   });
 
+  it('bins exact five-point boundaries and preserves missing versus zero durations', () => {
+    const bins = ViaReport.buildCoverageHistogram([
+      { score: 0, duration: 0 }, { score: 4.999, duration: 2 },
+      { score: 5, duration: null }, { score: 10, duration: 0.5 },
+      { score: 95, duration: 1 }, { score: 100, duration: 3 },
+    ]);
+    expect(bins).toHaveLength(20);
+    expect(bins[0]).toMatchObject({ lower: 0, upper: 5, count: 2, duration: 2, knownDurations: 2, missingDurations: 0, firstRank: 0 });
+    expect(bins[1]).toMatchObject({ count: 1, duration: 0, knownDurations: 0, missingDurations: 1, firstRank: 2 });
+    expect(bins[2]).toMatchObject({ count: 1, duration: 0.5 });
+    expect(bins[19]).toMatchObject({ lower: 95, upper: 100, count: 2, duration: 4, firstRank: 4 });
+    expect(bins.reduce((sum, bin) => sum + bin.count, 0)).toBe(6);
+    expect(ViaReport.buildCoverageHistogram([{ score: 10, duration: 1e308 }, { score: 10, duration: 1e308 }])[2])
+      .toMatchObject({ count: 2, knownDurations: 2, duration: null });
+  });
+
   it('deduplicates symbol links and rejects fractional, out-of-range and cross-language indices', () => {
     const data = fixture();
     data.tests.push(row('js', 'javascript'));
@@ -78,7 +94,7 @@ describe('continuous coverage breadth', () => {
   });
 });
 
-it('renders the same full rank in Coverage and Time, with bounded selected details and language filtering', () => {
+it('renders centered broad-to-narrow bins with count/time widths, rank selection and language filtering', () => {
   const py = fixture(), js = fixture('javascript');
   const data = mixed();
   data.tests = py.tests.concat(js.tests);
@@ -94,28 +110,36 @@ it('renders the same full rank in Coverage and Time, with bounded selected detai
   expect(doc.querySelector('#coverage-spectrum').textContent).toContain('Playwright');
   const panel = doc.querySelector('.spectrum-panel[data-lang="python"]');
   const range = panel.querySelector('input[type="range"]');
-  expect(panel.querySelectorAll('svg path')).toHaveLength(1);
-  expect(panel.querySelectorAll('svg circle')).toHaveLength(1);
+  const bins = [...panel.querySelectorAll('.spectrum-bin')];
+  expect(bins).toHaveLength(20);
+  expect(bins[0].dataset.bin).toBe('19');
+  expect(bins[19].dataset.bin).toBe('0');
+  expect(panel.querySelector('.spectrum-histogram').textContent).toContain('Broader');
+  const narrow = panel.querySelector('.spectrum-bin[data-bin="2"]');
+  expect(narrow.querySelector('.spectrum-bin-bar').style.width).toBe('100%');
+  expect(narrow.querySelector('.spectrum-bin-bar').style.margin).toBe('0px auto');
+  expect(panel.querySelector('.spectrum-bin[data-bin="12"] .spectrum-bin-bar').style.width).toBe('50%');
   expect(panel.querySelector('.spectrum-detail').textContent).toContain('a narrow');
   expect(panel.querySelectorAll('.spectrum-unknown-samples li')).toHaveLength(1);
   expect(panel.querySelector('.spectrum-unknown').textContent).toContain('bookkeeping');
-  const graph = panel.querySelector('svg');
-  graph.getBoundingClientRect = () => ({ left: 10, width: 1280, height: 190 });
-  graph.dispatchEvent(new dom.window.MouseEvent('click', { clientX: 950 }));
+  panel.querySelector('.spectrum-bin[data-bin="12"]').click();
   expect(range.value).toBe('3');
+  narrow.click();
+  expect(range.value).toBe('0');
   range.value = '3';
   range.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
   expect(panel.querySelector('.spectrum-detail').textContent).toContain('broad');
   expect(panel.querySelector('.spectrum-detail').textContent).toContain('Symbols: 12/30');
   doc.querySelector('[data-spectrum-mode="time"]').click();
   expect(doc.querySelector('.spectrum-panel[data-lang="python"] input').value).toBe('3');
+  expect(parseFloat(doc.querySelector('.spectrum-panel[data-lang="python"] .spectrum-bin[data-bin="5"] .spectrum-bin-bar').style.width)).toBeCloseTo(100 * 0.5 / 12);
   expect(doc.querySelector('.spectrum-panel[data-lang="python"] .spectrum-detail').textContent).toContain('0.100s per test');
   api.setLang('javascript');
   expect(doc.querySelectorAll('.spectrum-panel')).toHaveLength(1);
   expect(doc.querySelector('.spectrum-panel').dataset.lang).toBe('javascript');
 });
 
-it('bounds plotted vertices while preserving time spikes and the full inspectable rank', () => {
+it('keeps only twenty displayed bins for large ranks while summing all recorded time', () => {
   const data = mixed();
   data.tests = Array.from({ length: 5000 }, (_, index) => row('test' + String(index).padStart(5, '0'), 'python', { dur: index === 2417 ? 1000 : 1 }));
   data.symbols = [['src/a.py:f', 'function', data.tests.map((_, index) => index)]];
@@ -126,18 +150,16 @@ it('bounds plotted vertices while preserving time spikes and the full inspectabl
   api.units.renderSpectrum();
   doc.querySelector('[data-spectrum-mode="time"]').click();
   const panel = doc.querySelector('.spectrum-panel[data-lang="python"]');
-  const path = panel.querySelector('path').getAttribute('d');
-  expect(path.match(/[ML]/g).length).toBeLessThanOrEqual(800);
-  expect(path).toContain(',12.00');
+  expect(panel.querySelectorAll('.spectrum-bin')).toHaveLength(20);
+  expect(panel.querySelector('.spectrum-bin[data-bin="19"]').textContent).toContain('5999.000s');
   expect(panel.querySelector('input').max).toBe('4999');
-  expect(panel.querySelectorAll('svg circle')).toHaveLength(1);
 });
 
-it('keeps isolated recorded durations visible and labels unknown capture provenance', () => {
+it('distinguishes missing duration bins from known zero and labels unknown capture provenance', () => {
   const data = mixed(), source = fixture();
   data.tests = source.tests;
   data.symbols = source.symbols;
-  data.tests[0].dur = 0.2;
+  data.tests[0].dur = 0;
   data.tests[1].dur = null;
   data.tests[2].dur = null;
   data.tests[3].dur = 0.4;
@@ -150,8 +172,9 @@ it('keeps isolated recorded durations visible and labels unknown capture provena
   api.units.renderSpectrum();
   doc.querySelector('[data-spectrum-mode="time"]').click();
   const panel = doc.querySelector('.spectrum-panel[data-lang="python"]');
-  expect(panel.querySelector('path').getAttribute('d').match(/l0,0\.01/g)).toHaveLength(2);
-  expect(panel.querySelector('path').getAttribute('stroke-linecap')).toBe('round');
+  expect(panel.querySelector('.spectrum-bin[data-bin="2"]').textContent).toContain('0.000s');
+  expect(panel.querySelector('.spectrum-bin[data-bin="2"]').textContent).toContain('1 missing');
+  expect(panel.querySelector('.spectrum-bin[data-bin="5"]').textContent).toContain('Duration missing');
   expect(panel.querySelector('.spectrum-provenance').textContent).toContain('run freshness are unverified');
   expect(panel.textContent).toContain('available coverage');
 });

@@ -140,6 +140,7 @@
 - [x] **P.2 — Implement the report card (L2, Neo).** Show each language's ranked spectrum and per-test duration along the same order. Provide actual test details and samples of unclassified cases. State which runners are measured.
 - [x] **P.3 — Verify and review locally (L2, Trin, Switch, Morpheus).** 232 JavaScript tests, 45 HTML/golden checks, and fast lint passed. JavaScript SAST exited successfully with 0 errors and 77 warnings. Trin, Switch, and Morpheus cleared the scoped review. The preview loaded with a saved VIA capture and preserved the selected test when switching to Time.
 - [x] **P.4 — Record the result (L1, Bob).** The test coverage spec describes the ranking calculation, evidence requirements, and limits. The changelog records the feature.
+- [x] **P.5 — Revise the visualization after user feedback (L2, Neo and Trin).** Centered bars show test count or recorded time across 20 breadth bands, narrow at the bottom and broad at the top. Individual test inspection and unclassified examples remain available. Verified with the saved VIA run and 233 JavaScript tests. JavaScript SAST completed with 0 errors and 70 warnings.
 
 **Coverage attribution follow-up.** Three CLI watcher assertions now share one test and one real subprocess invocation. A focused branch-coverage run attributed 6,014 production arc entries across 82 files to that test's run context. The saved full report remains the preview's data source.
 

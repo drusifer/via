@@ -69,13 +69,13 @@ Report generation reads the checked-in baseline and writes a separate candidate 
 
 VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. The graph can show a historical baseline when its per-test points are available. Older summaries without those points remain available in the comparison table and trend. The test table and symbol lookup describe the latest run, and coverage regression alerts compare it with the immediately previous run. Standalone HTML includes the history available when the report was generated. Legacy runs without a recorded date appear as undated.
 
-### Test coverage spectrum
+### Coverage breadth histogram
 
-The report ranks passing tests with at least one usable coverage link to an in-scope function, method, or class. The breadth score is `100 × √(symbol share × file share)`. The denominators are the language's full symbol inventory, including uncovered symbols, and the source files represented in that inventory. Each language has its own spectrum, from narrow to broad coverage. Select a rank to see the test ID, symbol and file counts, and recorded time. For large runs the graph plots up to 800 points while the rank control lets you inspect every test in order.
+The report ranks passing tests with at least one usable coverage link to an in-scope function, method, or class. The breadth score is `100 × √(symbol share × file share)`. The denominators are the language's full symbol inventory, including uncovered symbols, and the source files represented in that inventory. Each language has its own centered horizontal histogram. The vertical bands span five score points each, with narrow coverage at the bottom and broad coverage at the top. The rank control lets you inspect every test's exact score, symbol and file counts, and recorded duration.
 
-The **Time** view uses the same rank order and shows recorded test durations, with gaps for missing timings. Unclassified tests receive no score. The panel shows up to five examples per language with reasons such as missing links, stale data, failed outcomes, or skips. The calculation excludes VIA's own pytest bookkeeping. Playwright coverage is outside the report's measurement.
+The **Tests** view sizes each bar by test count. The **Time** view sizes each bar by the sum of recorded durations in the same band. It omits missing durations from the sum and reports their count. Each language scales its bars to its widest band. Unclassified tests receive no score. The panel shows up to five examples per language with reasons such as missing links, stale data, failed outcomes, or skips. The calculation excludes VIA's own pytest bookkeeping. Playwright coverage is outside the report's measurement.
 
-When a report is rebuilt from stored data without capture scope metadata, the spectrum uses the available links and marks the capture's freshness and original source scope as unverified.
+When a report is rebuilt from stored data without capture scope metadata, the histogram uses the available links and marks the capture's freshness and original source scope as unverified.
 
 ### Reviewing `SUB` overlap results
 

@@ -213,35 +213,34 @@
       return {
         lang: pool.lang, measured: pool.measured, eligible: pool.eligible, totalTests: pool.totalTests,
         productionSymbols: pool.symbols.size, productionFiles: pool.files.size, excludedInstrumentation: pool.instrumentation.size,
-        ranked: pool.ranked, unclassified: { count: pool.unknown.length, reasons: Object.fromEntries(pool.reasonCounts), samples: examples },
+        ranked: pool.ranked, bins: buildCoverageHistogram(pool.ranked),
+        unclassified: { count: pool.unknown.length, reasons: Object.fromEntries(pool.reasonCounts), samples: examples },
       };
     });
   }
 
-  /** At most 800 plotted vertices; each rank bucket retains endpoints and extrema, including time spikes. */
-  function spectrumVertices(ranked, mode) {
-    const values = ranked.map(test => mode === 'time' ? test.duration : test.score);
-    const missing = [0];
-    values.forEach(value => missing.push(missing[missing.length - 1] + (value == null ? 1 : 0)));
-    const indices = [];
-    const step = ranked.length <= 800 ? 1 : Math.ceil(ranked.length / 200);
-    for (let start = 0; start < values.length; start += step) {
-      let first = -1, last = -1, low = -1, high = -1;
-      for (let index = start; index < Math.min(start + step, values.length); index++) {
-        if (values[index] == null) continue;
-        if (first < 0) first = low = high = index;
-        last = index;
-        if (values[index] < values[low]) low = index;
-        if (values[index] > values[high]) high = index;
+  /** Fixed five-point bands retain full rank membership and distinguish absent from zero duration. */
+  function buildCoverageHistogram(ranked) {
+    const bins = Array.from({ length: 20 }, (_, index) => ({
+      index, lower: index * 5, upper: (index + 1) * 5, count: 0,
+      duration: 0, knownDurations: 0, missingDurations: 0, firstRank: null,
+    }));
+    ranked.forEach((test, rank) => {
+      if (!test || !Number.isFinite(test.score) || test.score < 0 || test.score > 100) return;
+      const bin = bins[Math.min(19, Math.floor(test.score / 5))];
+      bin.count += 1;
+      if (bin.firstRank == null) bin.firstRank = rank;
+      if (typeof test.duration !== 'number' || !Number.isFinite(test.duration) || test.duration < 0) {
+        bin.missingDurations += 1;
+      } else {
+        bin.knownDurations += 1;
+        if (bin.duration != null) {
+          const sum = bin.duration + test.duration;
+          bin.duration = Number.isFinite(sum) ? sum : null;
+        }
       }
-      indices.push(...[...new Set([first, low, high, last])].filter(index => index >= 0).sort((a, b) => a - b));
-    }
-    let previous = -1;
-    return indices.map(index => {
-      const gap = missing[index] - missing[previous + 1] > 0;
-      previous = index;
-      return { index, value: values[index], gap };
     });
+    return bins;
   }
 
   // ---- DOM construction ----------------------------------------------------------------------
@@ -597,69 +596,73 @@
         }
         const ranked = data.ranked;
         const n = ranked.length;
-        const W = 640, H = 190, left = 50, top = 12, width = 570, height = 140;
-        const maximum = spectrumMode === 'coverage' ? 100 : ranked.reduce((max, test) => test.duration == null ? max : Math.max(max, test.duration), 1);
-        const valueOf = test => spectrumMode === 'coverage' ? test.score : test.duration;
-        const x = index => left + index / Math.max(1, n - 1) * width;
-        const y = value => top + height - (value / maximum) * height;
-        const graph = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', height: H, role: 'img',
-          'aria-label': nameOf(language.id) + ': tests ordered by local coverage breadth, narrow to broad. ' + (spectrumMode === 'coverage' ? 'Y is breadth score from 0 to 100.' : 'Y is recorded per-test seconds; rank order is unchanged.') });
-        [0, 0.5, 1].forEach(fraction => {
-          const value = maximum * fraction;
-          graph.appendChild(svg('line', { x1: left, y1: y(value), x2: left + width, y2: y(value), stroke: 'rgba(148,163,184,0.35)' }));
-          graph.appendChild(svg('text', { x: left - 6, y: y(value) + 4, 'text-anchor': 'end', 'font-size': 10, fill: 'currentColor' }, num(value, spectrumMode === 'coverage' ? 0 : 2)));
-        });
-        graph.appendChild(svg('text', { x: left, y: H - 8, 'font-size': 11, fill: 'currentColor' }, 'Narrower coverage'));
-        graph.appendChild(svg('text', { x: left + width, y: H - 8, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, 'Broader coverage'));
-        let path = '', drawing = false;
-        const vertices = spectrumVertices(ranked, spectrumMode);
-        vertices.forEach(({ index, value, gap }, position) => {
-          path += (drawing && !gap ? 'L' : 'M') + x(index).toFixed(2) + ',' + y(value).toFixed(2);
-          const connectedBefore = drawing && !gap;
-          const connectedAfter = position + 1 < vertices.length && !vertices[position + 1].gap;
-          if (!connectedBefore && !connectedAfter) path += 'l0,0.01';
-          drawing = true;
-        });
-        graph.appendChild(svg('path', { d: path, fill: 'none', stroke: '#3b82f6', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'data-spectrum-path': spectrumMode }));
-        const title = svg('title', {});
-        const marker = svg('circle', { r: 4, fill: '#a855f7', stroke: 'currentColor', 'stroke-width': 1, 'data-spectrum-selected': 'true' }, title);
-        graph.appendChild(marker);
+        const bins = data.bins;
+        const time = spectrumMode === 'time';
+        const valueOf = bin => time ? bin.duration : bin.count;
+        const maximum = bins.reduce((max, bin) => {
+          const value = valueOf(bin);
+          return Number.isFinite(value) ? Math.max(max, value) : max;
+        }, 0);
+        const labelOf = bin => bin.lower + (bin.index === 19 ? '–' : '–<') + bin.upper;
+        const durationOf = bin => !bin.count ? 'No tests'
+          : !bin.knownDurations ? 'Duration missing'
+            : bin.duration == null ? 'Total unavailable'
+              : num(bin.duration, 3) + 's recorded' + (bin.missingDurations ? ' · ' + bin.missingDurations + ' missing' : '');
+        const histogram = el('div', { class: 'spectrum-histogram', role: 'group', 'aria-label': nameOf(language.id) + ' centered coverage breadth histogram' });
+        histogram.appendChild(el('div', { class: 'spectrum-axis', text: 'Broader ↑ · Breadth score 0–100 · Bar width shows ' + (time ? 'summed recorded seconds' : 'test count') }));
+        const availableTime = bins.some(bin => bin.knownDurations > 0 && Number.isFinite(bin.duration));
+        const scale = time && !availableTime ? 'No finite recorded duration totals are available.'
+          : 'Per-language width scale: widest bin ' + (time ? num(maximum, 3) + 's recorded' : maximum + ' tests') + '.';
+        histogram.appendChild(el('div', { class: 'meta', text: scale + ' Narrower breadth is at the bottom.' }));
+        const buttons = [];
         const id = 'spectrum-rank-' + language.id;
         const rankLabel = el('span', { class: 'meta' });
         const range = el('input', { id, type: 'range', min: 0, max: n - 1, step: 1, value: 0, 'aria-describedby': id + '-detail', class: 'spectrum-range' });
         const detail = el('div', { id: id + '-detail', class: 'spectrum-detail', role: 'status', 'aria-live': 'polite' });
-        panel.appendChild(graph);
-        panel.appendChild(el('label', { for: id }, 'Inspect ranked test ', rankLabel));
-        panel.appendChild(range);
-        panel.appendChild(detail);
         const update = requested => {
           if (!Number.isFinite(requested)) return;
           const index = Math.max(0, Math.min(n - 1, Math.round(requested)));
-          const test = ranked[index], value = valueOf(test);
+          const test = ranked[index];
+          const selectedBin = Math.min(19, Math.floor(test.score / 5));
           spectrumSelection.set(language.id, index);
           range.value = String(index);
           rankLabel.textContent = (index + 1) + ' of ' + n;
-          marker.style.display = value == null ? 'none' : '';
-          if (value != null) { marker.setAttribute('cx', String(x(index))); marker.setAttribute('cy', String(y(value))); }
-          title.textContent = test.testId;
+          buttons.forEach(button => {
+            const selected = Number(button.dataset.bin) === selectedBin;
+            button.classList.toggle('selected', selected);
+            button.setAttribute('aria-pressed', String(selected));
+          });
           fill(detail, el('div', { class: 'mono spectrum-test-id', text: test.testId }),
             el('p', { text: 'Breadth: ' + num(test.score, 2) + ' / 100 • Symbols: ' + test.symbols + '/' + data.productionSymbols + ' • Files: ' + test.files + '/' + data.productionFiles + ' • Duration: ' + (test.duration == null ? 'not recorded' : num(test.duration, 3) + 's per test') }));
         };
-        range.addEventListener('input', () => update(Number(range.value)));
-        graph.addEventListener('click', event => {
-          const rect = graph.getBoundingClientRect();
-          const scale = Math.min(rect.width / W, rect.height / H);
-          if (scale > 0) {
-            const inset = (rect.width - W * scale) / 2;
-            update(Math.round((((event.clientX - rect.left - inset) / scale) - left) / width * (n - 1)));
-          }
+        [...bins].reverse().forEach(bin => {
+          const value = valueOf(bin);
+          const width = maximum > 0 && Number.isFinite(value) ? (value / maximum) * 100 : 0;
+          const tooltip = 'Breadth ' + labelOf(bin) + ': ' + bin.count + ' tests; ' + durationOf(bin)
+            + '; ' + bin.knownDurations + ' known and ' + bin.missingDurations + ' missing durations.'
+            + (bin.count ? ' Select to inspect the first ranked test in this bin.' : '');
+          const button = el('button', {
+            type: 'button', class: 'spectrum-bin', 'data-bin': bin.index, disabled: bin.count === 0,
+            'aria-label': tooltip, title: tooltip, 'aria-pressed': 'false',
+          }, el('span', { class: 'spectrum-bin-label', text: labelOf(bin) }),
+          el('span', { class: 'spectrum-bin-track', 'aria-hidden': 'true' },
+            el('span', { class: 'spectrum-bin-bar', style: 'width:' + width + '%;margin:0 auto;' + (width === 0 ? 'visibility:hidden' : '') })),
+          el('span', { class: 'spectrum-bin-value', text: time ? durationOf(bin) : bin.count + ' tests' }));
+          if (bin.count) button.addEventListener('click', () => update(bin.firstRank));
+          buttons.push(button);
+          histogram.appendChild(button);
         });
+        histogram.appendChild(el('div', { class: 'meta', text: 'Narrower ↓ · Equal 5-point bands; the 95–100 band includes score 100.' }));
+        panel.appendChild(histogram);
+        panel.appendChild(el('label', { for: id }, 'Inspect ranked test ', rankLabel));
+        panel.appendChild(range);
+        panel.appendChild(detail);
+        range.addEventListener('input', () => update(Number(range.value)));
         update(spectrumSelection.get(language.id) || 0);
-        const missing = ranked.filter(test => test.duration == null).length;
-        panel.appendChild(el('p', { class: 'note', text: spectrumMode === 'time'
-          ? 'Per-test duration, not wall-clock time. The narrow-to-broad order is unchanged.' + (missing ? ' Missing durations: ' + missing + '; gaps are not plotted as zero.' : '')
-          : 'Every test has its own rank; no buckets or quality grades. Select a point or use the range control to inspect its actual evidence.' }));
-        if (n > 800) panel.appendChild(el('p', { class: 'note', text: 'Plot sampled to at most 800 vertices using rank-bucket endpoints and minima/maxima; the full test ranking remains available through the range control.' }));
+        const missing = bins.reduce((sum, bin) => sum + bin.missingDurations, 0);
+        panel.appendChild(el('p', { class: 'note', text: time
+          ? 'Time sums known per-test durations within each unchanged breadth band, not wall-clock time.' + (missing ? ' Missing durations: ' + missing + '; missing values are not treated as zero.' : '')
+          : 'Bar width shows how many ranked tests fall in each breadth band. Click a populated band or use the range control to inspect every test.' }));
       });
     }
 
@@ -1469,6 +1472,6 @@
   root.ViaReport = {
     initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, noFlaggedText, scopeLine,
     isFlagged, langOfId, own, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
-    builders, FLAG_META, SMELL_META, num, signed, reasonText, buildCoverageSpectrum,
+    builders, FLAG_META, SMELL_META, num, signed, reasonText, buildCoverageSpectrum, buildCoverageHistogram,
   };
 }(typeof window !== 'undefined' ? window : globalThis));
