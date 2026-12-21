@@ -69,6 +69,14 @@ Report generation reads the checked-in baseline and writes a separate candidate 
 
 VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. The graph can show a historical baseline when its per-test points are available. Older summaries without those points remain available in the comparison table and trend. The test table and symbol lookup describe the latest run, and coverage regression alerts compare it with the immediately previous run. Standalone HTML includes the history available when the report was generated. Legacy runs without a recorded date appear as undated.
 
+### Test coverage spectrum
+
+The report ranks passing tests with at least one usable coverage link to an in-scope function, method, or class. The breadth score is `100 × √(symbol share × file share)`. The denominators are the language's full symbol inventory, including uncovered symbols, and the source files represented in that inventory. Each language has its own spectrum, from narrow to broad coverage. Select a rank to see the test ID, symbol and file counts, and recorded time. For large runs the graph plots up to 800 points while the rank control lets you inspect every test in order.
+
+The **Time** view uses the same rank order and shows recorded test durations, with gaps for missing timings. Unclassified tests receive no score. The panel shows up to five examples per language with reasons such as missing links, stale data, failed outcomes, or skips. The calculation excludes VIA's own pytest bookkeeping. Playwright coverage is outside the report's measurement.
+
+When a report is rebuilt from stored data without capture scope metadata, the spectrum uses the available links and marks the capture's freshness and original source scope as unverified.
+
 ### Reviewing `SUB` overlap results
 
 `SUB` means the named faster test covers every measured element of the flagged test. Compare the setup, inputs, action, and assertions before merging. If the two tests perform the same action from the same state, run it once and keep each distinct assertion. Keep different scenarios as separate cases, using parameterization or a shared setup helper where appropriate. For JavaScript, VIA compares covered symbols, so even equal coverage sets can hide different paths through a function.

@@ -132,6 +132,21 @@
 
 ---
 
+## Test Pyramid visualization sprint
+
+*Goal:* Show the full spectrum of coverage breadth for the tests captured by VIA, from the narrowest to the broadest.
+
+- [x] **P.1 — Define the coverage heuristic (L1, Morpheus).** Use existing in-scope symbol links and source files per language. Rank tests on a continuous breadth score and treat missing evidence separately.
+- [x] **P.2 — Implement the report card (L2, Neo).** Show each language's ranked spectrum and per-test duration along the same order. Provide actual test details and samples of unclassified cases. State which runners are measured.
+- [x] **P.3 — Verify and review locally (L2, Trin, Switch, Morpheus).** 232 JavaScript tests, 45 HTML/golden checks, and fast lint passed. JavaScript SAST exited successfully with 0 errors and 77 warnings. Trin, Switch, and Morpheus cleared the scoped review. The preview loaded with a saved VIA capture and preserved the selected test when switching to Time.
+- [x] **P.4 — Record the result (L1, Bob).** The test coverage spec describes the ranking calculation, evidence requirements, and limits. The changelog records the feature.
+
+**Coverage attribution follow-up.** Three CLI watcher assertions now share one test and one real subprocess invocation. A focused branch-coverage run attributed 6,014 production arc entries across 82 files to that test's run context. The saved full report remains the preview's data source.
+
+**Sprint close remains open.** Tank's scoped conformance review passed. Browser acceptance is reserved for the user. The full-suite and conformance gates for formal close still need current-tree evidence.
+
+---
+
 ## Switch Condition Traceability (C1-C15)
 
 | Cond | Carried by (implementation / test) | Verified at |
