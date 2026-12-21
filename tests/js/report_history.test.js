@@ -93,7 +93,7 @@ describe('older baseline versus latest comparison', () => {
     select(1);
     expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('unavailable');
     expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('latest');
-    expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('none');
+    expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('inline-flex');
     data.coverage.comparison.prev_scatter = [['tests/js/m.test.js::legacy previous', 0.8, 3, 'ok']];
     select(1);
     expect(doc.querySelector('#scatter-mode-toggle [data-mode="before"]').classList.contains('active')).toBe(true);
@@ -101,7 +101,7 @@ describe('older baseline versus latest comparison', () => {
     delete data.coverage.history.runs[0].scatter_points;
     select(0);
     expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('unavailable');
-    expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('none');
+    expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('inline-flex');
   });
 
   it('shows retained duration trend data and labels an undated legacy baseline honestly', () => {

@@ -33,18 +33,11 @@
   }
   .header-row h1 { margin: 0; font-size: 16px; font-weight: 700; }
   .meta { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
-  .spectrum-panels { display: grid; gap: 14px; }
-  .spectrum-panel { min-width: 0; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; padding: 12px; }
-  .spectrum-panel h3 { margin: 0 0 6px; font-size: 13px; }
-  .spectrum-summary, .spectrum-detail { font-variant-numeric: tabular-nums; }
-  .spectrum-range { display: block; width: 100%; margin: 8px 0; }
+  .spectrum-summary { font-variant-numeric: tabular-nums; }
   .spectrum-test-id { overflow-wrap: anywhere; }
   .spectrum-histogram { margin: 12px 0; }
   .spectrum-axis { font-weight: 600; margin-bottom: 4px; }
   .spectrum-bin { display: grid; grid-template-columns: 68px minmax(0, 1fr) 150px; align-items: center; gap: 8px; width: 100%; min-height: 25px; padding: 3px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: inherit; text-align: left; font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .spectrum-bin:not(:disabled) { cursor: pointer; }
-  .spectrum-bin:disabled { opacity: 0.6; }
-  .spectrum-bin.selected { border-color: var(--primary, #1565c0); }
   .spectrum-bin-track { position: relative; display: block; width: 100%; min-height: 14px; }
   .spectrum-bin-track::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed var(--border, #cbd5e1); }
   .spectrum-bin-bar { position: relative; display: block; height: 14px; border-radius: 2px; background: #3b82f6; }
@@ -381,22 +374,6 @@
 
   <div class="kpis" id="kpi-grid"></div>
 
-  <section class="card" id="coverage-spectrum">
-    <div class="section-head">
-      <h2>Coverage breadth distribution</h2>
-      <div class="seg-toggle" id="spectrum-controls" role="group" aria-label="Coverage spectrum measure">
-        <button class="seg-btn active" type="button" data-spectrum-mode="coverage" aria-pressed="true">Tests</button>
-        <button class="seg-btn" type="button" data-spectrum-mode="time" aria-pressed="false">Time</button>
-      </div>
-    </div>
-    <p class="note">Centered bars show passing tests in 20 equal breadth-score bands: broader at the top, narrower at the bottom. Tests shows counts; Time sums recorded seconds in the same bands. This local breadth score is not a test-type or quality grade. Production files stand in for modules; Playwright/browser E2E is not measured here.</p>
-    <div class="spectrum-panels" id="spectrum-panels"></div>
-    <details><summary>How breadth is measured</summary>
-      <p class="note">Score = 100 × square root of (fraction of in-scope symbols covered × fraction of in-scope production files covered). The complete symbol inventory includes uncovered symbols. Tests and Time use identical 5-point bands. The range control retains every test's narrow-to-broad rank; tied scores sort by test ID. Time sums recorded per-test durations, not suite wall-clock time.</p>
-      <p class="note">Tests without usable available production coverage are not given score zero. Failed, skipped, non-passing and stale measurements are excluded from the ranking. The exact VIA bookkeeping path <code>via/pytest_plugin.py</code> is excluded from production evidence. Scores are relative to this language's captured source scope and should not be compared across projects or different scopes.</p>
-    </details>
-  </section>
-
   <p class="note" id="baseline-notice" role="status" hidden></p>
   <div class="card" id="history-controls" hidden>
     <div class="controls">
@@ -405,16 +382,37 @@
       <span id="history-after" class="meta"></span>
     </div>
     <p class="note" id="history-caveat">Runs may measure different source scopes or use different slow thresholds. Compare like-for-like results. Dates show when each summary was first recorded; legacy dates may be unknown.</p>
-    <p class="note">This baseline controls the graph, comparison metrics and trend reference. A valid checked-in baseline is selected by default and stays fixed until explicitly replaced; rolling runs remain available. Audit tables, KPIs and symbol lookup show the latest run. Coverage regression alerts and retained per-file details compare latest with the immediate previous run. Older graph data may be unavailable; older per-file details are not retained.</p>
+    <p class="note">This baseline controls both graphs, comparison metrics and trend reference. A valid checked-in baseline is selected by default and stays fixed until explicitly replaced; rolling runs remain available. Audit tables, KPIs and symbol lookup show the latest run. Coverage regression alerts and retained per-file details compare latest with the immediate previous run. Older graph data may be unavailable; older per-file details are not retained.</p>
   </div>
+
+  <div class="controls" id="graph-view-controls" hidden style="margin-bottom:12px">
+    <span class="meta">View for both graphs</span>
+    <div class="seg-toggle" id="scatter-mode-toggle" style="display:none" role="group" aria-label="Before/After view for breadth and duration graphs">
+      <button class="seg-btn" type="button" data-mode="before" aria-controls="coverage-spectrum scatter-box">Before</button>
+      <button class="seg-btn active" type="button" data-mode="after" aria-controls="coverage-spectrum scatter-box">After</button>
+    </div>
+  </div>
+
+  <section class="card" id="coverage-spectrum">
+    <div class="section-head">
+      <h2>Coverage breadth distribution</h2>
+      <div class="seg-toggle" id="spectrum-controls" role="group" aria-label="Coverage spectrum measure">
+        <button class="seg-btn active" type="button" data-spectrum-mode="coverage" aria-pressed="true">Tests</button>
+        <button class="seg-btn" type="button" data-spectrum-mode="time" aria-pressed="false">Time</button>
+      </div>
+    </div>
+    <p class="note">Passing tests are grouped by breadth, from narrow coverage at the bottom to broad coverage at the top. The chart uses pytest and Vitest coverage. Playwright coverage is outside its scope.</p>
+    <p class="note" id="spectrum-status" role="status" aria-live="polite"></p>
+    <div id="spectrum-content"></div>
+    <details><summary>How breadth is measured</summary>
+      <p class="note">Score = 100 × square root of (fraction of in-scope symbols covered × fraction of in-scope production files covered). The complete symbol inventory includes uncovered symbols. Tests and Time use identical 5-point bands. Time sums recorded per-test durations, not suite wall-clock time.</p>
+      <p class="note">Breadth scores use current production coverage for passing tests. The calculation excludes bookkeeping in <code>via/pytest_plugin.py</code>. Compare runs with equivalent source scopes.</p>
+    </details>
+  </section>
 
   <div class="card">
     <div class="section-head">
       <h2>Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)</h2>
-      <div class="seg-toggle" id="scatter-mode-toggle" style="display:none" role="group" aria-label="Scatter view mode">
-        <button class="seg-btn" type="button" data-mode="before">Before</button>
-        <button class="seg-btn active" type="button" data-mode="after">After</button>
-      </div>
     </div>
     <p class="note" id="scatter-baseline-status" role="status" aria-live="polite"></p>
     <div class="legend" style="margin-bottom:8px">

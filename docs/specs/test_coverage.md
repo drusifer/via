@@ -71,11 +71,11 @@ VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. 
 
 ### Coverage breadth histogram
 
-The report ranks passing tests with at least one usable coverage link to an in-scope function, method, or class. The breadth score is `100 × √(symbol share × file share)`. The denominators are the language's full symbol inventory, including uncovered symbols, and the source files represented in that inventory. Each language has its own centered horizontal histogram. The vertical bands span five score points each, with narrow coverage at the bottom and broad coverage at the top. The rank control lets you inspect every test's exact score, symbol and file counts, and recorded duration.
+The histogram includes passing tests with at least one usable coverage link to an in-scope function, method, or class. The breadth score is `100 × √(symbol share × file share)`. The denominators are the language's full symbol inventory, including uncovered symbols, and the source files represented in that inventory. The vertical bands span five score points each, with narrow coverage at the bottom and broad coverage at the top. The language filter selects Python, JavaScript, or a combined view that adds the bands after measuring breadth within each language.
 
-The **Tests** view sizes each bar by test count. The **Time** view sizes each bar by the sum of recorded durations in the same band. It omits missing durations from the sum and reports their count. Each language scales its bars to its widest band. Unclassified tests receive no score. The panel shows up to five examples per language with reasons such as missing links, stale data, failed outcomes, or skips. The calculation excludes VIA's own pytest bookkeeping. Playwright coverage is outside the report's measurement.
+The **Tests** view sizes each bar by test count. The **Time** view sizes each bar by the sum of recorded durations in the same band. It omits missing durations from the sum and reports their count. Both runs use the same width scale for the selected measure and language. The calculation excludes VIA's own pytest bookkeeping. Playwright coverage is outside the report's measurement.
 
-When a report is rebuilt from stored data without capture scope metadata, the histogram uses the available links and marks the capture's freshness and original source scope as unverified.
+The shared run picker selects the **Before** histogram. **After** shows the latest run. Run history and baseline candidates retain the compact histogram totals, so historical bars remain available when per-test graph points age out. Runs saved before histogram totals were recorded display an unavailable state. When source scope changes between runs, interpret the shapes in the context of each run's measured scope.
 
 ### Reviewing `SUB` overlap results
 

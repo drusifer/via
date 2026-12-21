@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+from via.commands.coverage_breadth import clean_breadth_by_lang
 from via.core.safe_write import UnsafePathError, write_via_file
 from via.core.untrusted_json import UntrustedJsonError, is_clean_string, load_untrusted_json
 
@@ -109,6 +110,8 @@ def _clean_snapshot(raw: Any) -> Optional[Dict[str, Any]]:
     by_lang = _clean_by_lang(raw.get('by_lang'))
     if by_lang:
         snap['by_lang'] = by_lang
+    if 'breadth_by_lang' in raw:
+        snap['breadth_by_lang'] = clean_breadth_by_lang(raw['breadth_by_lang'])
     scope = raw.get('source_scope')
     if isinstance(scope, dict):
         clean = {k: v for k, v in scope.items() if k in _LANGUAGE_NAMES and is_clean_string(v, 2048)}
@@ -158,6 +161,8 @@ def _clean_summary(raw: Any) -> Optional[Dict[str, Any]]:
     by_lang = _clean_by_lang(raw.get('by_lang'))
     if by_lang:
         summary['by_lang'] = by_lang
+    if 'breadth_by_lang' in raw:
+        summary['breadth_by_lang'] = clean_breadth_by_lang(raw['breadth_by_lang'])
     scope = raw.get('source_scope')
     if isinstance(scope, dict):
         summary['source_scope'] = {key: scope[key] for key in _LANGUAGE_NAMES if is_clean_string(scope.get(key), 2048)}
@@ -223,9 +228,12 @@ def _seed_pair_points(
 ) -> List[Dict[str, Any]]:
     for offset, snapshot in ((1, cur), (2, prev)):
         if isinstance(snapshot, dict) and len(runs) >= offset and _summary_matches(snapshot, runs[-offset]):
-            points = _summary(snapshot).get('scatter_points')
+            summary = _summary(snapshot)
+            points = summary.get('scatter_points')
             if points is not None:
                 runs[-offset]['scatter_points'] = points
+            if 'breadth_by_lang' in summary:
+                runs[-offset]['breadth_by_lang'] = summary['breadth_by_lang']
     return _bound_scatter_history(runs)
 
 
@@ -487,6 +495,7 @@ def build_comparison(
         'covered_symbols': {'before': prev_covered, 'after': len(covered_keys), 'delta': len(covered_keys) - prev_covered},
         'file_deltas': file_deltas[:8],
         'prev_scatter': [] if prev.get('scatter_complete') is False else prev.get('scatter_points') or [],
+        'prev_breadth_by_lang': clean_breadth_by_lang(prev.get('breadth_by_lang')),
         'by_lang': _by_lang_comparison(prev, by_lang) if by_lang else {},
         'source_scope': _scope_change(prev, source_scope),
     }
@@ -528,6 +537,7 @@ def update_history(
     kpis_by_lang: Optional[Dict[str, Dict[str, Any]]] = None,
     source_scope: Optional[Dict[str, str]] = None,
     coverage_by_lang: Optional[Dict[str, Dict[str, Any]]] = None,
+    breadth_by_lang: Optional[Dict[str, List[List[Any]]]] = None,
 ) -> Dict[str, Any]:
     """Compare against the prior run idempotently (rotates the snapshot only when the fingerprint changes)."""
     state = read_state(root)
@@ -555,6 +565,8 @@ def update_history(
         'source_scope': dict(source_scope) if source_scope else None,
         'coverage_by_lang': coverage_by_lang or {},
     }
+    if breadth_by_lang is not None:
+        snapshot['breadth_by_lang'] = clean_breadth_by_lang(breadth_by_lang)
     prev = state.get('previous')
     cur = state.get('current')
     runs = _retained_runs(state)
@@ -572,6 +584,11 @@ def update_history(
         _write_state(root, state)
     elif not (cur and cur.get('scatter_points') and cur.get('file_durations')):
         state['current'] = snapshot
+        _write_state(root, state)
+    elif breadth_by_lang is not None and cur.get('breadth_by_lang') != snapshot['breadth_by_lang']:
+        # Add derived bands to the same capture without rotating it or inventing a timestamp.
+        state['current'] = {**cur, 'breadth_by_lang': snapshot['breadth_by_lang']}
+        state['runs'] = _seed_pair_points(runs, state['current'], prev)
         _write_state(root, state)
 
     if runs:

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from via.commands import coverage_history
+from via.commands.coverage_breadth import build_breadth_by_lang
 from via.commands.coverage_report import (
     DEFAULT_SLOW_THRESHOLD,
     DEFAULT_SLOW_THRESHOLD_JS,
@@ -483,6 +484,9 @@ def build_unified_quality_data(
     scope = {e['id']: e['source_scope'] for e in entries if e['source_scope']} or None
 
     coverage_by_lang = {a.adapter.language: _coverage_summary(a) for a in active}
+    prod_rows = [{**r, 'lang': a.adapter.language} for a in active for r in a.sym_net['prod_rows']]
+    symbols = _build_symbol_test_index(store, prod_rows, tests)
+    breadth_by_lang = build_breadth_by_lang(tests, symbols, entries)
     if update_history:
         diff = coverage_history.update_history(
             root,
@@ -496,6 +500,7 @@ def build_unified_quality_data(
             kpis_by_lang=kpis_by_lang,
             source_scope=scope,
             coverage_by_lang=coverage_by_lang,
+            breadth_by_lang=breadth_by_lang,
         )
     else:
         diff = coverage_history.no_history()
@@ -505,7 +510,6 @@ def build_unified_quality_data(
 
     coverage_summary = {**coverage_by_lang[primary.adapter.language], **diff}
     coverage_summary.pop('kind')
-    prod_rows = [{**r, 'lang': a.adapter.language} for a in active for r in a.sym_net['prod_rows']]
     parse_warnings, import_notes = _read_notes(store, root)
     return {
         'generated_at': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
@@ -515,7 +519,8 @@ def build_unified_quality_data(
         'coverage': coverage_summary,
         'tests': tests,
         'files': files,
-        'symbols': _build_symbol_test_index(store, prod_rows, tests),
+        'symbols': symbols,
+        'breadth_by_lang': breadth_by_lang,
         # Additive multi-language keys (ADR-29-4).
         'lang': primary.adapter.language,
         'kpis_by_lang': kpis_by_lang,

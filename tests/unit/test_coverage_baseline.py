@@ -55,6 +55,8 @@ def test_successful_report_writes_validated_candidate_without_touching_reference
     snapshot = json.loads(candidate.read_text())["snapshot"]
     assert json.loads(candidate.read_text())["version"] == 1
     assert snapshot["total_dur"] == payload["kpis"]["total_dur"]
+    assert snapshot["breadth_by_lang"] == payload["breadth_by_lang"]
+    assert sum(row[0] for row in payload["breadth_by_lang"]["python"]) == 2
     if pinned:
         assert {key: value for key, value in snapshot.items() if key != "scatter_points"} == payload["coverage"]["baseline"]["current"]
         assert len(snapshot["scatter_points"]) == len(payload["tests"])

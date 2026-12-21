@@ -36,11 +36,12 @@ def _seed(tmp_path, snapshot, current_hash="old"):
     }))
 
 
-def _run(tmp_path, fingerprint="new", kpis_by_lang=None, scope=None, kpis=None):
+def _run(tmp_path, fingerprint="new", kpis_by_lang=None, scope=None, kpis=None, breadth=None):
     return hist.update_history(
         tmp_path, fingerprint, 82.0, kpis or _kpis(), [{"test_id": "t.py::a", "dur": 1.0, "cov": 1, "flag": "ok"}],
         [{"file": "t.py", "dur": 5.0}], {"app.py:alpha"}, {"app.py:alpha"},
         kpis_by_lang=kpis_by_lang if kpis_by_lang is not None else {"python": _kpis()}, source_scope=scope,
+        breadth_by_lang=breadth,
     )
 
 

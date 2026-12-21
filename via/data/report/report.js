@@ -307,7 +307,7 @@
     const available = languages.map(l => l.id);
     const spectra = new Map(buildCoverageSpectrum(DATA).map(panel => [panel.lang, panel]));
     let spectrumMode = 'coverage';
-    const spectrumSelection = new Map();
+    let comparisonView = 'after';
     const multi = languages.length > 1;
     const idToLang = new Map(tests.map(t => [t.test_id, t.lang]));
     const syms = (DATA.symbols || []).map(s => {
@@ -552,118 +552,146 @@
       }
     }
 
+    // Historical bins are compact evidence, never inferred from scatter symbol counts.
+    function readBreadthBins(value) {
+      if (!Array.isArray(value) || value.length !== 20) return null;
+      const bins = [];
+      for (let index = 0; index < 20; index++) {
+        const tuple = value[index];
+        if (!Array.isArray(tuple) || tuple.length !== 3) return null;
+        const [count, duration, missing] = tuple;
+        if (!Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(missing) || missing < 0 || missing > count
+            || !(duration === null || (Number.isFinite(duration) && duration >= 0))
+            || (missing === count && duration !== 0)) return null;
+        bins.push({ index, lower: index * 5, upper: (index + 1) * 5, count, duration,
+          knownDurations: count - missing, missingDurations: missing });
+      }
+      return bins;
+    }
+
+    const latestBreadth = new Map(LANGS.map(id => [id, Object.prototype.hasOwnProperty.call(DATA, 'breadth_by_lang')
+      ? readBreadthBins(own(DATA.breadth_by_lang || {}, id))
+      : spectra.has(id) && spectra.get(id).measured ? spectra.get(id).bins : null]));
+
+    function selectedBreadth() {
+      if (isPinned()) return pinned.snapshot.breadth_by_lang || {};
+      if (history.length < 2) return cmp && cmp.prev_breadth_by_lang || {};
+      const selected = history[baselineIndex];
+      if (selected.breadth_by_lang) return selected.breadth_by_lang;
+      const immediate = baselineIndex === history.length - 2 && cov.history.previous_retained === true;
+      return immediate && cmp && cmp.prev_breadth_by_lang || {};
+    }
+
+    function comparisonControls() {
+      const legacy = cmp && ((Array.isArray(cmp.prev_scatter) && cmp.prev_scatter.length)
+        || LANGS.some(id => readBreadthBins(own(cmp.prev_breadth_by_lang || {}, id))));
+      const toggle = $('scatter-mode-toggle');
+      const visible = Boolean(pinned || history.length > 1 || legacy);
+      toggle.style.display = visible ? 'inline-flex' : 'none';
+      $('graph-view-controls').hidden = !visible;
+      toggle.querySelectorAll('[data-mode]').forEach(button => {
+        const selected = button.dataset.mode === comparisonView;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      });
+    }
+
     function renderSpectrum() {
+      comparisonControls();
       doc.querySelectorAll('#spectrum-controls [data-spectrum-mode]').forEach(btn => {
         const selected = btn.dataset.spectrumMode === spectrumMode;
         btn.classList.toggle('active', selected);
         btn.setAttribute('aria-pressed', String(selected));
       });
-      const host = clear($('spectrum-panels'));
-      viewLangs().forEach(language => {
-        const data = spectra.get(language.id);
-        if (!data) return;
-        const panel = el('section', { class: 'spectrum-panel', 'data-lang': language.id, 'aria-label': nameOf(language.id) + ' coverage breadth spectrum' },
-          el('h3', { text: nameOf(language.id) }),
-          el('p', { class: 'spectrum-summary', text: data.ranked.length + ' ranked / ' + data.eligible + ' eligible passing tests; ' + data.unclassified.count + ' unclassified of ' + data.totalTests + ' recorded tests.' }));
-        host.appendChild(panel);
-        if (data.unclassified.count) {
-          const reasons = new Map([
-            ['bookkeeping-only', 'Only known bookkeeping symbol links captured'],
-            ['no-links', 'No in-scope production-symbol links captured'],
-            ['skipped', 'Recorded skipped outcome'], ['failed', 'Recorded failed outcome'],
-            ['outcome', 'Outcome not recorded as passing'], ['not-current', 'No current language measurement (cached/stale data excluded)'],
-            ['identifier', 'No valid recorded test identifier'],
-          ]);
-          const examples = el('ul', { class: 'spectrum-unknown-samples' });
-          data.unclassified.samples.forEach(sample => examples.appendChild(el('li', {},
-            el('div', { class: 'mono spectrum-test-id', text: sample.testId }),
-            el('div', { class: 'meta', text: reasons.get(sample.reason) || 'Coverage not measurable' }))));
-          panel.appendChild(el('details', { class: 'spectrum-unknown', open: true },
-            el('summary', { text: 'Unclassified sample (' + data.unclassified.samples.length + ' of ' + data.unclassified.count + '; not scored zero)' }),
-            el('p', { class: 'note', text: 'An app or subprocess test can lack in-scope coverage; unclassified does not mean unit-level.' }), examples));
+      const panel = clear($('spectrum-content'));
+      const ids = viewLangs().map(language => language.id);
+      const before = new Map(ids.map(id => [id, readBreadthBins(own(selectedBreadth(), id))]));
+      const aggregate = mapping => {
+        const available = ids.filter(id => mapping.get(id));
+        if (!available.length) return null;
+        const bins = Array.from({ length: 20 }, (_, index) => ({ index, lower: index * 5, upper: (index + 1) * 5,
+          count: 0, duration: 0, knownDurations: 0, missingDurations: 0 }));
+        for (const id of available) {
+          for (let i = 0; i < 20; i++) {
+            const bin = bins[i], source = mapping.get(id)[i];
+            const count = bin.count + source.count;
+            if (!Number.isSafeInteger(count)) return null;
+            bin.count = count;
+            bin.missingDurations += source.missingDurations;
+            bin.knownDurations = bin.count - bin.missingDurations;
+            const duration = bin.duration === null || source.duration === null ? null : bin.duration + source.duration;
+            bin.duration = Number.isFinite(duration) ? duration : null;
+          }
         }
-        if (!data.measured) {
-          panel.appendChild(el('p', { class: 'note', text: 'No current run measurement. Cached or unmeasured results are excluded from this ranking.' }));
-          return;
-        }
-        const captureScope = scopeOf(language.id);
-        panel.appendChild(el('p', { class: 'meta', text: data.productionSymbols + ' production symbols in ' + data.productionFiles + ' files • Source scope: ' + (captureScope || 'not recorded') }));
-        if (!captureScope) panel.appendChild(el('p', { class: 'note spectrum-provenance', text: 'Stored results: original capture source scope and run freshness are unverified. Ranking uses available coverage links.' }));
-        if (data.excludedInstrumentation) panel.appendChild(el('p', { class: 'note', text: 'Excluded ' + data.excludedInstrumentation + ' instrumentation symbols at the known VIA path via/pytest_plugin.py.' }));
-        if (!data.ranked.length) {
-          panel.appendChild(el('p', { class: 'note', text: 'No passing tests with usable in-scope production-symbol links; no breadth scores are assigned.' }));
-          return;
-        }
-        const ranked = data.ranked;
-        const n = ranked.length;
-        const bins = data.bins;
+        return bins;
+      };
+      const latestBins = aggregate(latestBreadth), beforeBins = aggregate(before);
+      const isBefore = comparisonView === 'before';
+      const bins = isBefore ? beforeBins : latestBins;
+      const missing = ids.filter(id => !(isBefore ? before : latestBreadth).get(id));
+      const label = isBefore ? (pinned || history.length > 1 ? baselineLabel() : 'immediate previous run') : 'latest run';
+      const status = [isBefore ? 'Before' : 'After', label];
+      if (!bins) status.push('Breadth data unavailable for this language selection.');
+      else if (missing.length) status.push('Partial histogram: ' + missing.map(nameOf).join(', ') + ' breadth data unavailable.');
+      $('spectrum-status').textContent = status.join(' · ');
+      panel.appendChild(el('p', { class: 'note', text: 'Breadth scores use each language’s recorded source scope. All adds per-language counts and recorded seconds; compare equivalent scopes across runs.' }));
+      if (bins) {
         const time = spectrumMode === 'time';
         const valueOf = bin => time ? bin.duration : bin.count;
-        const maximum = bins.reduce((max, bin) => {
+        const maximum = [latestBins, beforeBins].filter(Boolean).reduce((largest, group) => group.reduce((max, bin) => {
           const value = valueOf(bin);
           return Number.isFinite(value) ? Math.max(max, value) : max;
-        }, 0);
+        }, largest), 0);
         const labelOf = bin => bin.lower + (bin.index === 19 ? '–' : '–<') + bin.upper;
         const durationOf = bin => !bin.count ? 'No tests'
           : !bin.knownDurations ? 'Duration missing'
             : bin.duration == null ? 'Total unavailable'
               : num(bin.duration, 3) + 's recorded' + (bin.missingDurations ? ' · ' + bin.missingDurations + ' missing' : '');
-        const histogram = el('div', { class: 'spectrum-histogram', role: 'group', 'aria-label': nameOf(language.id) + ' centered coverage breadth histogram' });
+        const total = bins.reduce((sum, bin) => sum + bin.count, 0);
+        panel.appendChild(el('p', { class: 'spectrum-summary', text: (Number.isSafeInteger(total) ? total : 'Total unavailable for') + ' passing tests with usable production coverage.' }));
+        const histogram = el('div', { class: 'spectrum-histogram', role: 'group', 'aria-label': 'Centered coverage breadth histogram' });
         histogram.appendChild(el('div', { class: 'spectrum-axis', text: 'Broader ↑ · Breadth score 0–100 · Bar width shows ' + (time ? 'summed recorded seconds' : 'test count') }));
-        const availableTime = bins.some(bin => bin.knownDurations > 0 && Number.isFinite(bin.duration));
-        const scale = time && !availableTime ? 'No finite recorded duration totals are available.'
-          : 'Per-language width scale: widest bin ' + (time ? num(maximum, 3) + 's recorded' : maximum + ' tests') + '.';
-        histogram.appendChild(el('div', { class: 'meta', text: scale + ' Narrower breadth is at the bottom.' }));
-        const buttons = [];
-        const id = 'spectrum-rank-' + language.id;
-        const rankLabel = el('span', { class: 'meta' });
-        const range = el('input', { id, type: 'range', min: 0, max: n - 1, step: 1, value: 0, 'aria-describedby': id + '-detail', class: 'spectrum-range' });
-        const detail = el('div', { id: id + '-detail', class: 'spectrum-detail', role: 'status', 'aria-live': 'polite' });
-        const update = requested => {
-          if (!Number.isFinite(requested)) return;
-          const index = Math.max(0, Math.min(n - 1, Math.round(requested)));
-          const test = ranked[index];
-          const selectedBin = Math.min(19, Math.floor(test.score / 5));
-          spectrumSelection.set(language.id, index);
-          range.value = String(index);
-          rankLabel.textContent = (index + 1) + ' of ' + n;
-          buttons.forEach(button => {
-            const selected = Number(button.dataset.bin) === selectedBin;
-            button.classList.toggle('selected', selected);
-            button.setAttribute('aria-pressed', String(selected));
-          });
-          fill(detail, el('div', { class: 'mono spectrum-test-id', text: test.testId }),
-            el('p', { text: 'Breadth: ' + num(test.score, 2) + ' / 100 • Symbols: ' + test.symbols + '/' + data.productionSymbols + ' • Files: ' + test.files + '/' + data.productionFiles + ' • Duration: ' + (test.duration == null ? 'not recorded' : num(test.duration, 3) + 's per test') }));
-        };
+        histogram.appendChild(el('div', { class: 'meta', text: 'Shared Before/After width scale for this language selection: ' + (time ? num(maximum, 3) + 's recorded' : maximum + ' tests') + '. Narrower breadth is at the bottom.' }));
         [...bins].reverse().forEach(bin => {
           const value = valueOf(bin);
           const width = maximum > 0 && Number.isFinite(value) ? (value / maximum) * 100 : 0;
           const tooltip = 'Breadth ' + labelOf(bin) + ': ' + bin.count + ' tests; ' + durationOf(bin)
-            + '; ' + bin.knownDurations + ' known and ' + bin.missingDurations + ' missing durations.'
-            + (bin.count ? ' Select to inspect the first ranked test in this bin.' : '');
-          const button = el('button', {
-            type: 'button', class: 'spectrum-bin', 'data-bin': bin.index, disabled: bin.count === 0,
-            'aria-label': tooltip, title: tooltip, 'aria-pressed': 'false',
-          }, el('span', { class: 'spectrum-bin-label', text: labelOf(bin) }),
-          el('span', { class: 'spectrum-bin-track', 'aria-hidden': 'true' },
-            el('span', { class: 'spectrum-bin-bar', style: 'width:' + width + '%;margin:0 auto;' + (width === 0 ? 'visibility:hidden' : '') })),
-          el('span', { class: 'spectrum-bin-value', text: time ? durationOf(bin) : bin.count + ' tests' }));
-          if (bin.count) button.addEventListener('click', () => update(bin.firstRank));
-          buttons.push(button);
-          histogram.appendChild(button);
+            + '; ' + bin.knownDurations + ' known and ' + bin.missingDurations + ' missing durations.';
+          histogram.appendChild(el('div', { class: 'spectrum-bin', 'data-bin': bin.index, title: tooltip },
+            el('span', { class: 'spectrum-bin-label', text: labelOf(bin) }),
+            el('span', { class: 'spectrum-bin-track', 'aria-hidden': 'true' },
+              el('span', { class: 'spectrum-bin-bar', style: 'width:' + width + '%;margin:0 auto;' + (width === 0 ? 'visibility:hidden' : '') })),
+            el('span', { class: 'spectrum-bin-value', text: time ? durationOf(bin) : bin.count + ' tests' })));
         });
         histogram.appendChild(el('div', { class: 'meta', text: 'Narrower ↓ · Equal 5-point bands; the 95–100 band includes score 100.' }));
         panel.appendChild(histogram);
-        panel.appendChild(el('label', { for: id }, 'Inspect ranked test ', rankLabel));
-        panel.appendChild(range);
-        panel.appendChild(detail);
-        range.addEventListener('input', () => update(Number(range.value)));
-        update(spectrumSelection.get(language.id) || 0);
-        const missing = bins.reduce((sum, bin) => sum + bin.missingDurations, 0);
-        panel.appendChild(el('p', { class: 'note', text: time
-          ? 'Time sums known per-test durations within each unchanged breadth band, not wall-clock time.' + (missing ? ' Missing durations: ' + missing + '; missing values are not treated as zero.' : '')
-          : 'Bar width shows how many ranked tests fall in each breadth band. Click a populated band or use the range control to inspect every test.' }));
+        if (time) panel.appendChild(el('p', { class: 'note', text: 'Time sums recorded test durations within each band. The chart reports missing durations separately.' }));
+      }
+      // The retained summaries contain only band totals. Test examples come from the latest capture.
+      if (isBefore) return;
+      const reasons = new Map([
+        ['bookkeeping-only', 'Only known bookkeeping symbol links captured'],
+        ['no-links', 'No in-scope production-symbol links captured'],
+        ['skipped', 'Recorded skipped outcome'], ['failed', 'Recorded failed outcome'],
+        ['outcome', 'Outcome not recorded as passing'], ['not-current', 'No current language measurement (cached/stale data excluded)'],
+        ['identifier', 'No valid recorded test identifier'],
+      ]);
+      const examples = el('ul', { class: 'spectrum-unknown-samples' });
+      let unknown = 0;
+      ids.forEach(id => {
+        const data = spectra.get(id);
+        if (!data) return;
+        unknown += data.unclassified.count;
+        data.unclassified.samples.forEach(sample => examples.appendChild(el('li', {},
+          el('div', { class: 'mono spectrum-test-id', text: nameOf(id) + ': ' + sample.testId }),
+          el('div', { class: 'meta', text: reasons.get(sample.reason) || 'Coverage not measurable' }))));
+        const captureScope = scopeOf(id);
+        panel.appendChild(el('p', { class: 'meta', text: nameOf(id) + ': ' + data.productionSymbols + ' production symbols in ' + data.productionFiles + ' files • Source scope: ' + (captureScope || 'not recorded') }));
+        if (!captureScope) panel.appendChild(el('p', { class: 'note spectrum-provenance', text: 'Stored results: original capture source scope and run freshness are unverified. Histogram uses available coverage links.' }));
+        if (!data.measured) panel.appendChild(el('p', { class: 'note', text: nameOf(id) + ' coverage data for the current run is unavailable.' }));
       });
+      if (unknown) panel.appendChild(el('details', { class: 'spectrum-unknown', open: true },
+        el('summary', { text: 'Latest unclassified sample (' + examples.children.length + ' of ' + unknown + ')' }), examples));
     }
 
     // ---- audit table ---------------------------------------------------------------------------
@@ -1225,7 +1253,8 @@
       }
 
       function build(showBefore = false) {
-        if (showBefore === true) mode = 'before';
+        if (showBefore === true) comparisonView = 'before';
+        mode = comparisonView;
         if (raf != null) { win.cancelAnimationFrame(raf); raf = null; }
         if (wrap) wrap.remove();
         tip.style.display = 'none';
@@ -1236,7 +1265,7 @@
         const prev = prevAll.filter(p => inView(langOfId(p.test_id, idToLang)));
         const hasPrev = prev.length > 0;
         baselineAvailable = hasPrev;
-        toggleEl.style.display = hasPrev ? 'inline-flex' : 'none';
+        comparisonControls();
         if (!hasPrev) mode = 'after';
         describeBaseline();
         const all = hasPrev ? cur.concat(prev) : cur;
@@ -1319,7 +1348,7 @@
         });
         wrap = el('div', {}, root1);
         box.insertBefore(wrap, tip);
-        toggleEl.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+        comparisonControls();
       }
 
       function showTip(n, e) {
@@ -1383,9 +1412,10 @@
 
       toggleEl.querySelectorAll('.seg-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-          toggleEl.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          transitionTo(btn.dataset.mode === 'before' ? 'before' : 'after');
+          comparisonView = btn.dataset.mode === 'before' ? 'before' : 'after';
+          comparisonControls();
+          renderSpectrum();
+          transitionTo(baselineAvailable ? comparisonView : 'after');
         });
       });
       return { build, points: () => nodes.length };
@@ -1446,8 +1476,10 @@
       const next = choice === 'baseline' && pinned ? -1 : Number(choice);
       if ((next === -1 && pinned) || (Number.isInteger(next) && next >= 0 && next < history.length - 1)) {
         baselineIndex = next;
+        comparisonView = 'before';
         renderComparison();
-        scatter.build(true);
+        renderSpectrum();
+        scatter.build();
       }
     });
 

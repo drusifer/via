@@ -94,87 +94,142 @@ describe('continuous coverage breadth', () => {
   });
 });
 
-it('renders centered broad-to-narrow bins with count/time widths, rank selection and language filtering', () => {
-  const py = fixture(), js = fixture('javascript');
-  const data = mixed();
+function mount(data) {
+  const dom = new JSDOM(MARKUP, { url: 'http://localhost/report.html' });
+  windows.push(dom.window);
+  const doc = dom.window.document;
+  const api = ViaReport.initReport(data, doc, dom.window);
+  return { doc, api, bin: index => doc.querySelector('.spectrum-bin[data-bin="' + index + '"]'),
+    before: () => doc.querySelector('#scatter-mode-toggle [data-mode="before"]').click(),
+    after: () => doc.querySelector('#scatter-mode-toggle [data-mode="after"]').click() };
+}
+function compact(index, count, seconds = count, missing = 0) {
+  return Array.from({ length: 20 }, (_, i) => i === index ? [count, seconds, missing] : [0, 0, 0]);
+}
+function combinedFixture() {
+  const py = fixture(), js = fixture('javascript'), data = mixed();
   data.tests = py.tests.concat(js.tests);
   data.symbols = py.symbols.concat(js.symbols.map(symbol => [symbol[0], symbol[1], symbol[2].map(index => index + py.tests.length), 'javascript']));
   data.tests.push(row('only bookkeeping', 'python'));
   data.symbols.push(['via/pytest_plugin.py:instrumentation', 'function', [data.tests.length - 1]]);
-  const dom = new JSDOM(MARKUP, { url: 'http://localhost/report.html' });
-  windows.push(dom.window);
-  const doc = dom.window.document;
-  const api = ViaReport.initReport(data, doc, dom.window, { deferRender: true });
-  api.units.renderSpectrum();
-  expect(doc.querySelectorAll('.spectrum-panel')).toHaveLength(2);
+  return data;
+}
+
+it('renders one noninteractive centered histogram, combining languages and keeping latest examples', () => {
+  const { doc, api, bin } = mount(combinedFixture());
+  expect(doc.querySelectorAll('.spectrum-histogram')).toHaveLength(1);
+  expect(doc.querySelector('#coverage-spectrum #scatter-mode-toggle')).toBeNull();
+  expect(doc.querySelector('#graph-view-controls').compareDocumentPosition(doc.querySelector('#coverage-spectrum')) & 4).toBe(4);
+  expect(doc.querySelector('#history-controls').compareDocumentPosition(doc.querySelector('#coverage-spectrum')) & 4).toBe(4);
+  expect(doc.querySelector('#coverage-spectrum').compareDocumentPosition(doc.querySelector('#scatter-box')) & 4).toBe(4);
   expect(doc.querySelector('#coverage-spectrum').textContent).toContain('Playwright');
-  const panel = doc.querySelector('.spectrum-panel[data-lang="python"]');
-  const range = panel.querySelector('input[type="range"]');
-  const bins = [...panel.querySelectorAll('.spectrum-bin')];
+  const bins = [...doc.querySelectorAll('.spectrum-bin')];
   expect(bins).toHaveLength(20);
   expect(bins[0].dataset.bin).toBe('19');
   expect(bins[19].dataset.bin).toBe('0');
-  expect(panel.querySelector('.spectrum-histogram').textContent).toContain('Broader');
-  const narrow = panel.querySelector('.spectrum-bin[data-bin="2"]');
-  expect(narrow.querySelector('.spectrum-bin-bar').style.width).toBe('100%');
-  expect(narrow.querySelector('.spectrum-bin-bar').style.margin).toBe('0px auto');
-  expect(panel.querySelector('.spectrum-bin[data-bin="12"] .spectrum-bin-bar').style.width).toBe('50%');
-  expect(panel.querySelector('.spectrum-detail').textContent).toContain('a narrow');
-  expect(panel.querySelectorAll('.spectrum-unknown-samples li')).toHaveLength(1);
-  expect(panel.querySelector('.spectrum-unknown').textContent).toContain('bookkeeping');
-  panel.querySelector('.spectrum-bin[data-bin="12"]').click();
-  expect(range.value).toBe('3');
-  narrow.click();
-  expect(range.value).toBe('0');
-  range.value = '3';
-  range.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-  expect(panel.querySelector('.spectrum-detail').textContent).toContain('broad');
-  expect(panel.querySelector('.spectrum-detail').textContent).toContain('Symbols: 12/30');
+  expect(bin(2).textContent).toContain('4 tests');
+  expect(bin(2).querySelector('.spectrum-bin-bar').style.width).toBe('100%');
+  expect(bin(2).querySelector('.spectrum-bin-bar').style.margin).toBe('0px auto');
+  expect(bin(12).querySelector('.spectrum-bin-bar').style.width).toBe('50%');
+  expect(doc.querySelectorAll('#coverage-spectrum input[type="range"], #coverage-spectrum button.spectrum-bin')).toHaveLength(0);
+  expect(doc.querySelector('.spectrum-unknown').textContent).toContain('Latest unclassified');
+  expect(doc.querySelectorAll('.spectrum-unknown-samples li')).toHaveLength(1);
   doc.querySelector('[data-spectrum-mode="time"]').click();
-  expect(doc.querySelector('.spectrum-panel[data-lang="python"] input').value).toBe('3');
-  expect(parseFloat(doc.querySelector('.spectrum-panel[data-lang="python"] .spectrum-bin[data-bin="5"] .spectrum-bin-bar').style.width)).toBeCloseTo(100 * 0.5 / 12);
-  expect(doc.querySelector('.spectrum-panel[data-lang="python"] .spectrum-detail').textContent).toContain('0.100s per test');
+  expect(parseFloat(bin(5).querySelector('.spectrum-bin-bar').style.width)).toBeCloseTo(100 * 1 / 24);
   api.setLang('javascript');
-  expect(doc.querySelectorAll('.spectrum-panel')).toHaveLength(1);
-  expect(doc.querySelector('.spectrum-panel').dataset.lang).toBe('javascript');
+  expect(doc.querySelectorAll('.spectrum-histogram')).toHaveLength(1);
+  expect(bin(2).title).toContain('2 tests');
 });
 
-it('keeps only twenty displayed bins for large ranks while summing all recorded time', () => {
+it('shares requested Before/After with scatter even when baseline points are absent, on a fixed comparison scale', () => {
+  const data = combinedFixture();
+  data.breadth_by_lang = { python: compact(2, 4, 8), javascript: compact(2, 2, 4) };
+  data.coverage.baseline = { snapshot: { total_dur: 8, recorded_at: '2026-12-18',
+    breadth_by_lang: { python: compact(2, 10, 20), javascript: compact(12, 2, 4) } }, current: { total_dur: 2 } };
+  const { doc, api, bin, before, after } = mount(data);
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('After');
+  expect(parseFloat(bin(2).querySelector('.spectrum-bin-bar').style.width)).toBeCloseTo(60);
+  expect(doc.querySelector('#scatter-mode-toggle').style.display).toBe('inline-flex');
+  before();
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('Before');
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('Checked-in baseline');
+  expect(doc.querySelector('.spectrum-unknown')).toBeNull();
+  expect(bin(2).textContent).toContain('10 tests');
+  expect(bin(2).querySelector('.spectrum-bin-bar').style.width).toBe('100%');
+  expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('showing latest');
+  expect(doc.querySelector('#scatter-mode-toggle [data-mode="before"]').getAttribute('aria-pressed')).toBe('true');
+  api.setLang('javascript');
+  expect(bin(12).textContent).toContain('2 tests');
+  doc.querySelector('[data-spectrum-mode="time"]').click();
+  expect(bin(12).textContent).toContain('4.000s');
+  after();
+  expect(bin(2).title).toContain('2 tests');
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('After');
+  expect(doc.querySelector('.spectrum-unknown')).toBeNull();
+  api.setLang('all');
+  expect(doc.querySelector('.spectrum-unknown').textContent).toContain('only bookkeeping');
+});
+
+it('selects rolling Before bins and reports missing or partial language data without using scatter coverage', () => {
+  const data = combinedFixture();
+  data.coverage.history = { previous_retained: true, runs: [
+    { total_dur: 8, recorded_at: 'oldest', scatter_points: [['tests/js/m.test.js::old', 1, 40, 'ok']] },
+    { total_dur: 5, recorded_at: 'previous', breadth_by_lang: { python: compact(1, 3) } },
+    { total_dur: 2 },
+  ] };
+  const { doc, api, bin } = mount(data);
+  const select = index => { const picker = doc.querySelector('#history-baseline'); picker.value = String(index); picker.dispatchEvent(new doc.defaultView.Event('change')); };
+  select(1);
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('Before');
+  expect(bin(1).textContent).toContain('3 tests');
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('JavaScript');
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('unavailable');
+  api.setLang('javascript');
+  expect(doc.querySelector('.spectrum-histogram')).toBeNull();
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('unavailable');
+  select(0);
+  expect(doc.querySelector('.spectrum-histogram')).toBeNull();
+  expect(doc.querySelector('#spectrum-status').textContent).toContain('unavailable');
+  expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('Before');
+});
+
+it('uses valid immediate-previous breadth fallback and rejects malformed compact histograms', () => {
+  const data = combinedFixture();
+  const metric = { before: 1, after: 1, delta: 0 };
+  data.coverage.comparison = { prev_scatter: [], prev_breadth_by_lang: { python: compact(0, 7, 0, 7) },
+    total_dur: metric, slow_dur: metric, flagged_count: metric, covered_symbols: metric, cov_pct: metric,
+    file_deltas: [], source_scope: null, by_lang: {} };
+  const { doc, bin, before } = mount(data);
+  before();
+  expect(bin(0).textContent).toContain('7 tests');
+  doc.querySelector('[data-spectrum-mode="time"]').click();
+  expect(bin(0).textContent).toContain('Duration missing');
+  const invalid = combinedFixture();
+  invalid.coverage.baseline = { snapshot: { total_dur: 3, breadth_by_lang: { python: compact(1, 1) } }, current: { total_dur: 2 } };
+  invalid.coverage.baseline.snapshot.breadth_by_lang.python[1] = [1, 0, 2];
+  const mounted = mount(invalid);
+  mounted.before();
+  expect(mounted.doc.querySelector('#spectrum-status').textContent).toContain('unavailable');
+  expect(mounted.doc.querySelector('.spectrum-histogram')).toBeNull();
+});
+
+it('keeps twenty bins for large reports and distinguishes missing duration from known zero', () => {
   const data = mixed();
-  data.tests = Array.from({ length: 5000 }, (_, index) => row('test' + String(index).padStart(5, '0'), 'python', { dur: index === 2417 ? 1000 : 1 }));
+  data.tests = Array.from({ length: 5000 }, (_, index) => row('test' + index, 'python', { dur: index === 2417 ? 1000 : 1 }));
   data.symbols = [['src/a.py:f', 'function', data.tests.map((_, index) => index)]];
-  const dom = new JSDOM(MARKUP, { url: 'http://localhost/report.html' });
-  windows.push(dom.window);
-  const doc = dom.window.document;
-  const api = ViaReport.initReport(data, doc, dom.window, { deferRender: true });
-  api.units.renderSpectrum();
+  const { doc, bin } = mount(data);
   doc.querySelector('[data-spectrum-mode="time"]').click();
-  const panel = doc.querySelector('.spectrum-panel[data-lang="python"]');
-  expect(panel.querySelectorAll('.spectrum-bin')).toHaveLength(20);
-  expect(panel.querySelector('.spectrum-bin[data-bin="19"]').textContent).toContain('5999.000s');
-  expect(panel.querySelector('input').max).toBe('4999');
-});
-
-it('distinguishes missing duration bins from known zero and labels unknown capture provenance', () => {
-  const data = mixed(), source = fixture();
-  data.tests = source.tests;
-  data.symbols = source.symbols;
-  data.tests[0].dur = 0;
-  data.tests[1].dur = null;
-  data.tests[2].dur = null;
-  data.tests[3].dur = 0.4;
-  data.source_scope = null;
-  data.languages = entries().map(entry => ({ ...entry, source_scope: null }));
-  const dom = new JSDOM(MARKUP, { url: 'http://localhost/report.html' });
-  windows.push(dom.window);
-  const doc = dom.window.document;
-  const api = ViaReport.initReport(data, doc, dom.window, { deferRender: true });
-  api.units.renderSpectrum();
-  doc.querySelector('[data-spectrum-mode="time"]').click();
-  const panel = doc.querySelector('.spectrum-panel[data-lang="python"]');
-  expect(panel.querySelector('.spectrum-bin[data-bin="2"]').textContent).toContain('0.000s');
-  expect(panel.querySelector('.spectrum-bin[data-bin="2"]').textContent).toContain('1 missing');
-  expect(panel.querySelector('.spectrum-bin[data-bin="5"]').textContent).toContain('Duration missing');
-  expect(panel.querySelector('.spectrum-provenance').textContent).toContain('run freshness are unverified');
-  expect(panel.textContent).toContain('available coverage');
+  expect(doc.querySelectorAll('.spectrum-bin')).toHaveLength(20);
+  expect(bin(19).textContent).toContain('5999.000s');
+  const zero = combinedFixture();
+  zero.tests[0].dur = 0; zero.tests[1].dur = null; zero.tests[2].dur = null;
+  zero.languages = entries().map(entry => ({ ...entry, source_scope: null }));
+  zero.source_scope = null;
+  const mounted = mount(zero);
+  mounted.api.setLang('python');
+  mounted.doc.querySelector('[data-spectrum-mode="time"]').click();
+  expect(mounted.bin(2).textContent).toContain('0.000s');
+  expect(mounted.bin(2).textContent).toContain('1 missing');
+  expect(mounted.bin(5).textContent).toContain('Duration missing');
+  expect(mounted.doc.querySelector('.spectrum-provenance').textContent).toContain('run freshness are unverified');
 });
