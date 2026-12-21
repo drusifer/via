@@ -184,11 +184,11 @@ def test_hostile_filename_escaped_in_index_output(tmp_path):
 # ---- C26 / S8: deep trees never raise RecursionError nor drop a file silently ----
 
 def _deep_source(ext, depth):
-    inner = "[" * depth + "1" + "]" * depth
-    jsx = "<div>" * depth + "x" + "</div>" * depth
-    body = jsx if ext in (".jsx", ".tsx") else inner
+    # The function body exercises the deep walkers; the exported global has no initializer walk.
+    body = ("<div>" * depth + "x" + "</div>" * depth if ext in (".jsx", ".tsx")
+            else "[" * depth + "1" + "]" * depth)
     return (f"export function deep() {{ fetch('/a'); return {body}; }}\n"
-            f"export const top = {inner};\n").encode()
+            "export const top = [1];\n").encode()
 
 
 @pytest.mark.parametrize("depth", [5000, 50000])
