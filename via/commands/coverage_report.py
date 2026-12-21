@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import coverage
 from coverage.results import Numbers
 
+from via.commands import coverage_history
 from via.commands.source_roots import (
     ALWAYS_EXCLUDED_SEGMENTS,
     is_excluded_path,
@@ -800,10 +801,17 @@ def generate_coverage_report(
     One report covers every language that has data: Python from branch coverage,
     JavaScript from the index. *run_info* (the pipeline's account of what ran)
     lets the report say so when a language was skipped.
+    A checked-in baseline is read-only; successful HTML output publishes only a
+    runtime refresh candidate under `.via/`.
     """
     from via.commands.coverage_unified import build_unified_quality_data  # lazy: it imports this module
 
     root = Path(project_root).resolve()
+    out = Path(output_path)
+    out = out if out.is_absolute() else root / out
+    if coverage_history.is_reserved_output(root, out):
+        print('Error: report output is reserved for coverage-baseline.json or the baseline candidate; choose a different output.', file=sys.stderr)
+        return EXIT_ERROR
     db_path = root / '.via' / 'index.db'
     if not db_path.exists():
         print(f"Error: Database not found: {safe_display(db_path)}", file=sys.stderr)
@@ -813,6 +821,7 @@ def generate_coverage_report(
     resolved_cov = str(candidate if candidate.is_absolute() else root / candidate)
 
     try:
+        current_summary: Dict[str, Any] = {}
         with DatabaseStore(str(db_path), str(root)) as store:
             store.initialize_schema()
             payload = build_unified_quality_data(
@@ -821,15 +830,19 @@ def generate_coverage_report(
                 slow_threshold=slow_threshold,
                 slow_threshold_js=slow_threshold_js,
                 run_info=run_info,
+                _current_summary_out=current_summary,
             )
     except ValueError as exc:
         print(f"Error: {safe_display(exc)}", file=sys.stderr)
         return EXIT_ERROR
 
-    out = Path(output_path)
-    out = out if out.is_absolute() else root / out
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_test_quality_html(payload), encoding='utf-8')
+    if not coverage_history.write_baseline_candidate(root, current_summary):
+        print('Note: baseline refresh candidate could not be written safely.', file=sys.stderr)
+    notice = payload['coverage'].get('baseline_notice')
+    if notice:
+        print(f'Note: {notice}', file=sys.stderr)
 
     k = payload['kpis']
     flagged = int(k.get('flagged_count', 0))

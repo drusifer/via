@@ -121,6 +121,44 @@ describe('older baseline versus latest comparison', () => {
     expect(doc.querySelector('#history-controls').hidden).toBe(true);
   });
 
+  it('defaults to checked-in baseline without inserting it into rolling history', () => {
+    const data = payload();
+    data.coverage.baseline = { snapshot: {
+      ...aggregate(12), recorded_at: '2026-12-17T21:34:00Z',
+      scatter_points: [['tests/test_app.py::checked-in reference', 2, 5, 'ok']],
+      source_scope: { python: 'old baseline scope' },
+    }, current: data.coverage.history.runs.at(-1) };
+    const { doc, select, cells } = mount(data);
+    expect(doc.querySelector('#history-baseline').value).toBe('baseline');
+    expect(doc.querySelector('#history-baseline option').textContent).toContain('Checked-in baseline');
+    expect(cells('Total Test Duration')).toContain('12s1.5s-10.5s');
+    expect(doc.querySelector('#ba-files-panel').hidden).toBe(true);
+    expect(doc.querySelectorAll('#history-trend-data tr')).toHaveLength(3);
+    expect(doc.querySelector('#history-trend-chart [data-reference="baseline"]')).not.toBeNull();
+    doc.querySelector('#scatter-mode-toggle [data-mode="before"]').click();
+    expect([...doc.querySelectorAll('#scatter-box circle')].filter(point => Number(point.getAttribute('r')) > 0)).toHaveLength(1);
+    expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('Checked-in baseline');
+    select(1);
+    expect(cells('Total Test Duration')).toContain('4s1.5s-2.5s');
+    expect(doc.querySelector('#ba-files-panel').hidden).toBe(false);
+    select('baseline');
+    expect(cells('Total Test Duration')).toContain('12s1.5s-10.5s');
+  });
+
+  it('supports a pinned baseline on the first rolling capture and explains invalid references', () => {
+    const data = mixed();
+    data.coverage.baseline = { snapshot: aggregate(12), current: { ...aggregate(1.5), recorded_at: '2026-12-20T10:00:00Z' } };
+    const { doc, cells } = mount(data);
+    expect(doc.querySelector('#history-controls').hidden).toBe(false);
+    expect(doc.querySelectorAll('#history-baseline option')).toHaveLength(1);
+    expect(cells('Total Test Duration')).toContain('12s1.5s-10.5s');
+    expect(doc.querySelector('#scatter-baseline-status').textContent).toContain('unavailable');
+    expect(doc.querySelector('#history-trend-chart').innerHTML).not.toMatch(/NaN|Infinity/);
+    const invalid = mixed();
+    invalid.coverage.baseline_notice = 'Checked-in baseline unavailable: invalid version; using rolling history.';
+    expect(mount(invalid).doc.querySelector('#baseline-notice').textContent).toContain('using rolling history');
+  });
+
   it('never presents previous JavaScript coverage as current Python coverage', () => {
     const data = payload();
     data.coverage.history.runs[1].coverage_by_lang = { javascript: { kind: 'symbol', cov_pct: 77 } };

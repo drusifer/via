@@ -168,7 +168,9 @@
     const cmp = cov.comparison || null;
     const history = cov.history && Array.isArray(cov.history.runs)
       ? cov.history.runs.slice(-20).filter(r => r && typeof r === 'object' && Number.isFinite(r.total_dur)) : [];
-    let baselineIndex = history.length - 2;
+    const pinned = cov.baseline && Number.isFinite((cov.baseline.snapshot || {}).total_dur)
+      && Number.isFinite((cov.baseline.current || {}).total_dur) ? cov.baseline : null;
+    let baselineIndex = pinned ? -1 : history.length - 2;
     const regs = cov.newly_uncovered || [];
     const languages = (Array.isArray(DATA.languages) && DATA.languages.length ? DATA.languages : [{
       id: 'python', name: 'Python', label: 'Python (pytest)', ran: true, status: 'ran', tests: tests.length,
@@ -650,6 +652,12 @@
     }
 
     const recordedRun = (run, index) => `Run ${index + 1} — ${run.recorded_at || 'date not recorded'}`;
+    const isPinned = () => pinned && baselineIndex === -1;
+    const selectedBaseline = () => isPinned() ? pinned.snapshot : history[baselineIndex];
+    const latestSummary = () => pinned ? pinned.current : history[history.length - 1];
+    const baselineLabel = () => isPinned()
+      ? `Checked-in baseline — ${pinned.snapshot.recorded_at || 'date not recorded'}`
+      : recordedRun(history[baselineIndex], baselineIndex);
     const historyValue = (run, field) => {
       const source = state.lang === 'all' ? run : own(run.by_lang || {}, state.lang);
       const value = source && source[field];
@@ -662,27 +670,37 @@
     };
 
     function renderHistory() {
+      const notice = typeof cov.baseline_notice === 'string' ? cov.baseline_notice : '';
+      $('baseline-notice').hidden = !notice;
+      $('baseline-notice').textContent = notice;
       const controls = $('history-controls');
-      controls.hidden = history.length < 2;
+      controls.hidden = !pinned && history.length < 2;
       $('history-trend').hidden = controls.hidden;
       if (controls.hidden) return;
-      const latest = history.length - 1;
+      const trend = history.length ? history : [latestSummary()];
+      const latest = trend.length - 1;
       const select = $('history-baseline');
       if (!select.options.length) {
+        if (pinned) select.appendChild(el('option', { value: 'baseline', text: `Checked-in baseline — ${pinned.snapshot.recorded_at || 'date not recorded'}` }));
         history.slice(0, -1).forEach((run, i) => select.appendChild(el('option', { value: i, text: recordedRun(run, i) })));
       }
-      select.value = String(baselineIndex);
-      $('history-after').textContent = `After: Latest — ${recordedRun(history[latest], latest)}`;
+      select.value = isPinned() ? 'baseline' : String(baselineIndex);
+      $('history-after').textContent = `After: Latest — ${latestSummary().recorded_at || 'date not recorded'}`;
       $('ba-title').textContent = 'Before vs. After (Selected Run vs. Latest)';
       const label = state.lang === 'all' ? 'Total test duration' : `${nameOf(state.lang)} test duration`;
       $('history-trend-title').textContent = `${label} trend`;
-      const values = history.map(run => historyValue(run, 'total_dur'));
-      const max = Math.max(1, ...values.filter(v => v != null));
+      const values = trend.map(run => historyValue(run, 'total_dur'));
+      const reference = isPinned() ? historyValue(pinned.snapshot, 'total_dur') : null;
+      const max = Math.max(1, reference || 0, ...values.filter(v => v != null));
       const chart = svg('svg', { viewBox: '0 0 600 140', width: '100%', height: '140', role: 'img',
-        'aria-label': `${label} across ${history.length} retained runs. Selected baseline: ${recordedRun(history[baselineIndex], baselineIndex)}. See Trend values for dates, durations and source scopes.` });
-      const x = i => 36 + i * 528 / latest;
+        'aria-label': `${label} across ${trend.length} retained runs. Selected baseline: ${baselineLabel()}. See Trend values for dates, durations and source scopes.` });
+      const x = i => 36 + i * 528 / Math.max(1, latest);
       const y = value => 108 - (value / max) * 88;
       chart.appendChild(svg('line', { x1: 36, y1: 108, x2: 564, y2: 108, stroke: 'currentColor' }));
+      if (reference != null) {
+        chart.appendChild(svg('line', { x1: 36, y1: y(reference), x2: 564, y2: y(reference), stroke: '#a855f7', 'stroke-dasharray': '5,3', 'data-reference': 'baseline' }));
+        chart.appendChild(svg('text', { x: 40, y: y(reference) - 4, fill: 'currentColor', 'font-size': 11 }, `Checked-in baseline: ${num(reference, 2)}s`));
+      }
       values.forEach((value, i) => {
         if (value == null) return;
         if (i && values[i - 1] != null) chart.appendChild(svg('line', {
@@ -690,13 +708,13 @@
         }));
         chart.appendChild(svg('circle', { cx: x(i), cy: y(value), r: i === baselineIndex || i === latest ? 5 : 3,
           fill: i === baselineIndex ? '#a855f7' : '#3b82f6', 'data-baseline': String(i === baselineIndex) },
-        svg('title', {}, `${recordedRun(history[i], i)}: ${num(value, 2)}s${i === baselineIndex ? ' (selected baseline)' : i === latest ? ' (latest)' : ''}`)));
+        svg('title', {}, `${recordedRun(trend[i], i)}: ${num(value, 2)}s${i === baselineIndex ? ' (selected baseline)' : i === latest ? ' (latest)' : ''}`)));
       });
       chart.appendChild(svg('text', { x: 36, y: 132, fill: 'currentColor', 'font-size': 11 }, 'Oldest retained'));
       chart.appendChild(svg('text', { x: 564, y: 132, fill: 'currentColor', 'text-anchor': 'end', 'font-size': 11 }, 'Latest'));
       fill($('history-trend-chart'), chart);
       const body = clear($('history-trend-data'));
-      history.forEach((run, i) => body.appendChild(el('tr', {},
+      trend.forEach((run, i) => body.appendChild(el('tr', {},
         el('td', { text: recordedRun(run, i) + (i === baselineIndex ? ' (Before)' : i === latest ? ' (After: latest)' : '') }),
         el('td', { class: 'num', text: values[i] == null ? 'Unavailable' : `${num(values[i], 2)}s` }),
         el('td', { text: historyScope(run) }))));
@@ -713,7 +731,7 @@
     }
 
     function renderHistoryComparison() {
-      const before = history[baselineIndex], after = history[history.length - 1];
+      const before = selectedBaseline(), after = latestSummary();
       const body = clear($('ba-metrics-tbody'));
       const only = state.lang !== 'all';
       const prefix = only ? nameOf(state.lang) : 'Total Test';
@@ -743,8 +761,8 @@
       });
       const was = historyScope(before), now = historyScope(after);
       const scope = was !== now ? `source scope changed (was ${was}, now ${now})` : `Source scope: ${now}`;
-      const details = baselineIndex === history.length - 2 && cmp && cov.history.previous_retained === true;
-      $('ba-meta').textContent = `${recordedRun(before, baselineIndex)} → Latest. ${scope}. Unavailable metrics are shown as —.`
+      const details = !isPinned() && baselineIndex === history.length - 2 && cmp && cov.history.previous_retained === true;
+      $('ba-meta').textContent = `${baselineLabel()} → Latest. ${scope}. Unavailable metrics are shown as —.`
         + (details ? ` ${regsInView().length} coverage regressions vs. immediate previous run.` : ' Per-file details are not retained for this baseline.');
       body.appendChild(el('tr', {}, el('td', { colspan: '4', role: 'status', text: scope })));
       $('ba-files-panel').hidden = !details;
@@ -754,7 +772,7 @@
     function renderComparison() {
       const card0 = $('before-after-card');
       renderHistory();
-      if (history.length > 1) {
+      if (pinned || history.length > 1) {
         card0.style.display = 'block';
         renderHistoryComparison();
         return;
@@ -946,6 +964,7 @@
       const rgbStr = c => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 
       function selectedPoints() {
+        if (isPinned()) return Array.isArray(pinned.snapshot.scatter_points) ? pinned.snapshot.scatter_points : null;
         if (history.length < 2) return cmp && Array.isArray(cmp.prev_scatter) ? cmp.prev_scatter : null;
         const selected = history[baselineIndex];
         if (Array.isArray(selected.scatter_points)) return selected.scatter_points;
@@ -954,7 +973,7 @@
       }
 
       function describeBaseline() {
-        const label = history.length > 1 ? recordedRun(history[baselineIndex], baselineIndex) : 'immediate previous run';
+        const label = pinned || history.length > 1 ? baselineLabel() : 'immediate previous run';
         const status = !baselineRecorded ? `Graph data for ${label} is unavailable; showing latest run.`
           : !baselineAvailable ? `No ${state.lang === 'all' ? '' : `${nameOf(state.lang)} `}test points in ${label}; showing latest run.`
             : `Showing ${mode === 'before' ? 'Before' : 'After'}. Before: ${label}. After: latest run.`;
@@ -1175,8 +1194,9 @@
     });
 
     $('history-baseline').addEventListener('change', () => {
-      const next = Number($('history-baseline').value);
-      if (Number.isInteger(next) && next >= 0 && next < history.length - 1) {
+      const choice = $('history-baseline').value;
+      const next = choice === 'baseline' && pinned ? -1 : Number(choice);
+      if ((next === -1 && pinned) || (Number.isInteger(next) && next >= 0 && next < history.length - 1)) {
         baselineIndex = next;
         renderComparison();
         scatter.build(true);

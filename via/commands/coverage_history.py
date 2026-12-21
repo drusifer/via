@@ -37,6 +37,9 @@ MAX_HISTORY_ITEMS = 200_000
 MAX_RETAINED_RUNS = 20
 MAX_SCATTER_POINTS_PER_RUN = 10_000
 MAX_RETAINED_SCATTER_BYTES = 2 * 1024 * 1024
+BASELINE_FILE = 'coverage-baseline.json'
+BASELINE_CANDIDATE_FILE = 'coverage_baseline_candidate.json'
+MAX_BASELINE_BYTES = MAX_RETAINED_SCATTER_BYTES + 128 * 1024
 _FLAGS = frozenset({
     'failed', 'slow-zero', 'slow-low', 'slow-overlap', 'slow-0uniq', 'mocks-only', 'smelly-assert', 'ok', 'skipped',
 })
@@ -251,9 +254,68 @@ def read_state(root: Path) -> Dict[str, Any]:
     return state
 
 
+def _paths_alias(output: Path, reference: Path) -> bool:
+    if output.absolute() == reference.absolute():
+        return True
+    try:
+        if output.resolve() == reference.resolve():
+            return True
+        return output.exists() and reference.exists() and output.samefile(reference)
+    except (OSError, RuntimeError):
+        return False  # A broken reference is handled by read_baseline; it must not block unrelated output.
+
+
+def is_baseline_output(root: Path, output: Path) -> bool:
+    """Protect the reference even when an output names a symlink or hardlink alias."""
+    return _paths_alias(output, root / BASELINE_FILE)
+
+
+def is_reserved_output(root: Path, output: Path) -> bool:
+    return is_baseline_output(root, output) or _paths_alias(output, root / '.via' / BASELINE_CANDIDATE_FILE)
+
+
+def read_baseline(root: Path) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Read an optional versioned reference, never write or repair the checked-in file."""
+    path = root / BASELINE_FILE
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, 'Checked-in baseline unavailable: file not readable; using rolling history.'
+    try:
+        raw = load_untrusted_json(path, MAX_BASELINE_BYTES)
+        if not isinstance(raw, dict) or type(raw.get('version')) is not int or raw['version'] != 1:
+            raise ValueError('unsupported version')
+        snapshot = _clean_summary(raw.get('snapshot'))
+        if snapshot is None:
+            raise ValueError('invalid summary')
+        return _bound_scatter_history([snapshot])[0], None
+    except (UntrustedJsonError, OSError, ValueError, RecursionError):
+        return None, 'Checked-in baseline unavailable: invalid, unsafe or unsupported version; using rolling history.'
+
+
+def write_baseline_candidate(root: Path, snapshot: Dict[str, Any]) -> bool:
+    """Publish a runtime refresh candidate after successful HTML generation; never advance the reference."""
+    clean = _clean_summary(snapshot)
+    if clean is None or is_baseline_output(root, root / '.via' / BASELINE_CANDIDATE_FILE):
+        return False
+    clean = _bound_scatter_history([clean])[0]
+    encoded = json.dumps({'version': 1, 'snapshot': clean}, separators=(',', ':'))
+    if len(encoded.encode('utf-8')) > MAX_BASELINE_BYTES:
+        return False
+    try:
+        write_via_file(root, (BASELINE_CANDIDATE_FILE,), encoded)
+    except (UnsafePathError, OSError):
+        return False
+    return True
+
+
 def _write_state(root: Path, state: Dict[str, Any]) -> None:
     """Write the history without following links; a refusal only means no history is kept this run."""
     try:
+        if is_baseline_output(root, root / '.via' / HISTORY_FILE):
+            return
         encoded = json.dumps(state, separators=(',', ':'))
         if len(encoded.encode('utf-8')) > MAX_HISTORY_BYTES and isinstance(state.get('runs'), list):
             for run in state['runs']:
@@ -526,4 +588,15 @@ def update_history(
             'runs': runs[-MAX_RETAINED_RUNS:],
             'previous_retained': isinstance(prev, dict) and _summary_matches(prev, runs[-2]),
         }
+    current = _summary(snapshot, runs[-1].get('recorded_at') if runs else None)
+    current = _bound_scatter_history([current])[0]
+    result['_baseline_candidate'] = current
+    baseline, notice = read_baseline(root)
+    if baseline is not None:
+        result['baseline'] = {
+            'snapshot': baseline,
+            'current': {key: value for key, value in current.items() if key != 'scatter_points'},
+        }
+    if notice:
+        result['baseline_notice'] = notice
     return result

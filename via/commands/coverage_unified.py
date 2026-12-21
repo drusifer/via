@@ -431,6 +431,7 @@ def build_unified_quality_data(
     update_history: bool = True,
     run_info: Optional[Dict[str, Any]] = None,
     languages: Optional[Sequence[str]] = None,
+    _current_summary_out: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Assemble the test-quality payload for every language in play.
 
@@ -438,6 +439,8 @@ def build_unified_quality_data(
     `reason`, `detail`, `fix`, `versions`, `include`, `scope`. Without it every
     language that has data counts as having run. *languages* restricts the
     languages considered (the Python-only wrapper passes `('python',)`).
+    `_current_summary_out` captures the validated generation summary for publishing
+    a refresh candidate after HTML succeeds, without embedding candidate points twice.
     """
     root = Path(store.index_root)
     info = normalize_run_info(run_info, root)
@@ -496,6 +499,9 @@ def build_unified_quality_data(
         )
     else:
         diff = coverage_history.no_history()
+    current = diff.pop('_baseline_candidate', None)
+    if _current_summary_out is not None and current is not None:
+        _current_summary_out.update(current)
 
     coverage_summary = {**coverage_by_lang[primary.adapter.language], **diff}
     coverage_summary.pop('kind')
