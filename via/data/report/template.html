@@ -33,6 +33,12 @@
   }
   .header-row h1 { margin: 0; font-size: 16px; font-weight: 700; }
   .meta { font-size: 11.5px; color: var(--muted-foreground, #64748b); }
+  .spectrum-panels { display: grid; gap: 14px; }
+  .spectrum-panel { min-width: 0; border: 1px solid var(--border, #cbd5e1); border-radius: 8px; padding: 12px; }
+  .spectrum-panel h3 { margin: 0 0 6px; font-size: 13px; }
+  .spectrum-summary, .spectrum-detail { font-variant-numeric: tabular-nums; }
+  .spectrum-range { display: block; width: 100%; margin: 8px 0; }
+  .spectrum-test-id { overflow-wrap: anywhere; }
   .kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -363,6 +369,22 @@
   </div>
 
   <div class="kpis" id="kpi-grid"></div>
+
+  <section class="card" id="coverage-spectrum">
+    <div class="section-head">
+      <h2>Coverage breadth spectrum</h2>
+      <div class="seg-toggle" id="spectrum-controls" role="group" aria-label="Coverage spectrum measure">
+        <button class="seg-btn active" type="button" data-spectrum-mode="coverage" aria-pressed="true">Coverage</button>
+        <button class="seg-btn" type="button" data-spectrum-mode="time" aria-pressed="false">Time</button>
+      </div>
+    </div>
+    <p class="note">Passing tests ranked narrow → broad within each language from captured production-symbol and file links. This local breadth score is not a test-type or quality grade. Production files stand in for modules; Playwright/browser E2E is not measured here.</p>
+    <div class="spectrum-panels" id="spectrum-panels"></div>
+    <details><summary>How breadth is measured</summary>
+      <p class="note">Score = 100 × square root of (fraction of in-scope symbols covered × fraction of in-scope production files covered). The complete symbol inventory includes uncovered symbols. Coverage and Time keep exactly the same order; tied scores sort by test ID. Time is each test's recorded duration, not suite wall-clock time.</p>
+      <p class="note">Tests without usable available production coverage are not given score zero. Failed, skipped, non-passing and stale measurements are excluded from the ranking. The exact VIA bookkeeping path <code>via/pytest_plugin.py</code> is excluded from production evidence. Scores are relative to this language's captured source scope and should not be compared across projects or different scopes.</p>
+    </details>
+  </section>
 
   <p class="note" id="baseline-notice" role="status" hidden></p>
   <div class="card" id="history-controls" hidden>

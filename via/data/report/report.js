@@ -116,6 +116,134 @@
     return /\.[cm]?[jt]sx?::/.test(String(id)) ? 'javascript' : 'python';
   }
 
+  const spectrumLang = value => value === undefined ? 'python' : LANGS.includes(value) ? value : null;
+  const spectrumIdOrder = (left, right) => left.testId < right.testId ? -1 : left.testId > right.testId ? 1 : 0;
+
+  /** Rank available captured breadth once; local fractions are not a test-type or quality score. */
+  function buildCoverageSpectrum(data) {
+    const tests = Array.isArray(data.tests) ? data.tests : [];
+    const manifest = Array.isArray(data.languages) ? data.languages : [{ id: 'python', ran: true, status: 'ran' }];
+    const statuses = new Map(manifest.filter(entry => entry && LANGS.includes(entry.id)).map(entry => [entry.id, entry]));
+    const pools = new Map(LANGS.map(lang => {
+      const entry = statuses.get(lang);
+      return [lang, {
+        lang, measured: Boolean(entry && entry.ran === true && (entry.status == null || entry.status === 'ran')),
+        totalTests: 0, eligible: 0, symbols: new Map(), files: new Set(), instrumentation: new Set(),
+        ranked: [], unknown: [], reasonCounts: new Map(),
+      }];
+    }));
+    const records = tests.map(test => ({
+      test, lang: test && typeof test === 'object' ? spectrumLang(test.lang) : null,
+      covered: 0, files: new Set(), bookkeeping: false,
+    }));
+    for (const row of Array.isArray(data.symbols) ? data.symbols : []) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string' || !['function', 'class', 'method'].includes(row[1]) || !Array.isArray(row[2])) continue;
+      const colon = row[0].indexOf(':');
+      const pool = pools.get(spectrumLang(row[3]));
+      if (!pool || colon < 1 || colon === row[0].length - 1) continue;
+      const file = row[0].slice(0, colon).replace(/\\/g, '/').replace(/^\.\//, '');
+      const key = file + ':' + row[0].slice(colon + 1);
+      const bookkeeping = pool.lang === 'python' && file === 'via/pytest_plugin.py';
+      if (bookkeeping) pool.instrumentation.add(key);
+      else if (!pool.symbols.has(key)) { pool.symbols.set(key, new Set()); pool.files.add(file); }
+      const links = bookkeeping ? new Set() : pool.symbols.get(key);
+      for (const index of row[2]) {
+        if (!Number.isInteger(index) || index < 0 || index >= records.length) continue;
+        const record = records[index];
+        if (record.lang !== pool.lang || links.has(index)) continue;
+        links.add(index);
+        if (bookkeeping) record.bookkeeping = true;
+        else { record.covered += 1; record.files.add(file); }
+      }
+    }
+    for (const record of records) {
+      const pool = pools.get(record.lang);
+      if (!pool) continue;
+      const test = record.test;
+      pool.totalTests += 1;
+      const duration = typeof test.dur === 'number' && Number.isFinite(test.dur) && test.dur >= 0 ? test.dur : null;
+      const named = typeof test.test_id === 'string' && test.test_id.length > 0;
+      const pass = named && test.status === 'pass' && !test.failed && !test.skipped && test.flag !== 'failed' && test.flag !== 'skipped';
+      if (pool.measured && pass) pool.eligible += 1;
+      const reason = !pool.measured ? 'not-current'
+        : !named ? 'identifier' : test.skipped || test.status === 'skip' || test.flag === 'skipped' ? 'skipped'
+          : test.failed || test.status === 'fail' || test.flag === 'failed' ? 'failed'
+            : !pass ? 'outcome'
+              : !record.covered ? record.bookkeeping ? 'bookkeeping-only' : 'no-links' : null;
+      const entry = { testId: named ? test.test_id : '(invalid test identifier)', duration };
+      if (reason) {
+        pool.reasonCounts.set(reason, (pool.reasonCounts.get(reason) || 0) + 1);
+        pool.unknown.push({ ...entry, reason });
+        continue;
+      }
+      const symbolFraction = record.covered / pool.symbols.size;
+      const fileFraction = record.files.size / pool.files.size;
+      pool.ranked.push({
+        ...entry, symbols: record.covered, files: record.files.size,
+        symbolFraction, fileFraction, score: 100 * Math.sqrt(symbolFraction * fileFraction),
+      });
+    }
+    return [...pools.values()].map(pool => {
+      pool.ranked.sort((left, right) => left.score - right.score || spectrumIdOrder(left, right));
+      pool.unknown.sort(spectrumIdOrder);
+      const representative = new Map();
+      for (const entry of pool.unknown) if (!representative.has(entry.reason)) representative.set(entry.reason, entry);
+      const examples = [...representative.values()].slice(0, 5);
+      const ids = new Set(examples.map(entry => entry.testId));
+      const exampleFiles = new Set(examples.map(entry => entry.testId.split('::')[0]));
+      const files = new Map();
+      for (const entry of pool.unknown) {
+        const file = entry.testId.split('::')[0];
+        const group = files.get(file) || { count: 0, entry };
+        group.count += 1;
+        files.set(file, group);
+      }
+      const diverse = [...files.values()].sort((left, right) => right.count - left.count || spectrumIdOrder(left.entry, right.entry));
+      for (const group of diverse) {
+        if (examples.length >= 5) break;
+        const file = group.entry.testId.split('::')[0];
+        if (!exampleFiles.has(file) && !ids.has(group.entry.testId)) {
+          examples.push(group.entry); ids.add(group.entry.testId); exampleFiles.add(file);
+        }
+      }
+      for (const entry of pool.unknown) {
+        if (examples.length >= 5) break;
+        if (!ids.has(entry.testId)) { examples.push(entry); ids.add(entry.testId); }
+      }
+      return {
+        lang: pool.lang, measured: pool.measured, eligible: pool.eligible, totalTests: pool.totalTests,
+        productionSymbols: pool.symbols.size, productionFiles: pool.files.size, excludedInstrumentation: pool.instrumentation.size,
+        ranked: pool.ranked, unclassified: { count: pool.unknown.length, reasons: Object.fromEntries(pool.reasonCounts), samples: examples },
+      };
+    });
+  }
+
+  /** At most 800 plotted vertices; each rank bucket retains endpoints and extrema, including time spikes. */
+  function spectrumVertices(ranked, mode) {
+    const values = ranked.map(test => mode === 'time' ? test.duration : test.score);
+    const missing = [0];
+    values.forEach(value => missing.push(missing[missing.length - 1] + (value == null ? 1 : 0)));
+    const indices = [];
+    const step = ranked.length <= 800 ? 1 : Math.ceil(ranked.length / 200);
+    for (let start = 0; start < values.length; start += step) {
+      let first = -1, last = -1, low = -1, high = -1;
+      for (let index = start; index < Math.min(start + step, values.length); index++) {
+        if (values[index] == null) continue;
+        if (first < 0) first = low = high = index;
+        last = index;
+        if (values[index] < values[low]) low = index;
+        if (values[index] > values[high]) high = index;
+      }
+      indices.push(...[...new Set([first, low, high, last])].filter(index => index >= 0).sort((a, b) => a - b));
+    }
+    let previous = -1;
+    return indices.map(index => {
+      const gap = missing[index] - missing[previous + 1] > 0;
+      previous = index;
+      return { index, value: values[index], gap };
+    });
+  }
+
   // ---- DOM construction ----------------------------------------------------------------------
 
   function builders(doc) {
@@ -178,6 +306,9 @@
     }]).filter(l => LANGS.indexOf(l.id) >= 0);
     const entryOf = id => languages.find(l => l.id === id) || null;
     const available = languages.map(l => l.id);
+    const spectra = new Map(buildCoverageSpectrum(DATA).map(panel => [panel.lang, panel]));
+    let spectrumMode = 'coverage';
+    const spectrumSelection = new Map();
     const multi = languages.length > 1;
     const idToLang = new Map(tests.map(t => [t.test_id, t.lang]));
     const syms = (DATA.symbols || []).map(s => {
@@ -420,6 +551,116 @@
         const flagged = tests.filter(isFlagged).length;
         grid.appendChild(el('div', { class: 'kpi-blended', text: `All languages (blended): ${testsLabel()} • ${k0.total_dur}s total • ${flagged} flagged. Per-language cards above use each language's own slow threshold.` }));
       }
+    }
+
+    function renderSpectrum() {
+      doc.querySelectorAll('#spectrum-controls [data-spectrum-mode]').forEach(btn => {
+        const selected = btn.dataset.spectrumMode === spectrumMode;
+        btn.classList.toggle('active', selected);
+        btn.setAttribute('aria-pressed', String(selected));
+      });
+      const host = clear($('spectrum-panels'));
+      viewLangs().forEach(language => {
+        const data = spectra.get(language.id);
+        if (!data) return;
+        const panel = el('section', { class: 'spectrum-panel', 'data-lang': language.id, 'aria-label': nameOf(language.id) + ' coverage breadth spectrum' },
+          el('h3', { text: nameOf(language.id) }),
+          el('p', { class: 'spectrum-summary', text: data.ranked.length + ' ranked / ' + data.eligible + ' eligible passing tests; ' + data.unclassified.count + ' unclassified of ' + data.totalTests + ' recorded tests.' }));
+        host.appendChild(panel);
+        if (data.unclassified.count) {
+          const reasons = new Map([
+            ['bookkeeping-only', 'Only known bookkeeping symbol links captured'],
+            ['no-links', 'No in-scope production-symbol links captured'],
+            ['skipped', 'Recorded skipped outcome'], ['failed', 'Recorded failed outcome'],
+            ['outcome', 'Outcome not recorded as passing'], ['not-current', 'No current language measurement (cached/stale data excluded)'],
+            ['identifier', 'No valid recorded test identifier'],
+          ]);
+          const examples = el('ul', { class: 'spectrum-unknown-samples' });
+          data.unclassified.samples.forEach(sample => examples.appendChild(el('li', {},
+            el('div', { class: 'mono spectrum-test-id', text: sample.testId }),
+            el('div', { class: 'meta', text: reasons.get(sample.reason) || 'Coverage not measurable' }))));
+          panel.appendChild(el('details', { class: 'spectrum-unknown', open: true },
+            el('summary', { text: 'Unclassified sample (' + data.unclassified.samples.length + ' of ' + data.unclassified.count + '; not scored zero)' }),
+            el('p', { class: 'note', text: 'An app or subprocess test can lack in-scope coverage; unclassified does not mean unit-level.' }), examples));
+        }
+        if (!data.measured) {
+          panel.appendChild(el('p', { class: 'note', text: 'No current run measurement. Cached or unmeasured results are excluded from this ranking.' }));
+          return;
+        }
+        const captureScope = scopeOf(language.id);
+        panel.appendChild(el('p', { class: 'meta', text: data.productionSymbols + ' production symbols in ' + data.productionFiles + ' files • Source scope: ' + (captureScope || 'not recorded') }));
+        if (!captureScope) panel.appendChild(el('p', { class: 'note spectrum-provenance', text: 'Stored results: original capture source scope and run freshness are unverified. Ranking uses available coverage links.' }));
+        if (data.excludedInstrumentation) panel.appendChild(el('p', { class: 'note', text: 'Excluded ' + data.excludedInstrumentation + ' instrumentation symbols at the known VIA path via/pytest_plugin.py.' }));
+        if (!data.ranked.length) {
+          panel.appendChild(el('p', { class: 'note', text: 'No passing tests with usable in-scope production-symbol links; no breadth scores are assigned.' }));
+          return;
+        }
+        const ranked = data.ranked;
+        const n = ranked.length;
+        const W = 640, H = 190, left = 50, top = 12, width = 570, height = 140;
+        const maximum = spectrumMode === 'coverage' ? 100 : ranked.reduce((max, test) => test.duration == null ? max : Math.max(max, test.duration), 1);
+        const valueOf = test => spectrumMode === 'coverage' ? test.score : test.duration;
+        const x = index => left + index / Math.max(1, n - 1) * width;
+        const y = value => top + height - (value / maximum) * height;
+        const graph = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', height: H, role: 'img',
+          'aria-label': nameOf(language.id) + ': tests ordered by local coverage breadth, narrow to broad. ' + (spectrumMode === 'coverage' ? 'Y is breadth score from 0 to 100.' : 'Y is recorded per-test seconds; rank order is unchanged.') });
+        [0, 0.5, 1].forEach(fraction => {
+          const value = maximum * fraction;
+          graph.appendChild(svg('line', { x1: left, y1: y(value), x2: left + width, y2: y(value), stroke: 'rgba(148,163,184,0.35)' }));
+          graph.appendChild(svg('text', { x: left - 6, y: y(value) + 4, 'text-anchor': 'end', 'font-size': 10, fill: 'currentColor' }, num(value, spectrumMode === 'coverage' ? 0 : 2)));
+        });
+        graph.appendChild(svg('text', { x: left, y: H - 8, 'font-size': 11, fill: 'currentColor' }, 'Narrower coverage'));
+        graph.appendChild(svg('text', { x: left + width, y: H - 8, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor' }, 'Broader coverage'));
+        let path = '', drawing = false;
+        const vertices = spectrumVertices(ranked, spectrumMode);
+        vertices.forEach(({ index, value, gap }, position) => {
+          path += (drawing && !gap ? 'L' : 'M') + x(index).toFixed(2) + ',' + y(value).toFixed(2);
+          const connectedBefore = drawing && !gap;
+          const connectedAfter = position + 1 < vertices.length && !vertices[position + 1].gap;
+          if (!connectedBefore && !connectedAfter) path += 'l0,0.01';
+          drawing = true;
+        });
+        graph.appendChild(svg('path', { d: path, fill: 'none', stroke: '#3b82f6', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'data-spectrum-path': spectrumMode }));
+        const title = svg('title', {});
+        const marker = svg('circle', { r: 4, fill: '#a855f7', stroke: 'currentColor', 'stroke-width': 1, 'data-spectrum-selected': 'true' }, title);
+        graph.appendChild(marker);
+        const id = 'spectrum-rank-' + language.id;
+        const rankLabel = el('span', { class: 'meta' });
+        const range = el('input', { id, type: 'range', min: 0, max: n - 1, step: 1, value: 0, 'aria-describedby': id + '-detail', class: 'spectrum-range' });
+        const detail = el('div', { id: id + '-detail', class: 'spectrum-detail', role: 'status', 'aria-live': 'polite' });
+        panel.appendChild(graph);
+        panel.appendChild(el('label', { for: id }, 'Inspect ranked test ', rankLabel));
+        panel.appendChild(range);
+        panel.appendChild(detail);
+        const update = requested => {
+          if (!Number.isFinite(requested)) return;
+          const index = Math.max(0, Math.min(n - 1, Math.round(requested)));
+          const test = ranked[index], value = valueOf(test);
+          spectrumSelection.set(language.id, index);
+          range.value = String(index);
+          rankLabel.textContent = (index + 1) + ' of ' + n;
+          marker.style.display = value == null ? 'none' : '';
+          if (value != null) { marker.setAttribute('cx', String(x(index))); marker.setAttribute('cy', String(y(value))); }
+          title.textContent = test.testId;
+          fill(detail, el('div', { class: 'mono spectrum-test-id', text: test.testId }),
+            el('p', { text: 'Breadth: ' + num(test.score, 2) + ' / 100 • Symbols: ' + test.symbols + '/' + data.productionSymbols + ' • Files: ' + test.files + '/' + data.productionFiles + ' • Duration: ' + (test.duration == null ? 'not recorded' : num(test.duration, 3) + 's per test') }));
+        };
+        range.addEventListener('input', () => update(Number(range.value)));
+        graph.addEventListener('click', event => {
+          const rect = graph.getBoundingClientRect();
+          const scale = Math.min(rect.width / W, rect.height / H);
+          if (scale > 0) {
+            const inset = (rect.width - W * scale) / 2;
+            update(Math.round((((event.clientX - rect.left - inset) / scale) - left) / width * (n - 1)));
+          }
+        });
+        update(spectrumSelection.get(language.id) || 0);
+        const missing = ranked.filter(test => test.duration == null).length;
+        panel.appendChild(el('p', { class: 'note', text: spectrumMode === 'time'
+          ? 'Per-test duration, not wall-clock time. The narrow-to-broad order is unchanged.' + (missing ? ' Missing durations: ' + missing + '; gaps are not plotted as zero.' : '')
+          : 'Every test has its own rank; no buckets or quality grades. Select a point or use the range control to inspect its actual evidence.' }));
+        if (n > 800) panel.appendChild(el('p', { class: 'note', text: 'Plot sampled to at most 800 vertices using rank-bucket endpoints and minima/maxima; the full test ranking remains available through the range control.' }));
+      });
     }
 
     // ---- audit table ---------------------------------------------------------------------------
@@ -1152,6 +1393,7 @@
     function renderAll() {
       renderFilterButtons();
       renderKpis();
+      renderSpectrum();
       renderTests();
       renderOverlapNotes();
       renderComparison();
@@ -1164,6 +1406,9 @@
 
     doc.querySelectorAll('#lang-filter [data-lang]').forEach(btn => {
       btn.addEventListener('click', () => setLang(btn.getAttribute('data-lang'), { focus: true }));
+    });
+    doc.querySelectorAll('#spectrum-controls [data-spectrum-mode]').forEach(btn => {
+      btn.addEventListener('click', () => { spectrumMode = btn.dataset.spectrumMode; renderSpectrum(); });
     });
     $('search-input').addEventListener('input', () => { state.q = $('search-input').value || ''; renderTests(); });
     doc.querySelectorAll('.chip').forEach(btn => {
@@ -1216,7 +1461,7 @@
         renderHeader, renderBanners, renderFooter, renderFilterButtons, renderKpis, renderTests,
         renderOverlapNotes, renderComparison, renderRegressions, renderFiles, renderSafetyNet,
         renderScatter: scatter.build, renderLookup: lookup.render, announce, testsLabel,
-        emptyMessage, filteredRows, signalBadges, testRow, card, langCards,
+        emptyMessage, filteredRows, signalBadges, testRow, card, langCards, renderSpectrum,
       },
     };
   }
@@ -1224,6 +1469,6 @@
   root.ViaReport = {
     initReport, parseHash, hashFor, safeLang, bannerText, languageEmptyText, noMatchText, noFlaggedText, scopeLine,
     isFlagged, langOfId, own, LANGS, JS_NO_DENOMINATOR, JS_NO_ASSERTS, OVERLAP_NOTE, JS_OVERLAP_NOTE,
-    builders, FLAG_META, SMELL_META, num, signed, reasonText,
+    builders, FLAG_META, SMELL_META, num, signed, reasonText, buildCoverageSpectrum,
   };
 }(typeof window !== 'undefined' ? window : globalThis));
