@@ -63,7 +63,9 @@ After an extraction upgrade, the index compares stored per-language parser versi
 
 ### Comparing runs over time
 
-Use the baseline picker above the **Duration vs. Symbols Covered** graph to select **Before** for the graph, **Before vs. After** table, and duration trend. **After** always shows the latest run, and the default baseline is the previous run. When the source scope changes, check the scope notice before interpreting the numbers.
+Run `via coverage run` once to generate the report. In this repository, `bobp make test-coverage` runs the same pipeline with the project's source scope. When the project root contains a valid, checked-in `coverage-baseline.json`, the report selects **Checked-in baseline** as **Before** and uses the latest run as **After**. The baseline picker also offers retained local runs. Without a pinned baseline, the report uses the previous run when available. Check the scope notice when the source scopes differ.
+
+Report generation reads the checked-in baseline and writes a separate candidate at `.via/coverage_baseline_candidate.json`. To advance the shared baseline deliberately, review the current report, copy the candidate over `coverage-baseline.json`, and commit that JSON change. Ordinary report generation leaves the checked-in file untouched.
 
 VIA keeps up to 20 run summaries in the project's `.via/coverage_history.json`. The graph can show a historical baseline when its per-test points are available. Older summaries without those points remain available in the comparison table and trend. The test table and symbol lookup describe the latest run, and coverage regression alerts compare it with the immediately previous run. Standalone HTML includes the history available when the report was generated. Legacy runs without a recorded date appear as undated.
 
