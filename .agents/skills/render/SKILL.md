@@ -67,7 +67,7 @@ services:
     name: my-service
     runtime: python
     plan: starter
-    buildCommand: uv sync
+    buildCommand: uv sync --locked
     startCommand: uv run gunicorn wsgi:app
     envVars:
       - key: APP_SECRET_KEY

@@ -18,7 +18,7 @@ Template source lives in `bobp/templates/agents/templates/`; installed or dogfoo
 | Makefile (thin forwarding shim) | `_template_MAKEFILE.md` | Tank | MAKEFILE / Tank (and Morpheus or Switch at SDLC check) |
 | SDLC guide | `_template_SDLC.md` and language profiles | Tank | SDLC / Oracle when changed |
 | Taskfile (go-task v3) | `_template_TASKFILE.md` | Tank | TASKFILE / Tank, Trin, or Switch |
-| Toolchain config (mise) | `_template_MISE.md` | Tank | MISE / Tank or Switch |
+| Toolchain pins (mise) | `_template_MISE.md` | Tank | MISE / Tank or Switch |
 | Task board index (`task.md`) | `_template_task.md` | Mouse | PLAN / Morpheus at plan review |
 | Sprint context | `_template_sprint.md` | Mouse | SPRINT CONTEXT and PLAN / Morpheus at plan review |
 | Phase context | `_template_phase.md` | Mouse | PHASE CONTEXT and PLAN / Morpheus at plan review |

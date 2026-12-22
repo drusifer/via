@@ -6,14 +6,14 @@ Replace every `{placeholder}`, omit tasks that have no meaning for the project (
 -->
 # Template: `Taskfile.yml` (go-task v3)
 
-Authoritative build, test, lint, security-scan, and operational tasks for the project, fronted by the thin `Makefile` shim (`_template_MAKEFILE.md`) and using tools declared in `mise.toml` (`_template_MISE.md`).
+Authoritative build, test, lint, security-scan, and operational tasks for the project, fronted by the thin `Makefile` shim (`_template_MAKEFILE.md`) and using tools pinned in `mise.toml` (`_template_MISE.md`).
 
 ```yaml
 # ==============================================================================
 # {Project}: {one-line description}
 #
 # Quickstart:
-#   mise install        # install runtimes and CLI tools from mise.toml
+#   mise install        # install pinned runtimes and CLI tools from mise.toml
 #   bobp make install   # sync project dependencies and enable git hooks
 #   bobp make test      # run the test suite
 #
@@ -43,10 +43,10 @@ tasks:
   # --- Setup & Hooks ---
 
   install:
-    desc: Create local environment, install dependencies, and enable git hooks
+    desc: Create local environment, install locked dependencies, and enable git hooks
     cmds:
       - task: install-hooks
-      - '{native-install-command, e.g. uv sync --extra dev | npm install | go mod download}'
+      - '{native-install-command, e.g. uv sync --locked --extra dev | npm ci | go mod download}'
 
   install-hooks:
     desc: Enable repo git hooks (gitleaks pre-commit secret scan)
@@ -123,7 +123,7 @@ tasks:
 ## Check — TASKFILE
 
 - [ ] **PASS** — `CONTRACT` (Does it implement the standard task surface?): Uses `version: '3'` and defines `default` (aliased `help`), `install`, `install-hooks`, `test`, `clean`, and `distclean` (plus `lint`, `format`, `build`, `run`, `security-scan*` where meaningful), each with a clear `desc:` matching `docs/SDLC.md`.
-- [ ] **PASS** — `SHIMS` (Do `mise`-managed tools resolve reliably?): Prepends `{{.HOME}}/.local/share/mise/shims` to `env.PATH` so tasks work identically in local shells, agent runs (`bobp make`), and CI without `mise activate`.
+- [ ] **PASS** — `SHIMS` (Do pinned tools resolve reliably?): Prepends `{{.HOME}}/.local/share/mise/shims` to `env.PATH` so tasks work identically in local shells, agent runs (`bobp make`), and CI without `mise activate`.
 - [ ] **PASS** — `NATIVE` (Does it respect language conventions and isolation?): Calls the language's native manifest/local-environment tool (`uv`, `npm`, `go`, `cargo`, etc.), forwards `{{.CLI_ARGS}}` where arguments apply, and never installs system-wide or uses `sudo`.
 - [ ] **PASS** — `GUARDS` (Are failures, secrets, and caching handled safely?): Missing tools or local environments fail fast via `preconditions:` with actionable hints; secret scans use git-aware `gitleaks` (never `--no-git`); any checksum-cached tasks list `sources:` and `.task/` is gitignored.
 - [ ] **PASS** — `IDEMPOTENT` (Does clean rebuild work repeatably?): `install`, `install-hooks`, and `clean` are safe to run twice; from a clean state, `bobp make install && bobp make test` succeeds.

@@ -13,7 +13,7 @@ Describe what is true in this repo today — runnable commands, not aspirations.
 
 | Section | Answers |
 |---|---|
-| **Toolchain** | Languages and runtime version policy (defaulting to latest stable unless explicitly pinned); manifest/package list (and generated lockfile if used) per language; package manager; where the local environment lives. |
+| **Toolchain** | Languages and pinned runtime versions; manifest and lockfile per language; package manager; where the local environment lives. |
 | **Setup** | Exact commands from clean checkout to passing tests. |
 | **Make targets** | Every standard target the project defines, what it runs, and which standard targets are deliberately absent and why. |
 | **Dependencies** | How to add, upgrade and remove one; who may; what must be committed afterwards. |
@@ -53,7 +53,7 @@ Run after the last phase is reviewed and before Oracle grooms docs:
 2. **Manifest matches the code.** Every third-party import is declared; nothing installed by hand; no stray dependency file beside the manifest.
 3. **Targets match the document.** Listed targets exist and match; new targets are documented or removed.
 4. **No side doors.** No doc or script added this sprint bypasses `make` or installs outside the project.
-5. **Package list and ignores hold.** `mise.toml`, committed manifests/package lists (and generated lockfiles if used), and `.gitignore` entries remain intact.
+5. **Pins and ignores hold.** Runtime pins, committed lockfiles, and `.gitignore` entries remain intact.
 6. **Changes followed the process.** Approvals, gates, and records match the change class.
 7. Everything under the SDLC's own Conformance check section.
 

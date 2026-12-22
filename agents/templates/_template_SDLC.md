@@ -16,9 +16,9 @@ ask `@Tank *devops sdlc <what and why>` — the mechanism and this document chan
 
 | | {Language} |
 |---|---|
-| Runtime version | latest (default) / {version if explicitly pinned} — declared in {file} |
+| Runtime version | {version} — pinned in {file} |
 | Manifest | `{manifest}` |
-| Lockfile | `{lockfile}` (committed when generated) / None — {why} |
+| Lockfile | `{lockfile}` (committed) / None — {why} |
 | Package manager | {tool} |
 | Local environment | `{dir}/` (gitignored) |
 
@@ -59,7 +59,7 @@ Standard targets deliberately absent: {target — why} / None.
 - **Add:** {edit which file/section, then which command}
 - **Upgrade / remove:** {how}
 - **Dev-only tools:** {where they are declared}
-- **Commit afterwards:** {manifest/package list, and generated lockfile if used}
+- **Commit afterwards:** {manifest, lockfile}
 - **Who:** Neo adds and bumps dependencies. A new package manager, language or runtime version
   is a mechanism change — Tank's.
 
@@ -127,7 +127,7 @@ Run by Tank at sprint close (`*devops sdlc-check`):
 2. Every third-party import is declared in `{manifest}`; nothing was installed by hand.
 3. Every target in section 3 exists and still does what the table says; new targets are listed.
 4. No doc or script tells people to bypass `make` or install outside `{dir}/`.
-5. Manifest/package list, tool declarations, any generated lockfile, and ignore rules match section 1.
+5. Runtime pin, lockfile and ignore rules are as section 1 states.
 6. This sprint's changes followed section 6: right class, right approval, recorded where it says.
 7. {Project-specific checks} 
 
