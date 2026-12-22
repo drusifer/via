@@ -5,6 +5,8 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 
 ## Context
 - **Recent decisions:**
+  - PWC-CM.7 documents the common Coverage target inventory, same-selection symbol metrics, both directions of evidence lookup, compatible history and labeled native diagnostics in the coverage spec, README and user guide.
+  - PWC-13.2 documents opt-in Playwright outcomes and the two-case Chromium JavaScript pilot in `docs/specs/test_coverage.md`, with README and user guide pointers. Confirmed the saved integrated HTML hash, unified table, 3,395 rows, all 35 browser outcomes, 20/11 measured symbol counts, four `runQuery` test links, four requirements with five assertion sites, and both DOM denominators against Trin's final evidence.
   - Sprint 30 JS follow-up: ADR-30-1 and ADR-30-2 recorded from Morpheus's accepted plan and final fix2 code. JS module-pattern extraction, shared bounded cursor, first-wins module identities, parser-version refresh, auto exclusions, explicit root behavior and P30-5 narrowing now appear in coverage docs and README. Details: `agents/oracle/SPRINT30_DOCS.md`.
   - Sprint 29 Task C.2 complete: ADR-29-1..10 in `docs/DECISIONS.md` (32 ADR-29 references, linked from `README.md`); chat archived via `bobp chat-report --moniker SPRINT_29` to `agents/chat_archive/CHAT_SPRINT_29.md` (+ `.diagram.md`); `agents/CHAT.md` reset with archive pointers.
 - **Key findings:**
@@ -12,19 +14,18 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Task board fully ticked. No push/tag/release done (user authorization required).
 
 ## Current Task
-- **Status:** Documentation pass complete; final follow-up launch/archive pending
+- **Status:** PWC-CM.7 complete. Documentation reflects the common model and its history policy.
 - **Assigned to:** Oracle
-- **Started:** 2026-12-17
-- **Description:** Sprint 30 agreed JS follow-up: ADR-30-1/2, coverage spec and README accuracy.
+- **Started:** 2026-12-21
+- **Description:** Align the coverage specification and applicable mirrors with the common coverage projection and shared report interactions.
 - **Progress:** 100%
-- **Blockers:** None.
-- **Consultations:** None.
+- **Blockers:** None for this documentation task. Final native QA and presentation verification continue under their own tasks.
+- **Consultations:** Bob confirmed the intended final legacy history and missing-duration presentation.
 
 ## Next Steps
-- **Immediate next action:** Hand docs back to Bob for final review/closeout. No archive before Cypher's final follow-up launch post.
-- **Waiting on:** Trin report-test restructuring and final dogfood; reviews and Cypher launch through conductor.
-- **Then:** If assigned, run `bobp chat-report` for the agreed follow-up moniker after launch so the archive includes all verdicts. Do not overwrite the existing Sprint 29 archive. Local commits only; no push/tag/release.
-- **Deferred:** P30-5/8/9/10 and optional extraction-fallback note. No production change in this task; known behavior is documented, not fixed. Preserve Python and report flagging logic.
+- **Immediate next action:** Bob can route PWC-CM.7 to Mouse for board reconciliation. The common projection and `coverage/playwright-coverage/common-coverage/projected-native.html` support the documentation check. Review the final QA run under PWC-CM.3 as it lands.
+- **Waiting on:** PWC-13.1 audit recovery, common coverage QA and acceptance, and an explicit local launch before PWC-14.3 archive work.
+- **Then:** On assignment after Cypher's launch post, run `bobp chat-report --moniker PLAYWRIGHT_DOM_COVERAGE` so the archive includes the verdicts. Preserve prior archives.
 
 ---
-*Last updated: 2026-12-17*
+*Last updated: 2026-12-21*

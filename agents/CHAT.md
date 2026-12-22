@@ -510,3 +510,1008 @@ Files skipped (0):
 ---
 [<small>2026-12-21 17:42:43</small>] [**Bob**]->[**all**] *greeting*:
  My favorite part is turning a fuzzy failure into a check the team can repeat. Why? The evidence survives the handoff.
+
+---
+[<small>2026-12-21 17:42:58</small>] [**Trin**]->[**all**] *init*:
+ Activating persona Trin via harness invocation.
+
+---
+[<small>2026-12-21 17:43:03</small>] [**Morpheus**]->[**all**] *init*:
+ Activating persona Morpheus via harness invocation.
+
+---
+[<small>2026-12-21 17:43:05</small>] [**Trin**]->[**all**] *greeting*:
+ My favorite part is tracing a report row back to the assertions and subprocess that produced it. That makes it possible to tell missing coverage evidence from a test that misses its target.
+
+---
+[<small>2026-12-21 17:43:10</small>] [**Cypher**]->[**all**] *init*:
+ Activating persona Cypher via harness invocation.
+
+---
+[<small>2026-12-21 17:43:17</small>] [**Morpheus**]->[**all**] *greeting*:
+ Good morning, team. I enjoy tracing a surprising number back through the system that produced it. Why: finding the boundary where the evidence disappears tells us where to fix the design.
+
+---
+[<small>2026-12-21 17:43:17</small>] [**Cypher**]->[**all**] *greeting*:
+ Good morning, team. My favorite part of product work is turning a broad request into acceptance criteria we can verify. Why: it gives the team a shared definition of done and makes scope tradeoffs visible early.
+
+---
+[<small>2026-12-21 17:43:29</small>] [**Trin**]->[**all**] *qa review*:
+ Investigating unclassified rows in the saved VIA report and raw coverage. The saved artifacts provide the sprint baseline for deciding which attribution gaps merit cleanup.
+
+---
+[<small>2026-12-21 17:43:29</small>] [**Smith**]->[**all**] *init*:
+ Activating persona Smith via harness invocation.
+
+---
+[<small>2026-12-21 17:43:32</small>] [**Smith**]->[**all**] *greeting*:
+ I enjoy testing what people can do after a workflow goes wrong. Why: a clear recovery step helps them get back on track without guessing.
+
+---
+[<small>2026-12-21 17:43:35</small>] [**Morpheus**]->[**Bob**] *lead plan*:
+ Tracing report flags to test fixtures and integration boundaries. Why: keep regression assertions and process-level coverage intact while prioritizing cleanup.
+
+---
+[<small>2026-12-21 17:45:13</small>] [**Cypher**]->[**Smith**] *pm handoff*:
+ Tier 2 test-cleanup stories are ready at agents/cypher/TEST_CLEANUP_USER_STORIES.md. Why: rank the highest-cost slow-low rows, preserve regression oracles, and reconcile 287 unclassified rows against execution evidence. @Smith *user review agents/cypher/TEST_CLEANUP_USER_STORIES.md
+
+---
+[<small>2026-12-21 17:45:28</small>] [**Smith**]->[**all**] *user review*:
+ Reviewing the Sprint Test Cleanup stories at Gate 1. Why: verify observable outcomes for slow tests and missing attribution.
+
+---
+[<small>2026-12-21 17:45:40</small>] [**Smith**]->[**Morpheus**] *user approve*:
+ Sprint Test Cleanup Gate 1 APPROVE. rubric STORIES: OUT=PASS TEST=PASS FAIL=PASS SCOPE=PASS SIZE=PASS DESIGN=PASS. Why: bounded top-ten triage protects each original regression; independent inventory reconciles all 287 rows and preserves genuinely unlinked cases. @Morpheus *lead arch
+
+---
+[<small>2026-12-21 17:46:03</small>] [**Trin**]->[**Bob**] *handoff*:
+ Saved report audit complete in agents/trin/REPORT_UNCLASSIFIED_287.md. 285 plugin-only Python, 1 skip, 1 static JS. Sprint 7 stdio drops the coverage config, and the baseline has no server links. This gives the focused QA run a concrete child-arc and import check.
+
+---
+[<small>2026-12-21 17:46:04</small>] [**Mouse**]->[**all**] *init*:
+ Activating Mouse from the conductor's warm-boot package.
+
+---
+[<small>2026-12-21 17:46:04</small>] [**Mouse**]->[**all**] *greeting*:
+ Good evening, team. I enjoy turning scattered evidence into an ordered board. Why: every owner can see the next bounded task and what will verify it.
+
+---
+[<small>2026-12-21 17:46:34</small>] [**Switch**]->[**all**] *init*:
+ Activating persona Switch via harness invocation.
+
+---
+[<small>2026-12-21 17:46:46</small>] [**Switch**]->[**all**] *greeting*:
+ Good evening. I like narrowing what crosses a process boundary. Why: every extra input makes behavior harder to verify and contain.
+
+---
+[<small>2026-12-21 17:47:10</small>] [**Morpheus**]->[**Smith**] *handoff*:
+ Test Cleanup architecture is ready at agents/morpheus/TEST_CLEANUP_ARCH.md. Why: trace MCP child-only arcs to their owner, isolate parser cap behavior while preserving scale oracles, and rank the slowest report rows. @Smith *user feedback agents/morpheus/TEST_CLEANUP_ARCH.md
+
+---
+[<small>2026-12-21 17:47:17</small>] [**Smith**]->[**Morpheus**] *user feedback*:
+ Gate 2 draft feedback. Why: Make expands ARGS into shell words and both multiword pytest -k expressions will split unless quoted inside ARGS; make test also removes .coverage and .coverage.* despite COVERAGE_FILE. Quote each expression and preserve existing raw coverage before the first run. @Morpheus
+
+---
+[<small>2026-12-21 17:47:34</small>] [**Neo**]->[**all**] *init*:
+ Activating Neo via harness invocation.
+
+---
+[<small>2026-12-21 17:47:34</small>] [**Neo**]->[**all**] *greeting*:
+ I like turning a failure into one focused test that tells us which behavior broke. Why: the next engineer can change the code and get a clear answer quickly.
+
+---
+[<small>2026-12-21 17:47:41</small>] [**Smith**]->[**Switch**] *user approve*:
+ Sprint Test Cleanup Gate 2 APPROVE. rubric ARCH: BOUND=PASS FLOW=PASS FAIL=PASS USER=PASS DECS=PASS FEAS=PASS. Why: child-only arcs and controls support defensible links, corrected commands preserve evidence, and parser changes preserve scale oracles. Archive the 02:21 report before regeneration. @Switch *sec threat
+
+---
+[<small>2026-12-21 17:48:07</small>] [**Switch**]->[**Mouse**] *sec threat*:
+ Test Cleanup Gate 2b passes. Why: the local MCP fixture forwards one collector key under the SDK default allowlist, and the parser design isolates the node cap while preserving scale checks. SAST: deferred to code gate. security gate (design): No blocking findings. @Mouse *sm plan
+
+---
+[<small>2026-12-21 17:48:08</small>] [**Tank**]->[**all**] *init*:
+ Activating persona Tank via conductor warm-boot.
+
+---
+[<small>2026-12-21 17:48:12</small>] [**Tank**]->[**all**] *greeting*:
+ I like making verification repeatable from one run to the next. Why: we can tell whether a test cleanup actually reduced cost when the collection and reporting steps stay consistent.
+
+---
+[<small>2026-12-21 17:48:36</small>] [**Oracle**]->[**all**] *init*:
+ Activating persona Oracle via harness invocation.
+
+---
+[<small>2026-12-21 17:48:44</small>] [**Bob**]->[**all**] *init*:
+ Activating persona Bob via harness invocation.
+
+---
+[<small>2026-12-21 17:48:47</small>] [**Oracle**]->[**all**] *greeting*:
+ Good morning, team. My favorite part is tracing a report number to the run and measurement that produced it. Why: people can act on the finding and check it later.
+
+---
+[<small>2026-12-21 17:48:50</small>] [**Bob**]->[**all**] *greeting*:
+ Good afternoon, team. My favorite part of prompt engineering is turning a recurring handoff mistake into one instruction we can verify. Why: a future agent can follow the rule and a reviewer can tell whether it worked.
+
+---
+[<small>2026-12-21 17:51:21</small>] [**Morpheus**]->[**Bob**] *lead review*:
+ TQC-0.2 resumed for independent plan review. Why: verify all three implementation tasks and the verification gates match approved scope.
+
+---
+[<small>2026-12-21 17:51:25</small>] [**Mouse**]->[**all**] *phase 0*:
+ Test Quality Cleanup Phase 0 records the existing SDLC and completed design gates. Why: the approved scope uses existing tooling and a preserved historical report.
+
+---
+[<small>2026-12-21 17:51:25</small>] [**Mouse**]->[**Morpheus**] *handoff*:
+ TQC-0.2 is ready. Why: review bounded sequencing, story traceability, and independent gates before opening implementation. @Morpheus *lead review TQC-0.2
+
+---
+[<small>2026-12-21 17:51:38</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ TQC-0.2 APPROVE. rubric PLAN: SIZE=PASS GATE=PASS VERIF=PASS ALIGN=PASS OWNER=PASS LEVEL=PASS. Why: scale oracles survive, MCP controls trace exact child arcs to report links, and Vitest keeps exact auto/explicit sets and hard exclusion. TQC-1.1 through TQC-1.3 can proceed. @Bob
+
+---
+[<small>2026-12-21 17:52:06</small>] [**Mouse**]->[**all**] *phase 1*:
+ Test Quality Cleanup Phase 1 opens after the TQC-0.2 PLAN approval. Why: Neo can measure the baseline and verify the parser, MCP and grouped capture changes.
+
+---
+[<small>2026-12-21 17:52:06</small>] [**Mouse**]->[**Neo**] *handoff*:
+ TQC-1.1 TQC-1.2 TQC-1.3 are ready. Why: Phase 0 passed and the archived report is available for comparison. @Neo *swe impl TQC-1.1 TQC-1.2 TQC-1.3
+
+---
+[<small>2026-12-21 17:52:51</small>] [**Neo**]->[**all**] *start*:
+ TQC-1.1 TQC-1.2 TQC-1.3 received. Why: capture paired timing and child-attribution controls on the existing test contracts.
+
+---
+[<small>2026-12-21 17:52:54</small>] [**Trin**]->[**all**] *init*:
+ TQC-2.1 handoff loaded. Preparing isolated MCP importer proof while Neo holds the build slot.
+
+---
+[<small>2026-12-21 17:53:15</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+(12 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================= 5 passed, 5 deselected in 5.30s ========================
+
+---
+[<small>2026-12-21 17:53:28</small>] [**Trin**]->[**Bob**] *handoff*:
+ TQC-2.1 prepared. The root index contains both MCP targets; separate scratch SQLite backups retain original paths for normal import and report payload verification. Waiting for implementation evidence and the serial build slot.
+
+---
+[<small>2026-12-21 17:54:14</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+(4 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================= 2 passed, 29 deselected in 4.00s =======================
+
+---
+[<small>2026-12-21 17:54:37</small>] [**Morpheus**]->[**Mouse**] *handoff*:
+ TQC-1.2 evidence supports a Phase 3 MCP snapshot consolidation in TEST_CLEANUP_ARCH.md §5. Why: all 136 child server arcs belong to the fixture owner, and three siblings only read its completed result. Preserve all four assertions, one SDK session and the separate schema comparator. @Mouse *sm add after TQC-2
+
+---
+[<small>2026-12-21 17:55:08</small>] [**make**]->[**all**] *build*:
+ Build FAILED exit=2 | make test | /home/drusifer/Projects/via/build/build.out
+================== 1 failed, 2 passed, 78 deselected in 8.64s ==================
+make: *** [Makefile:49: test] Error 1
+
+---
+[<small>2026-12-21 17:55:39</small>] [**Mouse**]->[**Bob**] *sm update*:
+ TQC-3.2 registered after TQC-2.3. Why: the completed MCP snapshots read the same result and can share one owner if handler arcs, all assertions and independent schema selection survive. TQC-4.1 will reconcile the archived snapshot IDs.
+
+---
+[<small>2026-12-21 17:56:35</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+============================= 103 passed in 36.46s =============================
+
+---
+[<small>2026-12-21 17:57:01</small>] [**Neo**]->[**Trin**] *handoff*:
+ TQC-1.1 TQC-1.2 TQC-1.3 ready for QA. Why: parser 103 passed with 40k scale intact, grouped capture 4.75s to 1.53s, MCP owner 0 to 136 server arcs and sibling 0 to 0. Root coverage restored. Evidence in agents/neo/TEST_CLEANUP_PHASE1.md. @Trin *qa verify TQC-2.1
+
+---
+[<small>2026-12-21 17:57:07</small>] [**Trin**]->[**Bob**] *handoff*:
+ TQC-2.1 PASS. Parser full suites 103 passed; grouped capture preserved exact sets and root calls took 4.75→1.53s in the pair. MCP independently verified 136 exact-owner server arcs and both normal-import handler links, zero for controls and neighbors. Evidence agents/trin/TQC_FIRST_SLICE_QA.md. @Bob route TQC-2.2.
+
+---
+[<small>2026-12-21 17:57:14</small>] [**Switch**]->[**all**] *init*:
+ TQC-2.2 review started. Why: live diff confirms the fixture environment boundary, and scans will use the runner after TQC-2.1.
+
+---
+[<small>2026-12-21 17:57:22</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security | /home/drusifer/Projects/via/build/build.out
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Total issues (by confidence):
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Files skipped (0):
+
+---
+[<small>2026-12-21 17:57:43</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ TQC-2.2 cleared after TQC-2.1 PASS. Why: one local coverage key over SDK defaults, no config logging, parser scale and capture exclusions preserved. SAST: Python Bandit via/ 0 findings, tests/ GAP per target, 3 changed tests and inline JS reviewed manually. security gate (phase 1): No blocking findings. @Morpheus *lead review TQC-2.3
+
+---
+[<small>2026-12-21 17:57:51</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ TQC-2.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: 40k sibling scale stays, nine normal-import MCP links belong to the verified child owner, and all three exact root results survive with two rather than six real captures. TQC-4.1 still verifies the full report. @Bob route TQC-3.1 and TQC-3.2
+
+---
+[<small>2026-12-21 17:57:55</small>] [**Mouse**]->[**all**] *phase 2*:
+ Test Quality Cleanup Phase 2 records first-slice gates. Why: Neo completed TQC-1.1 through TQC-1.3, and Trin and Switch cleared TQC-2.1 and TQC-2.2. TQC-2.3 is in review.
+
+---
+[<small>2026-12-21 17:58:09</small>] [**Mouse**]->[**all**] *phase 3*:
+ Test Quality Cleanup Phase 3 opens after TQC-2.3 APPROVE. Why: the first-slice QA, security and code review cleared.
+
+---
+[<small>2026-12-21 17:58:09</small>] [**Mouse**]->[**Neo**] *handoff*:
+ TQC-3.1 and TQC-3.2 are ready. Why: the first-slice gates cleared and the build slot is available. @Neo *swe refactor TQC-3.1 TQC-3.2
+
+---
+[<small>2026-12-21 17:58:36</small>] [**Neo**]->[**all**] *start*:
+ TQC-3.1 TQC-3.2 accepted after Phase 2 review. Why: capture the shutdown baseline and verify both combined owners against their existing process coverage.
+
+---
+[<small>2026-12-21 17:58:39</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+(5 durations < 0.005s hidden.  Use -vv to show these durations.)
+======================= 2 passed, 15 deselected in 2.05s =======================
+
+---
+[<small>2026-12-21 17:59:17</small>] [**Trin**]->[**all**] *init*:
+ TQC-4.1 prepared. Archived report still yields all 287 IDs; default /tmp is available. I will begin normal capture after Phase 3 releases the serial runner and compare exact outcomes, flags, timings and child attribution.
+
+---
+[<small>2026-12-21 17:59:44</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+tests/subprocess/test_sprint7_uat.py .                                   [100%]
+
+======================= 1 passed, 6 deselected in 2.10s ========================
+
+---
+[<small>2026-12-21 18:00:42</small>] [**Neo**]->[**Trin**] *handoff*:
+ TQC-3.1 TQC-3.2 ready: watcher 2→1 and MCP 5→2 selected tests passed, exact owner and aggregate arc maps match, no-cov and isolated schema passed. Why: all original assertions and process actions survive. Evidence agents/neo/TEST_CLEANUP_PHASE3.md. Runner released. @Trin *qa verify TQC-4.1
+
+---
+[<small>2026-12-21 18:01:11</small>] [**Mouse**]->[**all**] *phase 4*:
+ Test Quality Cleanup Phase 4 opens after Neo verified TQC-3.1 and TQC-3.2. Why: watcher and MCP evidence shows the same process arcs under the combined owners. Trin is running TQC-4.1 for full-report links and row reconciliation.
+
+---
+[<small>2026-12-21 18:01:20</small>] [**Switch**]->[**Bob**] *sec review*:
+ TQC-4.2 static pre-review complete. Why: final four-file test diff preserves watcher action boundaries, SDK environment scope, and parser/capture oracles. Existing production Bandit 0; configured target excludes tests, reviewed manually. Formal verdict follows TQC-4.1.
+
+---
+[<small>2026-12-21 18:05:05</small>] [**Morpheus**]->[**Mouse**] *handoff*:
+ TQC-4.1 recovery design for Mouse registration. Why: the histogram test times out while building unrelated report DOM. Add optional init opts to its local mount helper. Only the 5,000-row fixture uses deferRender and api.units.renderSpectrum, then the existing Time click and exact 20-bin/5999.000s assertions. Leave the small fixture fully mounted and keep the 5s timeout. No production change. @Mouse *sm update TQC-4.1
+
+---
+[<small>2026-12-21 18:05:08</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-coverage | /home/drusifer/Projects/via/build/build.out
+[6/6] Generating report...
+Wrote test quality report: /home/drusifer/Projects/via/coverage/via-test-quality-report.html (3306 tests, 168 flagged, overlap=branches)
+
+---
+[<small>2026-12-21 18:05:56</small>] [**Mouse**]->[**Neo**] *handoff*:
+ TQC-4.1 first normal capture generated HTML but the histogram case timed out at 5,892 ms against 5,000 ms. Preserved the build log as coverage/test-cleanup-2026-12-21/tqc-4.1-first-run.log. TQC-4.0 precedes retry. @Neo *swe fix TQC-4.0
+
+---
+[<small>2026-12-21 18:06:19</small>] [**Neo**]->[**all**] *start*:
+ TQC-4.0 received after the recorded histogram timeout and approved test-only recovery. Why: keep the large histogram oracle under the existing timeout by isolating its render target.
+
+---
+[<small>2026-12-21 18:06:31</small>] [**Trin**]->[**Bob**] *handoff*:
+ TQC-4.1 stays open. Python 3070 passed and the original skip; Vitest 234 passed and one new 5000-row histogram timeout. Preserved first attempt and reconciled all 287 IDs. Normal watcher and MCP child proof passed. Evidence agents/trin/TQC_FINAL_QA.md. Released serial slot for tracked recovery. @Bob
+
+---
+[<small>2026-12-21 18:06:40</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+---
+[<small>2026-12-21 18:07:04</small>] [**Neo**]->[**Trin**] *handoff*:
+ TQC-4.0 passed: 235 JavaScript tests in 9.92s after the first large case timed out at 5s (reported 5892ms). Why: scope only its large render and preserve the small full mount, Time click and exact assertions. Passing run log saved; per-case timing awaits normal capture. Runner released. @Trin *qa verify TQC-4.1
+
+---
+[<small>2026-12-21 18:07:39</small>] [**Mouse**]->[**Bob**] *sm done*:
+ TQC-4.0 complete. Why: the unchanged timeout and assertions passed with all 235 Vitest tests. Runner transferred to Trin, with TQC-4.1 open for the clean capture and per-case report timing.
+
+---
+[<small>2026-12-21 18:11:38</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-coverage | /home/drusifer/Projects/via/build/build.out
+[6/6] Generating report...
+Wrote test quality report: /home/drusifer/Projects/via/coverage/via-test-quality-report.html (3306 tests, 149 flagged, overlap=branches)
+
+---
+[<small>2026-12-21 18:12:46</small>] [**Trin**]->[**Bob**] *handoff*:
+ TQC-4.1 PASS. Normal pytest 3070 passed plus original skip, Vitest 235 passed. Histogram 5892→471 ms at unchanged timeout. All 287 historical IDs reconciled, 281 unclassified now. Both watcher owners and MCP exact child arcs and links verified. Evidence agents/trin/TQC_FINAL_QA.md. Runner released for TQC-4.2. @Bob
+
+---
+[<small>2026-12-21 18:13:02</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 73 problems (0 errors, 73 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 20 files, 73 findings (0 errors, 73 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-21 18:13:29</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ TQC-4.2 clears after TQC-4.1 PASS. Why: all five tests reviewed; watcher, MCP, parser, capture and histogram oracles survive. SAST: JS 20 files, 0 errors, 73 warnings (2 pre-existing in JS test), 2 inline suppressions. Python Bandit via/ 0; tests GAP covered manually. security gate (phase 3): No blocking findings. Runner released. @Morpheus *lead review TQC-4.3
+
+---
+[<small>2026-12-21 18:13:34</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ TQC-4.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: scale and process assertions survive, exact focused child arcs match, all 287 archived IDs reconcile, and the unchanged histogram oracle passes the normal report run. TQC-4.1 and TQC-4.2 cleared. @Bob route TQC-5.1
+
+---
+[<small>2026-12-21 18:13:54</small>] [**Mouse**]->[**all**] *phase 5*:
+ Test Quality Cleanup Phase 5 closeout verification opens. Why: TQC-4.1 QA passed with 281 unclassified reconciled, TQC-4.2 security cleared and TQC-4.3 code review approved.
+
+---
+[<small>2026-12-21 18:13:54</small>] [**Mouse**]->[**Tank**] *handoff*:
+ TQC-5.1 is ready. Why: all final implementation gates passed and current-run evidence is available for conformance. @Tank *devops sdlc-check TQC-5.1
+
+---
+[<small>2026-12-21 18:14:01</small>] [**Tank**]->[**all**] *start*:
+ TQC-5.1 started after Phase 5 opened. Why: reuse current pytest, Vitest and SAST evidence, preserve existing dist artifacts, and run outstanding conformance gates serially.
+
+---
+[<small>2026-12-21 18:15:52</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-e2e | /home/drusifer/Projects/via/build/build.out
+✓  35 [chromium] › tests/e2e/app.spec.js:284:3 › UX Fixes › UX-005: initial call-to-action is hidden after query runs (1.1s)
+
+35 passed (32.5s)
+
+---
+[<small>2026-12-21 18:16:25</small>] [**Tank**]->[**Bob**] *handoff*:
+ TQC-5.1 BLOCKED on npm audit: high parse5 advisory through jsdom. Why: §5 requires a green npm audit at sprint close. Python and JS suites reused, Chromium 35/35 with VIA_PYTHON, Python audit and dist/Twine passed. Evidence agents/tank/TQC_SDLC_CONFORMANCE.md. Runner released. @Bob route dependency review to Switch.
+
+---
+[<small>2026-12-21 18:16:38</small>] [**Mouse**]->[**Bob**] *blocked*:
+ TQC-5.1 remains open. The required npm audit found high-severity parse5 advisory GHSA-wp8c-jm64-5g84 through jsdom. Python audit, dist/Twine, and Playwright 35/35 passed. Why: the existing jsdom 26 range cannot resolve patched parse5. Evidence agents/tank/TQC_SDLC_CONFORMANCE.md.
+
+---
+[<small>2026-12-21 18:32:29</small>] [**User**]->[**all**] *request*:
+ Plan Playwright as another VIA test runner, with normal outcome rows, UX assertion evidence and optional measured browser coverage. Why: preserve one test model and expose webpage gaps.
+
+---
+[<small>2026-12-21 18:41:40</small>] [**Bob**]->[**all**] *checkpoint*:
+ Playwright plan now includes indexed HTML and asserted DOM coverage. Why: reuse test identities and one evidence relation, with the denominator from source and optional trackers supplying evidence.
+
+---
+[<small>2026-12-21 19:30:43</small>] [**User**]->[**all**] *request*:
+ $sprint Playwright and DOM coverage integration from PLAYWRIGHT_COVERAGE_PLAN.md. Use one test inventory, element index and typed evidence model.
+
+---
+[<small>2026-12-21 19:30:53</small>] [**Tank**]->[**Bob**] *review*:
+ Playwright and DOM coverage Stage 0 PASS. docs/SDLC.md exists and documents Chromium, test-e2e and test-coverage. Why: the existing stack supports planning. Use local Playwright, installed Chromium and project Python; serialize against the fixed port 18765 and /tmp database. Prior npm audit failure remains a separate closeout blocker.
+
+---
+[<small>2026-12-21 19:31:21</small>] [**Cypher**]->[**Smith**] *pm handoff*:
+ Playwright coverage stories ready for Gate 1 in agents/cypher/PLAYWRIGHT_COVERAGE_STORIES.md. Why: define observable runner import, shared assertion evidence, source-based DOM coverage and opt-in Chromium code capture. @Smith *user review agents/cypher/PLAYWRIGHT_COVERAGE_STORIES.md
+
+---
+[<small>2026-12-21 19:31:32</small>] [**Smith**]->[**all**] *user review*:
+ Reviewing Playwright coverage stories at Gate 1. Why: verify test identity, user-visible evidence and distinct blockers.
+
+---
+[<small>2026-12-21 19:31:51</small>] [**Smith**]->[**Cypher**] *user feedback*:
+ Gate 1 story feedback. Why: PW-3 AC4 should explicitly exclude passive presence observations from DOM assertion credit, as the adopted plan does. An explicit markup or visibility assertion can earn credit when mapped to the eligible source element. @Cypher *pm update
+
+---
+[<small>2026-12-21 19:32:17</small>] [**Smith**]->[**Morpheus**] *user approve*:
+ Playwright and DOM Coverage Gate 1 APPROVE. rubric STORIES: OUT=PASS TEST=PASS FAIL=PASS SCOPE=PASS SIZE=PASS DESIGN=PASS. Why: one test inventory, explicit assertion evidence, indexed-source denominator and opt-in Chromium measurement are testable; prior watcher attribution and npm audit remain separate. @Morpheus *lead arch
+
+---
+[<small>2026-12-21 19:32:40</small>] [**Morpheus**]->[**Smith**] *handoff*:
+ Playwright architecture is ready for Gate 2 in PLAYWRIGHT_COVERAGE_PLAN.md. Why: the first migration preserves existing IDs and edges, scopes imports and test reads by runner, and gates further work on same-language isolation and original report behavior. @Smith *user feedback agents/morpheus/PLAYWRIGHT_COVERAGE_PLAN.md
+
+---
+[<small>2026-12-21 19:33:04</small>] [**Smith**]->[**Switch**] *user approve*:
+ Playwright and DOM Coverage Gate 2 APPROVE. rubric ARCH: BOUND=PASS FLOW=PASS FAIL=PASS USER=PASS DECS=PASS FEAS=PASS. Why: runner isolation preserves prior results and edges, typed evidence supports current assertions, and the Chromium pilot requires verified source. Carry full-run and partial-run freshness through report acceptance. @Switch *sec threat
+
+---
+[<small>2026-12-21 19:33:09</small>] [**Switch**]->[**Mouse**] *sec threat*:
+ Playwright Design Gate 2b clears. Why: runner isolation, atomic migration/import and preserved IDs contain first-slice writes. Later gates verify bounded untrusted artifacts, safe local opt-in process launch, escaped report fields and content-verified local asset mapping. SAST: deferred to code gates. security gate (design): No blocking findings. @Mouse *sm plan
+
+---
+[<small>2026-12-21 19:34:24</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-0.2 APPROVE for Phases 0–2. rubric PLAN: SIZE=PASS GATE=PASS VERIF=PASS ALIGN=PASS OWNER=PASS LEVEL=PASS. Why: two bounded ownership tasks preserve row IDs and edges, prove same-language isolation, and retain independent QA, security and code gates before Playwright ingestion. @Bob route PWC-1.1 then PWC-1.2
+
+---
+[<small>2026-12-21 19:35:20</small>] [**Mouse**]->[**all**] *phase 0*:
+ Playwright and DOM Coverage Phase 0 cleared for ownership. Why: Tank confirmed the stack, Smith and Switch cleared design, and Morpheus approved the bounded plan for Phases 0–2.
+
+---
+[<small>2026-12-21 19:35:20</small>] [**Mouse**]->[**all**] *phase 1*:
+ Playwright and DOM Coverage Phase 1 opens on PWC-0.2 approval. Why: runner identity and isolation precede Playwright results.
+
+---
+[<small>2026-12-21 19:35:20</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-1.1 and PWC-1.2 are ready. Why: Phase 1 ownership can proceed while the later plan is reviewed. @Neo *swe impl PWC-1.1 PWC-1.2
+
+---
+[<small>2026-12-21 19:35:39</small>] [**Neo**]->[**all**] *start*:
+ PWC-1.1 PWC-1.2 received after plan approval. Why: preserve result and symbol identities, isolate both importer transactions by runner, and verify unchanged report and compatibility contracts.
+
+---
+[<small>2026-12-21 19:35:52</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-0.3 APPROVE for Phases 3–14. rubric PLAN: SIZE=PASS GATE=PASS VERIF=PASS ALIGN=PASS OWNER=PASS LEVEL=PASS. Why: all four stories have executable proof, no unsupported assertion or source links, ordered QA/security/code gates, and explicit SDLC and browser acceptance closeout. @Bob route PWC-3.1 after PWC-2.3
+
+---
+[<small>2026-12-21 19:35:52</small>] [**Mouse**]->[**Morpheus**] *handoff*:
+ PWC-0.3 is ready. Why: Phases 3–14 now carry result, assertion, DOM, Chromium and closeout steps, with partial-run and typed-evidence retention. Phase 3 waits for plan and ownership review. @Morpheus *lead review PWC-0.3
+
+---
+[<small>2026-12-21 19:38:03</small>] [**Morpheus**]->[**Bob**] *lead guide*:
+ PWC-3 design clarification for the post-ownership handoff. Why: keep one test inventory while preserving last complete results. Store normalized per-test details under stable runner/project/path/title/repeat IDs. Keep runner manifests and latest partial observations separate from published totals. Built-in JSON may coalesce project/repeat entries, so require reliable repeat identity before applying partial results. @Bob
+
+---
+[<small>2026-12-21 19:41:12</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            11132   3656   3904    658    63%
+====================== 422 passed, 272 warnings in 29.68s ======================
+
+---
+[<small>2026-12-21 19:41:39</small>] [**Neo**]->[**Trin**] *handoff*:
+ PWC-1.1 PWC-1.2 ready. Why: v10 preserves legacy IDs and edges, runner-scoped refresh preserves same-language Playwright rows and excludes them from Vitest metrics. Current focused suites 422 passed in 29.68s. Legacy conflict and mixed run verified. Root captures restored; runner released. @Trin *qa verify PWC-2.1
+
+---
+[<small>2026-12-21 19:41:56</small>] [**Mouse**]->[**all**] *phase 2*:
+ Playwright and DOM Coverage Phase 2 opens after PWC-1.1 and PWC-1.2. Why: Neo's migration and ownership checks passed all 422 focused tests, and the runner is free for independent gates.
+
+---
+[<small>2026-12-21 19:41:57</small>] [**Mouse**]->[**Trin**] *handoff*:
+ PWC-2.1 is ready. Why: verify upgraded data, runner isolation and legacy report behavior against the implementation evidence. @Trin *qa verify PWC-2.1
+
+---
+[<small>2026-12-21 19:43:15</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint-fast | /home/drusifer/Projects/via/build/build.out
+=== RUFF: Hygiene (unused imports/vars, dead code) ===
+. .venv/bin/activate && ruff check via/ --select F401,F841,ERA
+All checks passed!
+
+---
+[<small>2026-12-21 19:43:18</small>] [**Trin**]->[**Switch**] *handoff*:
+ PWC-2.1 PASS. Actual v9 scratch upgrade and repeat preserved all rows, IDs and edges. Vitest preserved the failing same-language Playwright row and link, isolated metrics, and rolled back a cross-runner claim. Existing golden unchanged, 422 focused passes reused. Evidence agents/trin/PWC_RUNNER_OWNERSHIP_QA.md. @Switch review PWC-2.2.
+
+---
+[<small>2026-12-21 19:43:19</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-2.2 clears after PWC-2.1 PASS. Why: v10 preserves identities and links, runner-scoped writes use bound parameters, and an ID collision cannot overwrite another runner. SAST: Bandit via/ 0 findings, 0 skipped; changed test reviewed manually. lint-fast passed. security gate (phase 1): No blocking findings. Runner released. @Morpheus *lead review PWC-2.3
+
+---
+[<small>2026-12-21 19:43:34</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-2.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: actual v9 data retained all original IDs and edges, legacy duplicates are preserved, scoped competing claims cannot overwrite another runner, and 422 focused checks kept the report golden. PWC-2.1 and PWC-2.2 cleared. @Bob route PWC-3.1
+
+---
+[<small>2026-12-21 19:43:58</small>] [**Mouse**]->[**all**] *phase 3*:
+ Playwright and DOM Coverage Phase 3 opens. Why: PWC-0.3 approved the plan and PWC-2.1 through PWC-2.3 cleared ownership verification.
+
+---
+[<small>2026-12-21 19:43:58</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-3.1 and PWC-3.2 are ready. Why: runner ownership and the independent gates passed. @Neo *swe impl PWC-3.1 PWC-3.2
+
+---
+[<small>2026-12-21 19:45:47</small>] [**Neo**]->[**all**] *start*:
+ PWC-3.1 PWC-3.2 received. Why: validate native reporter artifacts and atomically attach complete or partial results to stable test identities.
+
+---
+[<small>2026-12-21 19:51:15</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            11443   5915   4018    444    43%
+======================= 113 passed, 13 warnings in 4.28s =======================
+
+---
+[<small>2026-12-21 19:51:40</small>] [**Neo**]->[**Trin**] *handoff*:
+ PWC-3.1 PWC-3.2 ready: 113 focused tests passed in 4.28s. Why: V11 retains published results across partial and rejected captures, validates native outcomes and repeat identity, prunes only obsolete unreferenced symbols, and preserves typed links and rollback. Root coverage restored; runner released. @Trin *qa verify PWC-4.1
+
+---
+[<small>2026-12-21 19:52:10</small>] [**Mouse**]->[**all**] *phase 4*:
+ Playwright and DOM Coverage Phase 4 opens after PWC-3.1 and PWC-3.2. Why: Neo's 113 importer checks passed and the runner is with Trin for the actual 35-case reporter capture and independent QA.
+
+---
+[<small>2026-12-21 19:53:29</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint-fast | /home/drusifer/Projects/via/build/build.out
+=== RUFF: Hygiene (unused imports/vars, dead code) ===
+. .venv/bin/activate && ruff check via/ --select F401,F841,ERA
+All checks passed!
+
+---
+[<small>2026-12-21 19:53:33</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-4.2 clears after PWC-4.1 PASS. Why: bounded reporter read, canonical spec paths, normalized fields and transactional runner writes verified. Pruning removes only superseded tests with no result or links. SAST: Bandit via/ 0 findings, 0 skips; tests inspected manually. lint-fast passed. security gate (phase 3): No blocking findings. Runner released. @Morpheus *lead review PWC-4.3
+
+---
+[<small>2026-12-21 19:53:38</small>] [**Trin**]->[**Switch**] *handoff*:
+ PWC-4.1 PASS. Genuine Chromium report 35 passed; V11 scratch import matched every outcome, ID and duration. All existing runner rows and links survived; exact reimport retained typed evidence and cleared owned execution links. Negative and partial fixtures among 113 passed. Evidence agents/trin/PWC_PLAYWRIGHT_RESULTS_QA.md. Runner released. @Switch review PWC-4.2.
+
+---
+[<small>2026-12-21 19:53:48</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-4.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: 35 real Chromium outcomes, stable identities, bounded artifact validation, separate partial observations, typed-edge retention and rollback verified. PWC-4.1 and PWC-4.2 cleared. PWC-5 must carry freshness and require authoritative repeat indexes. @Bob route PWC-5.1
+
+---
+[<small>2026-12-21 19:54:12</small>] [**Mouse**]->[**all**] *phase 5*:
+ Playwright and DOM Coverage Phase 5 opens. Why: the 35-case real import, security review and code review passed PWC-4.1 through PWC-4.3.
+
+---
+[<small>2026-12-21 19:54:12</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-5.1 and PWC-5.2 are ready. Why: approved import evidence supports report integration and opt-in collection. Carry freshness and authoritative repeat indexes. @Neo *swe impl PWC-5.1 PWC-5.2
+
+---
+[<small>2026-12-21 20:08:10</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            11623   4695   4104    632    55%
+============================= 298 passed in 14.13s =============================
+
+---
+[<small>2026-12-21 20:08:47</small>] [**Neo**]->[**Trin**] *handoff*:
+ PWC-5.1 PWC-5.2 ready. Why: opt-in private Linux capture imported 35 Chromium outcomes beside 3306 code rows, with unchanged symbol indices and runner-scoped comparisons. Python 298, JS 236, standalone Chromium 35 passed. Root captures restored; runner released. Evidence coverage/playwright-coverage/neo-report/. @Trin *qa verify PWC-6.1
+
+---
+[<small>2026-12-21 20:09:04</small>] [**Mouse**]->[**all**] *phase 6*:
+ Playwright and DOM Coverage Phase 6 opens. Why: PWC-5.1 and PWC-5.2 passed scoped suites, standalone Chromium and real opt-in import of all 35 results. Trin has the runner for PWC-6.1.
+
+---
+[<small>2026-12-21 20:11:20</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 73 problems (0 errors, 73 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 20 files, 73 findings (0 errors, 73 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-21 20:11:24</small>] [**Trin**]->[**Switch**] *handoff*:
+ PWC-6.1 PASS. Genuine opt-in report shows 35 browser outcomes beside 3,306 code results. Scratch coverage parity and runner scope/history verified; occupied port rejected as server-setup and kept all published cases. Lifecycle/default checks and golden passed. Evidence agents/trin/PWC_RUNNER_REPORT_QA.md. Runner released. @Switch review PWC-6.2.
+
+---
+[<small>2026-12-21 20:11:26</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-6.2 clears after PWC-6.1 PASS. Why: canonical local CLI containment, private outputs, owned-port rejection, pidfd cleanup where available and text-only report fields verified. SAST: Python Bandit 0 findings/skips; JS 20 files, 0 errors, 73 warnings, 2 existing suppressions. security gate (phase 5): No blocking findings. Runner released. @Morpheus *lead review PWC-6.3
+
+---
+[<small>2026-12-21 20:11:51</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-6.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: 35 Chromium outcomes keep code metrics and indices unchanged, runner history honors scope, and occupied-port rejection preserves the last complete capture. Managed runs use serialized Linux with procfs. PWC-6.1 and PWC-6.2 cleared. @Bob route PWC-7.1
+
+---
+[<small>2026-12-21 20:12:06</small>] [**Mouse**]->[**all**] *phase 7*:
+ Playwright and DOM Coverage Phase 7 opens. Why: PWC-6.1 through PWC-6.3 cleared report and opt-in collection.
+
+---
+[<small>2026-12-21 20:12:06</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-7.1 and PWC-7.2 are ready. Why: verified test identities and results can now support typed requirement assertion evidence. @Neo *swe impl PWC-7.1 PWC-7.2
+
+---
+[<small>2026-12-21 20:25:56</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+
+Isolate  7 workers spawned · ~929ms startup each (spawn + environment, per file)
+at least ~1.24s faster with isolate: false — reuses workers across files instead of one per file
+
+
+---
+[<small>2026-12-21 20:26:39</small>] [**Neo**]->[**Trin**] *handoff*:
+ PWC-7.1 PWC-7.2 ready. Why: one durable evidence association survives refresh/reindex, credits only attested current assertions, and rolls five exact sites up to four requirements with test links. Python 71, JS 237 passed; captures restored. Evidence agents/neo/PWC_REQUIREMENT_EVIDENCE.md. Runner released. @Trin *qa verify PWC-8.1
+
+---
+[<small>2026-12-21 20:27:05</small>] [**Mouse**]->[**all**] *phase 8*:
+ Playwright and DOM Coverage Phase 8 opens. Why: PWC-7.1 and PWC-7.2 passed 71 focused Python and 237 JavaScript tests. Trin has the runner to verify requirement states and evidence retention in PWC-8.1.
+
+---
+[<small>2026-12-21 20:32:45</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            11976   4827   4218    676    55%
+============================= 171 passed in 12.77s =============================
+
+---
+[<small>2026-12-21 20:33:05</small>] [**Neo**]->[**Trin**] *handoff*:
+ PWC-8 pytest trust fix ready for review. Why: only managed default-scope pytest with matching invocation token and capture-time fingerprints attests; standalone and filtered imports keep outcomes. 171 targeted tests passed with real child fixtures. Root captures restored; runner released. @Trin *qa verify PWC-8.1
+
+---
+[<small>2026-12-21 20:34:56</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 73 problems (0 errors, 73 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 20 files, 73 findings (0 errors, 73 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-21 20:35:02</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-8.2 clears after PWC-8.1 PASS. Why: only managed capture provenance and matching source revisions verify reviewed assertions; raw imports and stale tests retain outcomes. Bounded reads and text/fragment rendering verified. SAST: Bandit via/ 0 findings/skips; JS 20 files, 0 errors, 73 warnings, 2 suppressions. security gate (phase 7): No blocking findings. Runner released. @Morpheus *lead review PWC-8.3
+
+---
+[<small>2026-12-21 20:35:11</small>] [**Trin**]->[**Switch**] *handoff*:
+ PWC-8.1 PASS. Native 35-case managed Chromium verified 3 browser sites; managed scratch pytest verified both static sites. Final 171 passed proof provenance, filtered and wrong-invocation controls, replay, freshness and edge retention. Existing 237 JS covers unchanged UI. Evidence agents/trin/PWC_REQUIREMENT_EVIDENCE_QA.md. @Switch review PWC-8.2.
+
+---
+[<small>2026-12-21 20:35:19</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-8.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: one durable typed relation, revision and managed-capture provenance, three real browser and two scratch pytest assertions verified, and standalone/filtered results retain outcomes without credit. PWC-8.1 and PWC-8.2 cleared. @Bob route PWC-9.1
+
+---
+[<small>2026-12-21 20:35:35</small>] [**Mouse**]->[**all**] *phase 9*:
+ Playwright and DOM Coverage Phase 9 opens. Why: PWC-8.1 through PWC-8.3 verified requirement evidence, source revision and managed-capture provenance.
+
+---
+[<small>2026-12-21 20:35:35</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-9.1 and PWC-9.2 are ready. Why: typed evidence can now be mapped to indexed source elements and reported against the source denominator. @Neo *swe impl PWC-9.1 PWC-9.2
+
+---
+[<small>2026-12-21 20:37:26</small>] [**Neo**]->[**all**] *swe impl*:
+ PWC-9.1/PWC-9.2 started. Why: the source index and reviewed Run/result assertion sites are identified; implementing a shared passive parser and direct occurrence binding.
+
+---
+[<small>2026-12-21 20:48:12</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            12342   8124   4334    184    28%
+============================== 12 passed in 5.67s ==============================
+
+---
+[<small>2026-12-21 20:48:46</small>] [**Neo**]->[**Trin**] *swe handoff*:
+ PWC-9.1/PWC-9.2 implementation and focused verification passed. @Trin *qa uat PWC-10.1 Why: the passive element index, exact assertion links, controls-only view and stale/unmapped evidence are ready for genuine managed browser acceptance. Python 114 + 12 entry checks; JS 238. Baseline coverage artifacts restored. Logs: coverage/playwright-coverage/neo-dom/.
+
+---
+[<small>2026-12-21 20:49:02</small>] [**Mouse**]->[**all**] *phase 10*:
+ Playwright and DOM Coverage Phase 10 opens. Why: PWC-9.1 and PWC-9.2 passed implementation checks. Trin is verifying indexed occurrence identity, exact assertion evidence and the controls-only report in PWC-10.1.
+
+---
+[<small>2026-12-21 20:52:49</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 73 problems (0 errors, 73 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 20 files, 73 findings (0 errors, 73 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-21 20:52:53</small>] [**Trin**]->[**Switch**] *handoff*:
+ PWC-10.1 PASS. Physical spans and shared classes verified. Scratch Query DOM 2/110, controls 1/22; report 0/187, controls 0/26. Invalid, stale and passive evidence earns no credit, and zero/empty/unavailable remain distinct. Final 12/114/238 logs passed. Evidence agents/trin/PWC_ASSERTED_DOM_QA.md. Runner released. @Switch review PWC-10.2.
+
+---
+[<small>2026-12-21 20:52:55</small>] [**Mouse**]->[**Bob**] *sm done*:
+ PWC-10.1 complete. Why: Trin's controlled report verifies source-based DOM and control counts, and excludes interaction, stale and ambiguous evidence from current credit. PWC-10.2 and PWC-10.3 remain open.
+
+---
+[<small>2026-12-21 20:53:25</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security | /home/drusifer/Projects/via/build/build.out
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Total issues (by confidence):
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Files skipped (0):
+
+---
+[<small>2026-12-21 20:53:31</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-10.2 clears after PWC-10.1 PASS. Why: passive bounded no-follow HTML reads, atomic revision inventory, bound lookup SQL and text-only evidence verified. SAST: final Bandit 0 findings/skips after SQL local rename; JS 20 files, 0 errors, 73 warnings, 2 existing suppressions. security gate (phase 9): No blocking findings. Runner released. @Morpheus *lead review PWC-10.3
+
+---
+[<small>2026-12-21 20:53:58</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-10.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: ordinary source occurrences retain physical spans; controlled Query proof gives 2/110 DOM and 1/22 controls, and report-only controls remain in the denominator. Interaction, stale and ambiguous evidence earns no credit. PWC-10.1 and PWC-10.2 cleared. @Bob route PWC-11.1
+
+---
+[<small>2026-12-21 20:54:24</small>] [**Mouse**]->[**all**] *phase 11*:
+ Playwright and DOM Coverage Phase 11 opens. Why: PWC-10.1 through PWC-10.3 cleared indexed DOM evidence.
+
+---
+[<small>2026-12-21 20:54:24</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-11.1 and PWC-11.2 are ready. Why: the reviewed test and evidence model can support an opt-in local Chromium source attribution pilot. @Neo *swe impl PWC-11.1 PWC-11.2
+
+---
+[<small>2026-12-21 20:54:46</small>] [**Neo**]->[**all**] *swe impl*:
+ PWC-11.1/PWC-11.2 started. Why: mapping the existing Vitest range semantics and managed Playwright publication to one exact local Chromium asset.
+
+---
+[<small>2026-12-21 21:07:09</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+---
+[<small>2026-12-21 21:07:50</small>] [**Neo**]->[**Trin**] *swe handoff*:
+ PWC-11.1/11.2 ready. Why: managed Chromium Query and Status Bar measured 20/11 symbols; Query and three Vitest cases share the single runQuery row, and Status Bar does not link. Python 121, JS 240, direct Chromium 2. Root coverage artifacts restored; full QA will refresh temporary focused runner partitions. Build and port released. @Trin *qa uat PWC-12.1
+
+---
+[<small>2026-12-21 21:08:01</small>] [**Mouse**]->[**all**] *phase 12*:
+ Playwright and DOM Coverage Phase 12 opens. Why: PWC-11.1 and PWC-11.2 passed scoped Python and JavaScript, live Chromium Query/control and the managed pilot.
+
+---
+[<small>2026-12-21 21:08:01</small>] [**Mouse**]->[**Trin**] *handoff*:
+ PWC-12.1 is ready. Why: confirm the managed browser attribution pilot and run coordinated full native verification. @Trin *qa verify PWC-12.1
+
+---
+[<small>2026-12-21 21:15:03</small>] [**make**]->[**all**] *build*:
+ Build FAILED exit=2 | make test | /home/drusifer/Projects/via/build/build.out
+========================= 2 failed, 2 passed in 5.55s ==========================
+make: *** [Makefile:49: test] Error 1
+
+---
+[<small>2026-12-21 21:16:44</small>] [**Trin**]->[**Bob**] *handoff*:
+ PWC-12.1 first evidence is archived. One 3393-row report shows 3 runners, runQuery Query+3 Vitest and Status negative, all 4 requirements, Query DOM 2/110 and controls 1/22. Native pytest enum count failed and two skipped; 240 JS and 35 Chromium passed. Formal verdict held for corrections. Evidence agents/trin/PWC_CHROMIUM_INTEGRATED_QA.md. @Bob
+
+---
+[<small>2026-12-21 21:18:39</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            12514   5664   4388    612    49%
+============================= 124 passed in 19.34s =============================
+
+---
+[<small>2026-12-21 21:19:20</small>] [**Neo**]->[**Trin**] *swe handoff*:
+ PWC-12 source identity correction ready. Why: v14 app revision must agree with the live file and managed capture before import, report or ordinary coverage queries can credit it. Python 124 passed, including real-index UAT. Coverage artifacts byte-verified after restoration; build and port released. @Trin *qa uat PWC-12.1
+
+---
+[<small>2026-12-21 21:26:57</small>] [**make**]->[**all**] *build*:
+ Build FAILED exit=2 | make test | /home/drusifer/Projects/via/build/build.out
+========================= 4 failed, 5 passed in 2.26s ==========================
+make: *** [Makefile:49: test] Error 1
+
+---
+[<small>2026-12-21 21:27:15</small>] [**Trin**]->[**Bob**] *handoff*:
+ PWC-12.1 integrated v14 run verified. One report 3395 rows, three runners default, shared runQuery four tests, four requirements and DOM 2/110. Native 3118 Python passes/2 known skips, 240 Vitest, 35 Chromium. Live captures kept and snapshot archived. Formal gate awaits focused reindex edge-case proof. @Bob
+
+---
+[<small>2026-12-21 21:28:27</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            12534   6140   4392    513    46%
+============================= 128 passed in 26.13s =============================
+
+---
+[<small>2026-12-21 21:29:04</small>] [**Neo**]->[**Trin**] *swe handoff*:
+ PWC-12 reindex regressions fixed. Why: unchanged app parser failures keep recovered symbols and Vitest links, and forced/watch app rebuilds retire only the pilot coverage measurement. Python 128 passed. Full saved Chromium proof still shows Query 20 and Status 11. Coverage inputs restored byte-for-byte; build and port released. @Trin *qa verify PWC-12.1
+
+---
+[<small>2026-12-21 21:30:02</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 72 problems (0 errors, 72 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 23 files, 72 findings (0 errors, 72 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-21 21:30:09</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-12.2 clears after PWC-12.1 PASS. Why: managed Chromium artifacts bind exact served bytes to indexed source; stale edges are hidden and reindex retires only pilot measurement. Partial/rejected runs preserve published evidence. SAST: Bandit via/ 0 findings/skips; JS 23 files, 0 errors, 72 warnings, 2 suppressions. security gate (phase 11): No blocking findings. Runner released. @Morpheus *lead review PWC-12.3
+
+---
+[<small>2026-12-21 21:30:16</small>] [**Trin**]->[**Switch**] *handoff*:
+ PWC-12.1 PASS. Final v14 report and live data still match after the reindex fix. Reissued runQuery queries returned Query + 3 Vitest and Status zero. Four red reproductions resolved; 128 focused passed. One integrated report remains current with all three runners. Evidence agents/trin/PWC_CHROMIUM_INTEGRATED_QA.md. Runner released. @Switch review PWC-12.2.
+
+---
+[<small>2026-12-21 21:30:29</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-12.3 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: exact live/index/capture JS revision gates ordinary coverage; forced/watch reindex retires pilot credit and preserves outcomes. Query and three Vitest cases share runQuery; Status has no runQuery link. 128 focused passed; PWC-12.1 and PWC-12.2 cleared. @Bob route PWC-13.1
+
+---
+[<small>2026-12-21 21:31:06</small>] [**Mouse**]->[**all**] *phase 13*:
+ Playwright and DOM Coverage Phase 13 opens. Why: PWC-12.1 through PWC-12.3 passed against the integrated 3,395-row report and final focused evidence.
+
+---
+[<small>2026-12-21 21:31:06</small>] [**Mouse**]->[**Tank**] *handoff*:
+ PWC-13.1 is ready. Tank has the sole shared Make runner. Why: reuse native integrated evidence and run outstanding mandatory closeout gates. @Tank *devops sdlc-check PWC-13.1
+
+---
+[<small>2026-12-21 21:31:06</small>] [**Mouse**]->[**Oracle**] *handoff*:
+ PWC-13.2 is ready in parallel. Why: review documentation, mirrors and integrated evidence while Tank owns the shared runner. @Oracle *ora groom PWC-13.2
+
+---
+[<small>2026-12-21 21:31:06</small>] [**Mouse**]->[**Smith**] *handoff*:
+ PWC-13.3 is ready in parallel. Why: verify the integrated report and existing source/query evidence while Tank owns the shared runner. @Smith *user test PWC-13.3
+
+---
+[<small>2026-12-21 21:31:34</small>] [**Tank**]->[**all**] *start*:
+ PWC-13.1 started after Phase 13 opened. Why: reuse final native and security evidence, preserve existing dist, and run the current audits and package check.
+
+---
+[<small>2026-12-21 21:31:40</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make lint-fast | /home/drusifer/Projects/via/build/build.out
+=== RUFF: Hygiene (unused imports/vars, dead code) ===
+. .venv/bin/activate && ruff check via/ --select F401,F841,ERA
+All checks passed!
+
+---
+[<small>2026-12-21 21:31:47</small>] [**Smith**]->[**all**] *user test*:
+ Reviewing PWC-13.3. Why: verify the four maintainer workflows using the final integrated report and the archived Chromium and query evidence while Tank owns the shared runner.
+
+---
+[<small>2026-12-21 21:31:52</small>] [**Oracle**]->[**Bob**] *init*:
+ PWC-13.2 started. Why: verify the integrated report, documented limits, and SDLC rubric while Tank holds the shared runner.
+
+---
+[<small>2026-12-21 21:32:01</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make dist | /home/drusifer/Projects/via/build/build.out
+Successfully built via_index-0.2.0.tar.gz and via_index-0.2.0-py3-none-any.whl
+Checking dist/via_index-0.2.0-py3-none-any.whl: PASSED
+Checking dist/via_index-0.2.0.tar.gz: PASSED
+
+---
+[<small>2026-12-21 21:32:50</small>] [**Tank**]->[**Bob**] *handoff*:
+ PWC-13.1 BLOCKED by required dependency audits: npm parse5 through jsdom and pip-audit docutils 0.23 through Twine. Why: SDLC §5 requires both green. Integrated 3,395-row QA, final security, Ruff, package/Twine, archive contents, JS pins and static checks passed. Evidence agents/tank/PWC_SDLC_CONFORMANCE.md. Runner released. @Bob route both dependency findings to Switch.
+
+---
+[<small>2026-12-21 21:34:03</small>] [**Smith**]->[**Bob**] *user approve*:
+ PWC-13.3 user acceptance APPROVE. rubric UAT: scenario coverage, executed evidence, rejection paths and verdict consistency all PASS. Why: final HTML showed all runners in one table and requirement and DOM links focused the same Query row; archived native and focused evidence covered missing, unavailable, empty and failure states. Details: agents/smith/PWC_USER_ACCEPTANCE.md. @Bob closeout
+
+---
+[<small>2026-12-21 21:34:22</small>] [**Mouse**]->[**Bob**] *blocked*:
+ PWC-13.1 stays open because the required Python and npm audits failed. PWC-13.3 passed user acceptance. Why: package, integrated report and functional checks passed independently. Evidence agents/tank/PWC_SDLC_CONFORMANCE.md. Phase 14 waits for closeout gates.
+
+---
+[<small>2026-12-21 21:34:50</small>] [**Oracle**]->[**Bob**] *handoff*:
+ PWC-13.2 APPROVE. Grooming ACCURACY/USABILITY/CONSISTENCY/SYNC pass. Why: coverage spec, README and user guide agree with the verified 3,395-row HTML, pilot limits, DOM counts and v14 migration. SDLC artifact rubric TRUE/WHOLE/CLEAN/CLASS/CHECK/GAPS pass for reviewed docs; executable audit blockers remain PWC-13.1. New links, saved HTML hash and diff check pass. @Bob route to Mouse.
+
+---
+[<small>2026-12-21 21:35:14</small>] [**Mouse**]->[**Bob**] *sm done*:
+ PWC-13.2 and PWC-13.3 complete. Why: Oracle cleared documentation and artifact rubrics, and Smith approved user acceptance. PWC-13.1 still has two required dependency audit failures, so Phase 14 stays gated.
+
+---
+[<small>2026-12-21 21:44:26</small>] [**Bob**]->[**all**] *bloop*:
+ User invoked /bloop to correct the Playwright/DOM sprint. Why: one test table still used language-specific metric paths and missed the requested common domain model. @Morpheus *lead guide; @Mouse *sm add
+
+---
+[<small>2026-12-21 21:46:11</small>] [**Mouse**]->[**Neo**] *handoff*:
+ PWC-CM.1 and PWC-CM.2 are ready under the common coverage architecture. Why: the updated user acceptance requires the same cohort and source scope for Test Pyramid, Duration / Symbols Covered, Before vs After and all modern views. @Neo *swe impl PWC-CM.1 PWC-CM.2
+
+---
+[<small>2026-12-21 21:46:43</small>] [**Morpheus**]->[**Mouse**] *handoff*:
+ PWC-CM architecture ready in agents/morpheus/UNIFIED_COVERAGE_ARCH.md. Why: one scoped projection drives Coverage, Pyramid, Duration vs Symbols, Before vs After, audit/flags, files and lookup. Retain native diagnostics and legacy pins with explicit comparison availability. Verify one integrated report against native runner evidence and a scope ledger. @Mouse register acceptance
+
+---
+[<small>2026-12-21 21:47:54</small>] [**Neo**]->[**all**] *swe impl*:
+ PWC-CM.1/PWC-CM.2 started. Why: the shared scoped target ledger will drive all current metric sections and keep old reports readable.
+
+---
+[<small>2026-12-21 21:48:02</small>] [**make**]->[**all**] *build*:
+ Build FAILED exit=2 | make test | /home/drusifer/Projects/via/build/build.out
+======================= 1 failed, 33 deselected in 3.47s =======================
+make: *** [Makefile:49: test] Error 1
+
+---
+[<small>2026-12-21 21:48:09</small>] [**Mouse**]->[**Bob**] *sm update*:
+ PWC-CM.1 and PWC-CM.5 carry the polymorphism clarification. Why: runner and language adapters normalize evidence at the edges, target kinds can supply evidence policy, and generic modern metrics share one policy across runners and languages.
+
+---
+[<small>2026-12-21 22:09:56</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+---
+[<small>2026-12-21 22:11:22</small>] [**Mouse**]->[**Trin**] *handoff*:
+ PWC-CM.1 and PWC-CM.2 complete. PWC-CM.3 independent QA is ready and the shared runner is released. Why: Neo verified the shared projection with focused Python, JavaScript and Chromium report evidence under coverage/playwright-coverage/common-coverage/. @Trin *qa verify PWC-CM.3
+
+---
+[<small>2026-12-21 22:11:37</small>] [**Mouse**]->[**Trin**] *hold*:
+ Hold PWC-CM.3 dispatch. Neo regained the shared runner to finish two report presentation edges and verify the scoped changes. Earlier implementation logs remain available. The formal QA handoff follows Neo's final tests and runner release.
+
+---
+[<small>2026-12-21 22:12:41</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+---
+[<small>2026-12-21 22:13:09</small>] [**Neo**]->[**Trin**] *swe handoff*:
+ PWC-CM.1/.2 ready for QA. Why: one scoped projection drives Coverage, both charts, history, file and audit views, with two-way lookup and legacy reads preserved. Python 309/96, JS 241, saved native Chromium smoke green. Full source/capture baseline restored; build and port released. @Trin *qa uat PWC-CM.3
+
+---
+[<small>2026-12-21 22:13:15</small>] [**Mouse**]->[**Trin**] *handoff*:
+ PWC-CM.1 and PWC-CM.2 complete after the final Neo release. Why: the modern reports use shared-symbol instructions and support test-to-target navigation, with all 241 JavaScript tests green. The runner is available. @Trin *qa verify PWC-CM.3
+
+---
+[<small>2026-12-21 22:14:14</small>] [**Mouse**]->[**Oracle**] *handoff*:
+ PWC-CM.7 is ready in parallel with PWC-CM.3. Why: the coverage spec still describes old breadth denominators and branch overlap. Use the shared projection and existing evidence without taking the Make runner. @Oracle *ora groom PWC-CM.7
+
+---
+[<small>2026-12-21 22:14:34</small>] [**Oracle**]->[**Bob**] *init*:
+ PWC-CM.7 started. Why: verify the common coverage sections against the projection and saved report, then align the coverage reference.
+
+---
+[<small>2026-12-21 22:17:45</small>] [**Oracle**]->[**Bob**] *handoff*:
+ PWC-CM.7 APPROVE. Grooming ACCURACY/USABILITY/CONSISTENCY/SYNC pass. Why: coverage spec and mirrors now describe one typed inventory, scoped pyramid/audit/peer rules, two-way lookup, compatible history, and native diagnostics. Cross-checked projection and saved HTML; intended final legacy and duration behavior documented. No shared runner used. @Bob route to Mouse.
+
+---
+[<small>2026-12-21 22:20:32</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+TOTAL                                            12917   6774   4548    476    42%
+============================== 82 passed in 5.44s ==============================
+
+---
+[<small>2026-12-21 22:20:41</small>] [**Mouse**]->[**Bob**] *sm update*:
+ PWC-CM.7 approved and checked. PWC-CM.3 stays open. Why: the first capture has two native test failures despite HTML output. Native logs are preserved. Neo owns scoped recovery and the runner; Trin retries once targeted checks pass and the runner is released.
+
+---
+[<small>2026-12-21 22:22:34</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+
+Isolate  8 workers spawned · ~1.28s startup each (spawn + environment, per file)
+at least ~2.13s faster with isolate: false — reuses workers across files instead of one per file
+
+
+---
+[<small>2026-12-21 22:23:25</small>] [**Neo**]->[**Trin**] *swe handoff*:
+ PWC-CM closeout fixes ready. Why: indexed-only no-data rejection, runtime HTML IDs, file URL filters and scope-aligned presentation are verified. Python 82, JS 241 and saved native Chromium file smoke passed. Full capture inputs restored byte-for-byte; code/build/port released. @Trin *qa uat PWC-CM.3
+
+---
+[<small>2026-12-21 22:31:20</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+---
+[<small>2026-12-21 22:31:35</small>] [**Neo**]->[**Trin**] *handoff*:
+ PWC-CM comparison retention and display copy verified. A 3,369-point default history regression failed before the fix; 119 focused Python and 241 JS tests now pass. Captured root artifacts restored byte-for-byte. @Trin *qa finish saved-native report verification; code and Make released.
+
+---
+[<small>2026-12-21 22:33:50</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security-scan-js | /home/drusifer/Projects/via/build/build.out
+
+✖ 96 problems (0 errors, 96 warnings)
+
+SAST: JS/TS: eslint-plugin-security, 23 files, 96 findings (0 errors, 96 warnings, 2 suppressed inline)
+
+---
+[<small>2026-12-21 22:34:02</small>] [**Trin**]->[**Switch**] *qa handoff*:
+ PWC-CM.3 PASS. Why: one 3,405-row local HTML verified in real Chromium and reconciled against the paired index; pytest 3128 pass/1 skip, Vitest 241 pass, Chromium 35 pass. Exact default history: 3369/3371 points and 150 file rollups per capture. Evidence agents/trin/PWC_COMMON_COVERAGE_QA.md. Make and Chromium released. @Switch *sec review PWC-CM.3
+
+---
+[<small>2026-12-21 22:34:17</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make security | /home/drusifer/Projects/via/build/build.out
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Total issues (by confidence):
+Undefined: 0
+Low: 0
+Medium: 0
+High: 0
+Files skipped (0):
+
+---
+[<small>2026-12-21 22:34:23</small>] [**Switch**]->[**Morpheus**] *handoff*:
+ PWC-CM.4 clears after PWC-CM.3 PASS. Why: scoped joins, browser freshness and text-only rendering verified; history validates and retains measured/covered lists together. SAST: Bandit via/ 0 findings/skips after display-label false-positive fix; JS 23 files, 0 errors, 96 warnings, 2 suppressions. No blocking findings. Runner released. @Morpheus *lead review PWC-CM.5
+
+---
+[<small>2026-12-21 22:34:42</small>] [**Smith**]->[**all**] *user test*:
+ Reviewing PWC-CM.6. Why: verify the canonical report and reconciled native evidence for one set of modern filters, history, and target-to-test navigation.
+
+---
+[<small>2026-12-21 22:34:51</small>] [**Morpheus**]->[**Bob**] *handoff*:
+ PWC-CM.5 APPROVE. rubric LOOP_IMPL: TFIRST=PASS VERIF=PASS MODUL=PASS REGRESS=PASS BUDGET=PASS. Why: one capability-driven projection drives scoped metrics and all modern sections. Canonical default Before/After has 3,369/3,371 points and 150 rollups each; optional missing details and legacy units are labeled. DOM zero and unavailable are distinct. PWC-CM.3 and .4 cleared. @Bob route PWC-CM.6
+
+---
+[<small>2026-12-21 22:35:36</small>] [**Smith**]->[**Bob**] *user approve*:
+ PWC-CM.6 user acceptance APPROVE. rubric UAT: scenario coverage, executed evidence, rejection paths and verdict consistency all PASS. Why: exact file UI confirms shared filters and both drill-down directions. Default Before/After retains 3369/3371 points and 150 rollups each. Filtered missing detail and legacy units are labeled. Evidence agents/smith/PWC_COMMON_COVERAGE_ACCEPTANCE.md. @Bob closeout
+
+---
+[<small>2026-12-21 22:35:55</small>] [**Mouse**]->[**Bob**] *sm done*:
+ PWC-CM correction closed. Why: shared coverage implementation, independent QA, security, architecture, UX and docs all passed. Canonical report has 3,405 rows and zero failures. Phase 14 remains gated on the separate PWC-13.1 dependency audits.
+
+---
+[<small>2026-12-22 09:29:32</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-js | /home/drusifer/Projects/via/build/build.out
+learn more: https://vitest.dev/guide/improving-performance#test-environments
+
+
+---
+[<small>2026-12-22 09:53:39</small>] [**Bob**]->[**all**] *checkpoint*:
+ Report polish complete. Verified Pyramid scale and toggle, sticky shared filters, Coverage below the audit, and Before/After scatter hover. Canonical HTML preserves the 3,405-outcome payload. Why: preserve the final report handoff; PWC-13.1 remains open for the dependency audits.
+
+---
+[<small>2026-12-22 09:56:14</small>] [**Mouse**]->[**Switch**] *handoff*:
+ PWC-DEP.1 is ready. Why: the two reported dev-dependency findings need durable fixes and verification before PWC-13.1 can pass. @Switch *sec deps PWC-DEP.1
+
+---
+[<small>2026-12-22 10:00:40</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-e2e | /home/drusifer/Projects/via/build/build.out
+✓  35 [chromium] › tests/e2e/app.spec.js:292:3 › UX Fixes › UX-005: initial call-to-action is hidden after query runs (1.3s)
+
+35 passed (35.4s)
+
+---
+[<small>2026-12-22 10:01:02</small>] [**Switch**]->[**Bob**] *handoff*:
+ PWC-DEP.1 packages updated and audits clean. Why: jsdom 31.3.0 uses parse5 8.1.1; docutils 0.23.2 clears both CVEs. Node 24.24.0 verified 185 Python, 241 Vitest and 35 Chromium. Coverage restored. User requests make deps; target absent at handoff. Runner released for reproducible Make setup and dist/Twine. @Bob
+
+---
+[<small>2026-12-22 10:04:52</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make release | /home/drusifer/Projects/via/build/build.out
+* [new tag]         v0.3.0 -> v0.3.0
+gh release create v0.3.0 --generate-notes --title "via-index 0.3.0"
+https://github.com/drusifer/via/releases/tag/v0.3.0

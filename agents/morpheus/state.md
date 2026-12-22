@@ -8,11 +8,15 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Co-authored canonical `docs/DOMAIN.md` (`STORY-VIA-285`) with Cypher covering all 4 bounded contexts (`Indexing`, `Querying`, `Test Quality`, `Presentation & MCP`), 1:1 code-verified glossary, Mermaid context map and file lifecycle `stateDiagram-v2`, 3 aggregates + invariants, 4 domain events, and 4 documented architectural drifts.
   - Approved Phase 1 (`via/db/store.py` & 6-module helper decomposition) and Phase 2 (Coverage UX) code reviews (`rubric LOOP_IMPL: SCOPE=S TESTS=S QUALITY=S DOCS=S HANDOFF=S`).
 - **Key findings:**
+  - The Test Cleanup baseline has 285 Python bookkeeping-only cases, one Python skip and one JavaScript case without symbol links. The MCP stdio SDK's default child environment omits the coverage configuration. The test-local forwarding and child-arc proof are specified in `agents/morpheus/TEST_CLEANUP_ARCH.md`.
   - Smith approved `docs/DOMAIN.md` (`rubric DOMAIN: LANG=S BOUND=S INVAR=S STATE=S EVENT=S`); Oracle linked it from `README.md`.
   - The 4 documented drifts (`SymbolType` enum vs DB kinds, `MatchRecord` presentation coupling, `DatabaseStore` multi-concern concentration, dual `Relation`/`ReferenceType` + on-demand Test Quality split) are now tracked as optional Sprint 29+ backlog candidates in `agents/cypher/BACKLOG.md`.
 - **Important notes:** Sprint 28 closed and launched; awaiting explicit user commit/push authorization.
 
 ## Current Task
+- **Test Cleanup MCP follow-up (100% design):** Proposed post-TQC-2 consolidation of four assertions over one already-completed SDK session. The separate schema comparison remains. Raw controls show zero and 136 child server arcs, respectively, with the positive arcs all in the true owner context.
+- **TQC-0.2 — Test Cleanup plan review (100%):** APPROVE. All six PLAN criteria pass. The board preserves parser scale oracles, proves MCP ownership with exact child arcs and importer links, and requires exact auto/explicit Vitest capture results. Watcher consolidation stays evidence-gated and Tank owns closeout conformance.
+- **2026-12-21 — Test Cleanup architecture:** Draft complete and handed to Smith for Gate 2. This was a read-only investigation followed by documentation. See `agents/morpheus/TEST_CLEANUP_ARCH.md` for ranked triage, proposed changes and proof.
 - **Status:** Complete (Sprint 30 items 2+3 plan written, handed to Neo)
 - **Assigned to:** Morpheus
 - **Started:** 2026-12-17
@@ -22,6 +26,9 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Consultations:** none needed; Switch scoped review required on final diff; Smith wording consult only.
 
 ## Next Steps
+- **MCP follow-up:** Mouse registers the bounded Phase 3 candidate from `TEST_CLEANUP_ARCH.md` §5 and ties it to the existing acceptance evidence. Neo may implement only after the TQC-2 gates. Trin checks surviving assertions, mapped IDs, one process, no-cov behavior and unchanged child attribution.
+- **TQC-0.2 handoff:** Bob routes TQC-1.1 through TQC-1.3 to Neo. For TQC-2.3, load the generated handoff and read the Phase 1 diff plus Trin's and Switch's verdicts before deciding the code gate.
+- **Test Cleanup:** Review Smith's Gate 2 verdict. On approval, follow the conductor's task-board handoff for the MCP proof and parser boundary cases. Keep a same-shape scale oracle where an existing time bound protects it.
 - **Immediate next action:** `@Neo *swe impl` per `agents/morpheus/JS_FALSE_POSITIVES_PLAN.md` slices 1-6 (tests first), slice 7 optional; then Trin verify + dogfood rerun, Switch scoped review, Smith wording consult, Cypher CHANGELOG, Oracle ADR-30-1/2.
 - **Waiting on:** Neo implementation.
 - **Key design facts (for cold start):** JS report scope ignored roots before (fix: plumb roots+explicit); `agents/` excluded only as first path segment; harness excluded by basename via one predicate `is_js_auto_excluded`; shared walker `via/parsers/_js_scopes.py` feeds parser and js_body_ranges; one nested level only inside IIFE/UMD scopes; Python unchanged (no `__init__.py` under agents/, `is_excluded_path` applies in all modes).

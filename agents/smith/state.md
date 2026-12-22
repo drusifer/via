@@ -14,6 +14,10 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Zero usability defects open from Sprint 28.
 
 ## Current Task
+- **2026-12-21:** PWC-CM.6 user acceptance approved after re-executing the canonical report UI and reconciling Trin's native and Chromium results. See `agents/smith/PWC_COMMON_COVERAGE_ACCEPTANCE.md`.
+- **2026-12-21:** PWC-13.3 user acceptance approved after exercising the exact integrated report and checking archived native and focused evidence. See `agents/smith/PWC_USER_ACCEPTANCE.md`.
+- **2026-12-21:** Playwright and DOM Coverage Gates 1 and 2 approved. Gate 1 passes `OUT`, `TEST`, `FAIL`, `SCOPE`, `SIZE`, and `DESIGN` after explicitly excluding passive DOM observations from assertion credit. Gate 2 passes `BOUND`, `FLOW`, `FAIL`, `USER`, `DECS`, and `FEAS`.
+- **2026-12-21:** Sprint Test Cleanup Gates 1 and 2 approved. Gate 1 passes `OUT`, `TEST`, `FAIL`, `SCOPE`, `SIZE`, and `DESIGN`. Gate 2 passes `BOUND`, `FLOW`, `FAIL`, `USER`, `DECS`, and `FEAS` after correcting pytest argument quoting and preservation of root coverage files. These were document gates.
 - **Status:** Complete
 - **Assigned to:** Smith
 - **Started:** 2026-11-24
@@ -23,6 +27,9 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Consultations:** Cypher, Morpheus, Neo, Trin, Mouse.
 
 ## Next Steps
+- PWC-CM.6 is complete. Return to the conductor for conformance and retrospective.
+- PWC-13.3 is complete. Return to the conductor for the remaining closeout gates and retrospective.
+- Sprint Test Cleanup progresses to task planning after Gate 2. Preserve the historical report before regeneration and keep the sibling-IIFE performance check unless an equivalent scale oracle is verified.
 - **Immediate next action:** Gate 2 DELTA re-check done: APPROVE WITH CONDITIONS (D2,D3,D5,D6; see SPRINT29_GATE2.md). Earlier: Sprint 29 Gate 2 done (APPROVE WITH CONDITIONS, 10 required changes, agents/smith/SPRINT29_GATE2.md); await Morpheus fold-in, then Switch and Mouse. Task 4.4 UX sign-off pending.
 - **Waiting on:** Morpheus resolving Gate 2 R1-R10
 - **Planned work:** Sprint 29 HCI/UX review gates.

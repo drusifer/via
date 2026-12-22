@@ -149,6 +149,320 @@
 
 ---
 
+## Sprint Test Quality Cleanup
+
+**Goal** — Reduce avoidable time in the highest-cost low-coverage tests while preserving their regression checks, and trace real child-process execution to the report rows it supports.
+
+**Tier and branch** — Tier 2 maintenance on `main` under [SDLC §§5–6](docs/SDLC.md).
+
+**Sources** — [Stories](agents/cypher/TEST_CLEANUP_USER_STORIES.md), [architecture and ranked dispositions](agents/morpheus/TEST_CLEANUP_ARCH.md), [287-row audit](agents/trin/REPORT_UNCLASSIFIED_287.md), and the [archived 02:21 UTC report](coverage/test-cleanup-2026-12-21/before-02-21-utc.html).
+
+**Sprint constraints** — Use the archive for historical rank, flags and inventory. Use a contemporary pre-change capture with equivalent selection, collection settings and environment for timing comparisons. Preserve existing raw `.coverage*` files and `.via/test_runs.json` outside the repository root before focused test commands, and preserve the archive when regenerating the report. Coordinate one runner at a time for `build/build.out` and coverage outputs. Keep all real process contracts and scale oracles. Leave thresholds, flags, classification semantics, product interfaces, dependencies and build tooling unchanged. Report generated evidence without committing generated coverage files or releasing.
+
+### Phase 0: SDLC and plan review
+
+**Goal and acceptance** — Confirm the existing SDLC covers the approved scope and obtain the independent plan verdict. Smith's story and architecture approvals and Switch's design verdict are in team chat on 2026-12-21. The approved test-only design requires no environment bootstrap.
+
+- [x] **TQC-0.1:** Confirm the applicable SDLC workflow and the completed story, architecture and security design gates. (*Owner: Mouse | Level: L1 | Trace: sprint SDLC gate and planning prerequisites | Verification: inspect docs/SDLC.md §§5–6, architecture §6 and the Smith and Switch approvals in agents/CHAT.md*)
+- [x] **TQC-0.2:** Review sprint sequencing, ownership, traceability and verification for the parser, MCP, capture and watcher scopes and closeout. (*Owner: Morpheus | Level: L1 | Trace: architecture §§3–6 and PLAN rubric | Verification: record the PLAN rubric and explicit plan verdict in agents/CHAT.md*)
+
+### Phase 1: Parser boundary, MCP attribution and capture savings
+
+**Dependencies** — TQC-0.2 approval. Land and verify this slice before applying other fixture consolidation. Retain exact original test IDs or record a before/after ID mapping for every changed test.
+
+**Acceptance** — The parser check isolates the node cap from the symbol cap, retains the 100,000 production budget pin and scale shapes, and detects the intended boundary under a changed cap. The same real MCP session remains usable with and without coverage. Attribute child-only server handler branch arcs and imported symbol links to the actual fixture-driving test's `<nodeid>|run` context. Snapshot-only siblings may lack those links. Measure the reduction from grouping independent roots into two equivalent real capture invocations.
+
+- [x] **TQC-1.1:** Capture the focused pre-change timings and isolate the sibling-IIFE node boundary in `tests/unit/test_javascript_parser_module_patterns.py`. Use the approved test-local budget and exact expected names. Preserve the separate production-scale bound and parser cost checks, and document the wide sibling workload's surviving scale oracle or retain it. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CLEANUP-1 AC1–3 and architecture §§3–4 | Verification: run bobp make test FILE=tests/unit/test_javascript_parser_module_patterns.py with architecture §3's focused ARGS before and after, prove the changed cap admits expected additional names, then run the complete module-pattern and tests/unit/test_js_scopes_cost.py suites*)
+- [x] **TQC-1.2:** Capture the MCP negative control and forward only `COVERAGE_PROCESS_CONFIG` when present from `mcp_session_snapshot` to the existing SDK transport in `tests/subprocess/test_sprint7_uat.py`. Preserve IDs, requests, real child, lifecycle and SDK defaults. Keep the config value out of logs. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CLEANUP-2 AC2–3 and architecture §§2–3,6 | Verification: run the architecture §3 focused bobp make test coverage selection with one isolated COVERAGE_FILE per control, check no-cov behavior, and compare exact child-only server handler arcs and normal-import links for the actual owning context and an unaffected sibling*)
+- [x] **TQC-1.3:** Consolidate the three explicit-root capture variants in `tests/unit/test_js_capture.py` into one real project and one real Vitest invocation for each of auto and explicit modes. Assert the exact empty auto set, exact three explicitly captured files and retain separate hard `node_modules` coverage. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CLEANUP-1 AC2–4 and architecture §4 | Verification: run bobp make test FILE=tests/unit/test_js_capture.py with the explicit-root and hard-exclusion cases before and after, compare timings and mapped IDs, and verify the original independent exclusion and override conditions*)
+
+### Phase 2: First-slice gates
+
+**Dependencies and acceptance** — TQC-1.1 through TQC-1.3 complete. These gates close the Phase 1 work before the next slice. Review the parser oracle, MCP attribution evidence and equivalent capture results independently.
+
+- [x] **TQC-2.1:** Verify the parser boundary, preserved scale shapes and repeatability. Verify MCP child-only arcs and report links with negative, positive and no-coverage controls, exact owner and unaffected sibling. Verify grouped capture retains all root assertions and saves measured work. (*Owner: Trin | Level: L2 | Trace: both cleanup stories and architecture §§3–4 | Verification: architecture §3 focused commands, test ID and timing comparisons, no-cov results, raw exact-context handlers and imported covered-by checks, and exact grouped capture sets*)
+- [x] **TQC-2.2:** Review the MCP fixture trust boundary and remaining Phase 1 diff. (*Owner: Switch | Level: L1 | Trace: SDLC §§5–6 and security design gate 2b | Verification: inspect only-key forwarding, unchanged SDK defaults and log redaction, run applicable SDLC security checks, and record the phase security verdict with SAST scope*)
+- [x] **TQC-2.3:** Review the first slice for scale-oracle preservation, exact child attribution, grouped capture equivalence and architecture alignment. (*Owner: Morpheus | Level: L1 | Trace: architecture §§2–4,6 and SDLC §6 | Verification: review Phase 1 diff and TQC-2.1/2.2 evidence and record explicit verdict*)
+
+### Phase 3: Targeted watcher and MCP snapshot candidates
+
+**Dependencies and acceptance** — TQC-2.3 approval. Proceed only when the original contract and equivalent baseline are identified. Record evidence and retain the cases if consolidation would obscure an original oracle or make attribution unverifiable. Measure any timing change separately from removal of duplicate snapshots. Keep the production-scale bounded-query checks and unrelated live watcher actions outside this slice.
+
+- [x] **TQC-3.1:** Evaluate combining only the completed `TestUAT65_GracefulShutdown` snapshot pair in `tests/subprocess/test_sprint6_uat.py`. Establish the old owning context and actual shutdown arcs first. Preserve a real launch, readiness, SIGINT, exit code and stopped-message checks. (*Owner: Neo | Level: L2 | Trace: both cleanup stories and architecture §5 | Verification: run bobp make test FILE=tests/subprocess/test_sprint6_uat.py with the TestUAT65_GracefulShutdown selection and equivalent coverage before and after, check owning context and shutdown arcs, and map existing IDs or retain with evidence*)
+- [x] **TQC-3.2:** Consolidate only the four completed `TestUAT73_McpServeStarts` and `TestUAT74_McpToolsCall` assertions in `tests/subprocess/test_sprint7_uat.py` if the merged owner preserves the Phase 2 child proof. Use the same module-scoped SDK session, executable, one-key environment rule, initialization, tool list, matching query, empty query and stdin-close lifecycle. Preserve server name `via`, successful SDK context exit after stdin closure, the response containing `MyClass` and the decoded empty `result` list. Keep `TestUAT75_SchemaMatchesToolsList` separately selectable. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CLEANUP-2 AC1–3 and architecture §§3,5 | Verification: run the architecture §3 focused MCP selection with equivalent coverage before and after, no-coverage and isolated schema comparator runs, map all four old IDs to the combined owner, and compare exact child handler arcs and imported symbol links after normal collection*)
+
+### Phase 4: Final QA, security and code review
+
+**Dependencies and acceptance** — TQC-3.1 and TQC-3.2 have evidence-backed outcomes. Complete TQC-4.0 before retrying TQC-4.1. Reconcile all 287 historical IDs and compare against a current normal VIA run without new failures or skips. Track expected removals as ID mappings: two from the pre-sprint watcher merge, one from the dedicated Sprint 6 shutdown pair if demonstrated, and three MCP snapshot rows if demonstrated. Explain other changes in flags, timings, IDs, coverage and attribution separately. Use comparable focused repeats for uncertain timing deltas. Keep an evidence-backed ledger of each changed or retained test and its surviving regression.
+
+- [x] **TQC-4.1:** Run the normal report, reconcile ranked slow-low changes and every historical unclassified row, and verify affected cases and both child-process proofs. (*Owner: Trin | Level: L3 | Trace: all acceptance criteria in both cleanup stories and architecture §§4–6 | Verification: bobp make test-coverage plus affected focused checks, archived-report inventory, reproducible timing ledger, production symbol and Python branch coverage comparison, and explicit QA verdict*)
+- [x] **TQC-4.2:** Review Phase 3 changes and the final sprint diff, including TQC-4.0, under the approved threat model. (*Owner: Switch | Level: L1 | Trace: SDLC §§5–6 and security design gate 2b | Verification: record phase security verdict and applicable SAST evidence after checking final test and capture boundaries, including SDK environment, live watcher actions and the histogram test seam*)
+- [x] **TQC-4.3:** Review final results against the design and both stories, including retained scale and process oracles and attribution limits. (*Owner: Morpheus | Level: L2 | Trace: both cleanup stories, architecture §§4–6 and SDLC §6 | Verification: final diff and TQC-4.1/4.2 evidence review with explicit verdict*)
+
+### Phase 5: Closeout verification
+
+**Dependencies and acceptance** — TQC-4.3 passes. Apply the repository SDLC closeout gates, sharing valid current-code evidence. Verify maintenance documentation and real-report acceptance.
+
+**TQC-5.1 blocker** — The required npm audit reports high-severity advisory GHSA-wp8c-jm64-5g84 for `parse5` through `jsdom`. Switch confirmed the installed `jsdom` 26 dependency range cannot resolve a patched `parse5`. Clear the audit before closing TQC-5.1. Tank's Python audit, distribution build and Twine validation passed, as did all 35 Playwright cases with the existing `VIA_PYTHON` override. [Tank’s conformance evidence](agents/tank/TQC_SDLC_CONFORMANCE.md)
+
+- [ ] **TQC-5.1:** Verify current-tree SDLC conformance and closeout checks, coordinating reusable current evidence with Trin and Switch. (*Owner: Tank | Level: L2 | Trace: SDLC §§5 and 10, closeout | Verification: devops sdlc-check with current Python, JavaScript, Playwright, dependency and security gates, package check, hooks and ignores documented*)
+- [ ] **TQC-5.2:** Groom documentation and sprint evidence links, and review the SDLC artifact rubric and mirrors. (*Owner: Oracle | Level: L1 | Trace: SDLC §6, sprint closeout | Verification: verify archived report and evidence paths, story and design references, documentation and mirror accuracy, and post rubric verdict*)
+- [ ] **TQC-5.3:** Verify the regenerated report through the maintainer workflow with Trin's QA evidence. Inspect ranked case dispositions and examples of real child coverage, skips and genuinely unlinked rows. (*Owner: Smith | Level: L2 | Trace: both cleanup stories, sprint acceptance | Verification: inspect current report and reproducible evidence, verify truthful attribution and report outcomes, and post explicit user test verdict*)
+
+### Phase 6: Retrospective, local launch and archive
+
+**Dependencies and acceptance** — TQC-5.1 through TQC-5.3 pass. Record lessons, local completion and sprint evidence in order. Preserve earlier work and archives on this board.
+
+- [ ] **TQC-6.1:** Record the retrospective and sprint log, reconcile dispositions and route remaining ideas to the backlog. (*Owner: Mouse | Level: L1 | Trace: sprint retrospective | Verification: match every task to evidence, record complexity tally and a concrete retrospective action in agents/mouse/sprint_log.md and CHAT*)
+- [ ] **TQC-6.2:** Record the local product completion decision and maintenance outcome without a release operation. (*Owner: Cypher | Level: L1 | Trace: both cleanup stories, sprint launch | Verification: pm launch verdict in CHAT reconciles approved outcomes and evidence-backed deferrals*)
+- [ ] **TQC-6.3:** Archive sprint chat after the local launch and link the result. (*Owner: Oracle | Level: L1 | Trace: sprint closeout | Verification: bobp chat-report --moniker TEST_QUALITY_CLEANUP produces the sprint archive and diagram without overwriting an earlier archive*)
+
+## Active Work / Bloops
+
+- [x] **TQC-4.0:** Fix the 5,000-row histogram test timeout in `tests/js/report_spectrum.test.js`. Pass optional initialization options through its local mount helper. Use the existing `deferRender` and `api.units.renderSpectrum` only for the large fixture, preserving the Time click, exact 20 bins and `5999.000s` assertion. Keep the small fixture's full mount and the existing five-second timeout. Limit the diff to this test file. Record the measured duration and release the shared runner to Trin before TQC-4.1 retries. (*Owner: Neo | Level: L1 | Trace: STORY-VIA-CLEANUP-1 AC3–4 and Morpheus recovery design in CHAT at 18:05:05 | Verification: bobp make test-js passes with the original timeout and both large and small fixture assertions, with baseline timeout and passing timings recorded*)
+
+## Sprint Playwright and DOM Coverage Integration
+
+**Goal** — Put Playwright in VIA's test inventory, track which requirements and indexed page elements have passing assertion evidence, and pilot attributable Chromium JavaScript execution.
+
+**Tier and branch** — Tier 1 integration on `main`. [Stories](agents/cypher/PLAYWRIGHT_COVERAGE_STORIES.md) · [Architecture](agents/morpheus/PLAYWRIGHT_COVERAGE_PLAN.md) · [SDLC](docs/SDLC.md)
+
+**Sprint constraints** — Keep existing pytest and Vitest identities, behavior and default workflow. Use runner for test ownership and source language for production grouping. Use one test inventory, source element index and typed evidence model. Run the existing local Playwright and installed Chromium with project Python. Serialize browser runs sharing port 18765 or the /tmp database as well as runs using the shared build log. Prior sprint work stays on its existing board entries. The previous npm audit blocker remains separate from this design and mandatory closeout audits still apply.
+
+### Phase 0: SDLC and plan review
+
+- [x] **PWC-0.1:** Check the platform and governance prerequisites with Tank and record Smith's story/design approvals and Switch's design gate. (*Owner: Mouse | Level: L1 | Trace: sprint Stage 0 and SDLC §§5–6 | Verification: inspect docs/SDLC.md and the 19:30:53 through 19:33:09 reviews in agents/CHAT.md*)
+- [x] **PWC-0.2:** Review execution sequence, story traceability, runner safety and gated verification for Phases 0–2. (*Owner: Morpheus | Level: L1 | Trace: approved Playwright plan and PLAN rubric | Verification: record the PLAN rubric and explicit verdict in agents/CHAT.md*)
+- [x] **PWC-0.3:** Review Phases 3–14 for sequencing, story traceability, evidence retention, runner safety and gated verification. (*Owner: Morpheus | Level: L1 | Trace: approved Playwright plan and PLAN rubric | Verification: record the PLAN rubric and explicit verdict for Phases 3–14 in agents/CHAT.md before starting Phase 3*)
+
+### Phase 1: Runner ownership migration and coexistence
+
+**Dependencies and acceptance** — PWC-0.2 approval. A fresh, upgraded or repeatedly initialized database preserves the global test ID key, existing IDs, synthetic symbol row IDs and existing edges. An import affects its runner only. Same-language records of another runner survive and stay out of current Vitest counts, outcome, efficiency and overlap. Existing report payload and language filters remain compatible. This slice keeps existing selection and artifact rules. Playwright launch, reporter, partial-run rules and UI follow later.
+
+- [x] **PWC-1.1:** Add the next migration for ownership on `test_runs` and synthetic test symbols in `via/db/schema.py` and `via/db/store.py`. Backfill JS-family as Vitest and Python or legacy unspecified as pytest. Preserve the global test ID key, symbol row IDs and edges. Add explicit runner scopes for deletion and counts, keep existing language readers and reject cross-runner ID claims. Create indexes after columns exist on legacy databases. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-1 AC2 and architecture first implementation slice items 1–2 | Verification: bobp make test FILE=tests/unit/test_coverage_import_language.py proves real v9 upgrade, fresh and repeated init, preserved IDs/links and collision rejection*)
+- [x] **PWC-1.2:** Carry runner through both existing importer transactions, shrink check and synthetic symbol insertion, and scope test-side adapter, report, store and web API metrics by runner. Keep existing report payload and production grouping by language. Prove a same-language record and edge from another runner survive Vitest refresh without entering its metrics. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-1 AC2 and architecture first implementation slice items 2–3 | Verification: bobp make test for test_coverage_import_language.py, test_coverage_phase3_invariants.py, test_coverage_import_js.py, test_coverage_language_filters.py, test_coverage_report_unified.py and test_coverage_report_golden.py*)
+
+### Phase 2: Runner ownership gates
+
+**Dependencies and acceptance** — PWC-1.1 and PWC-1.2 complete. Clear these gates before ingesting Playwright rows.
+
+- [x] **PWC-2.1:** Verify runner ownership and isolation independently, including transaction rollback, pre-migration data and same-language survival with unchanged legacy metrics. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-PW-1 AC2 and first-slice regression proof | Verification: execute or audit first-slice focused commands and record explicit QA verdict and unchanged report golden*)
+- [x] **PWC-2.2:** Review runner migration and import transactions for safe ownership, bounded mutation and rollback. (*Owner: Switch | Level: L1 | Trace: security design gate 2b and SDLC §§5–6 | Verification: inspect migrated IDs, atomic import changes, rejected cross-runner claims and applicable security checks, then post phase verdict*)
+- [x] **PWC-2.3:** Review migration and coexistence against the approved design and confirm the existing query/report contract. (*Owner: Morpheus | Level: L2 | Trace: architecture first implementation slice and SDLC §6 | Verification: review diff and PWC-2.1/PWC-2.2 evidence and record explicit verdict*)
+
+### Phase 3: Playwright result import
+
+**Dependencies and acceptance** — PWC-0.3 plan approval and PWC-2.3 implementation approval. One complete Chromium run makes 35 ordinary test rows. Only a validated complete capture replaces the full inventory, and complete captures with test failures are useful. Filtered, sharded or interrupted results retain a separate selection/status alongside the last full capture. Invalid bundles and setup failures leave stored rows and evidence intact.
+
+- [x] **PWC-3.1:** Import bounded Playwright JSON results into the shared inventory. Validate project-relative spec paths, full title path, project and repeat identity, native attempts/outcomes, expected and flaky status, duration sum and result digest. Keep raw attachments, browser content and logs out of the payload; cap record sizes and reject invalid fields before writes. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-1 AC1–4 | Verification: bobp make test FILE=tests/unit/test_playwright_results.py using real reporter-format fixtures including failure, retry, repeat, path rejection and missing browser*)
+- [x] **PWC-3.2:** Implement atomic complete and partial capture handling. Preserve the full-scope results on filtered, sharded, interrupted or rejected runs and expose freshness and selection. Reuse stable synthetic test symbols for result-only cases. Replace only owned measured edges on refresh and ensure existing non-execution relation kinds are preserved or replayed in the same transaction. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-1 AC1–4 | Verification: bobp make test FILE=tests/unit/test_playwright_results.py for complete replacement, partial isolation, rollback, stable IDs, other runner and typed edge preservation*)
+
+### Phase 4: Playwright result import gates
+
+**Dependencies and acceptance** — PWC-3.1 and PWC-3.2 complete. Use the preceding work's acceptance criteria and verify 35 rows, outcomes and durations, rejected or partial isolation, existing-runner and typed-edge preservation.
+
+- [x] **PWC-4.1:** Verify one real reporter capture imports 35 logical cases, then verify rejected, partial and failed run behavior and typed evidence retention. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-PW-1 AC1–4 and SDLC §6 | Verification: capture with bobp make test-e2e E2E_ARGS=--reporter=json under the existing project Python, import the resulting JSON into a scratch index, run the importer fixtures, and post an explicit QA verdict*)
+- [x] **PWC-4.2:** Review the new data, execution and mutation boundaries in the preceding changes against the approved threat model. (*Owner: Switch | Level: L2 | Trace: STORY-VIA-PW-1 AC1–4 and SDLC §6 | Verification: Inspect affected trust boundaries, run applicable SDLC security checks and record phase verdict with SAST scope*)
+- [x] **PWC-4.3:** Review design alignment, regression preservation and the independently verified acceptance for the preceding changes. (*Owner: Morpheus | Level: L2 | Trace: STORY-VIA-PW-1 AC1–4 and SDLC §6 | Verification: Review final diff and QA and security evidence, then post explicit approval or findings*)
+
+### Phase 5: Shared runner report and opt-in collection
+
+**Dependencies and acceptance** — PWC-4.3 approves the prior slice. Runner filtering controls result counts and time. Code unavailable is distinct from a measured zero; result-only cases stay outside code flags and overlap. Runner scope and validated result digest control history comparisons. Show latest partial, failed-setup or unavailable capture status beside the last complete inventory. Use authoritative repeat indexes for repeated selections and reject ambiguous capture identity without replacing complete results. Default collection and the standalone E2E entry point keep working.
+
+- [x] **PWC-5.1:** Expose runner, Playwright outcomes, attempt summaries and availability in existing report rows, runner filters and history. Scope and version comparisons with runner scope and result digest while retaining legacy runs. Use escaped bounded display fields. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-1 AC5–6 | Verification: bobp make test FILE=tests/unit/test_coverage_report_unified.py and bobp make test-js, including result-only metrics, historical digest and incompatible-scope cases*)
+- [x] **PWC-5.2:** Add explicit Playwright collection to via coverage run using the existing local installation and project Python. Keep import, report, index and query free of subprocess launches. Distinguish unavailable Chromium, server setup and test failure, and keep bounded diagnostics. Review command and environment handling with Tank. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-1 AC5–6 | Verification: bobp make test FILE=tests/unit/test_coverage_run_matrix.py and bobp make test-e2e with existing project Python, plus one normal explicit Chromium capture and default-path checks*)
+
+### Phase 6: Shared runner report and opt-in collection gates
+
+**Dependencies and acceptance** — PWC-5.1 and PWC-5.2 complete. Use the preceding work's acceptance criteria and verify runner result/report/history behavior, safe opt-in process, standalone and default collection.
+
+- [x] **PWC-6.1:** Verify the preceding implementation against its story criteria and record evidence for failure, unavailable and existing-data behavior. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-PW-1 AC5–6 and SDLC §6 | Verification: Inspect the implementation task commands and linked artifacts, exercise unmet story criteria and post an explicit QA verdict*)
+- [x] **PWC-6.2:** Review the new data, execution and mutation boundaries in the preceding changes against the approved threat model. (*Owner: Switch | Level: L2 | Trace: STORY-VIA-PW-1 AC5–6 and SDLC §6 | Verification: Inspect affected trust boundaries, run applicable SDLC security checks and record phase verdict with SAST scope*)
+- [x] **PWC-6.3:** Review design alignment, regression preservation and the independently verified acceptance for the preceding changes. (*Owner: Morpheus | Level: L2 | Trace: STORY-VIA-PW-1 AC5–6 and SDLC §6 | Verification: Review final diff and QA and security evidence, then post explicit approval or findings*)
+
+### Phase 7: Typed requirement assertion evidence
+
+**Dependencies and acceptance** — PWC-6.3 approves the prior slice. One requirement record can reference distinct static and browser assertions. Report Missing test, Not run, Failed and Verified with stale and flaky states. A whole-test outcome leaves assertion targets unverified for failing or partial data unless a specific assertion outcome is available.
+
+- [x] **PWC-7.1:** Add a single typed test evidence association for requirement and later element targets. Retain assertion site, evidence source, run or attempt and stale target context. Verify refresh/reindex preserve related evidence or replay it atomically from durable identities. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-2 AC1–3 | Verification: bobp make test FILE=tests/unit/test_playwright_evidence.py for stable identities, refresh/reindex retention, stale revisions and no duplicate assertions*)
+- [x] **PWC-7.2:** Map the scoped Query Run markup/result, report keyboard filter and focus ring requirements to existing tests and display their verification status and navigable test links. Keep requirement totals deduplicated when static and browser evidence both apply. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-PW-2 AC1–3 | Verification: bobp make test FILE=tests/unit/test_coverage_report_unified.py and bobp make test-js for all statuses, scoped inventory and static/browser rollup*)
+
+### Phase 8: Typed requirement assertion evidence gates
+
+**Dependencies and acceptance** — PWC-7.1 and PWC-7.2 complete. Use the preceding work's acceptance criteria and verify single requirement identity, typed evidence, freshness and status, refresh resilience.
+
+- [x] **PWC-8.1:** Verify the preceding implementation against its story criteria and record evidence for failure, unavailable and existing-data behavior. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-PW-2 AC1–3 and SDLC §6 | Verification: Inspect the implementation task commands and linked artifacts, exercise unmet story criteria and post an explicit QA verdict*)
+- [x] **PWC-8.2:** Review the new data, execution and mutation boundaries in the preceding changes against the approved threat model. (*Owner: Switch | Level: L2 | Trace: STORY-VIA-PW-2 AC1–3 and SDLC §6 | Verification: Inspect affected trust boundaries, run applicable SDLC security checks and record phase verdict with SAST scope*)
+- [x] **PWC-8.3:** Review design alignment, regression preservation and the independently verified acceptance for the preceding changes. (*Owner: Morpheus | Level: L2 | Trace: STORY-VIA-PW-2 AC1–3 and SDLC §6 | Verification: Review final diff and QA and security evidence, then post explicit approval or findings*)
+
+### Phase 9: Indexed HTML and asserted DOM coverage
+
+**Dependencies and acceptance** — PWC-8.3 approves the prior slice. Derive eligible occurrences from indexed report HTML and the embedded web-app template, including controls without a test. Count distinct source occurrences in the numerator and denominator. Show uncovered, measured-zero, empty or unavailable states and separate unmapped, stale and interaction evidence.
+
+- [x] **PWC-9.1:** Index HTML elements with IDs or classes plus semantic controls and landmarks from the owned sources without executing templates. Use document-scoped occurrence identity and navigable spans, with class tokens for lookup. Map tested static and runtime targets only when scope and revision establish a unique source occurrence. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-3 AC1–4 | Verification: bobp make test FILE=tests/unit/test_html_element_index.py for owned templates, repeated classes, source positions, scope and no execution*)
+- [x] **PWC-9.2:** Report asserted DOM coverage and a controls-only view from the existing typed evidence model. Credit only passing current assertions, deduplicate repeated instances and static/browser evidence, show uncovered and unmapped occurrences, and preserve separate requirement totals. Accept optional evidence adapters only if they satisfy the common evidence contract. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-3 AC1–4 | Verification: bobp make test FILE=tests/unit/test_playwright_evidence.py and bobp make test-js for unnamed controls, repeated instances, passive presence, clicks, stale/ambiguous evidence and available-state distinctions*)
+
+### Phase 10: Indexed HTML and asserted DOM coverage gates
+
+**Dependencies and acceptance** — PWC-9.1 and PWC-9.2 complete. Use the preceding work's acceptance criteria and verify source denominator and occurrence identity, proper assertion credit, ambiguous/unavailable display, passive parser safety.
+
+- [x] **PWC-10.1:** Verify the preceding implementation against its story criteria and record evidence for failure, unavailable and existing-data behavior. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-PW-3 AC1–4 and SDLC §6 | Verification: Inspect the implementation task commands and linked artifacts, exercise unmet story criteria and post an explicit QA verdict*)
+- [x] **PWC-10.2:** Review the new data, execution and mutation boundaries in the preceding changes against the approved threat model. (*Owner: Switch | Level: L2 | Trace: STORY-VIA-PW-3 AC1–4 and SDLC §6 | Verification: Inspect affected trust boundaries, run applicable SDLC security checks and record phase verdict with SAST scope*)
+- [x] **PWC-10.3:** Review design alignment, regression preservation and the independently verified acceptance for the preceding changes. (*Owner: Morpheus | Level: L2 | Trace: STORY-VIA-PW-3 AC1–4 and SDLC §6 | Verification: Review final diff and QA and security evidence, then post explicit approval or findings*)
+
+### Phase 11: Measured Chromium JavaScript pilot
+
+**Dependencies and acceptance** — PWC-10.3 approves the prior slice. An opt-in real Query case links to verified local JavaScript symbols and an unrelated control inherits none. Coexisting Vitest links never double count an aggregate production symbol. Unverified, third-party and standalone inline assets stay unavailable, and measured zero is observable.
+
+- [x] **PWC-11.1:** Collect per-test Chromium JavaScript ranges from before navigation, retain needed navigation captures, and use existing JavaScript range semantics with exact local source identity. Preserve zero-count nested ranges, associate verified symbols only to the collecting test, and keep result-only and measured-zero states distinct. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-4 AC1–3 | Verification: bobp make test FILE=tests/unit/test_playwright_browser_coverage.py for navigation, nested zero ranges and third-party, stale and inline asset rejection*)
+- [x] **PWC-11.2:** Exercise the real Query pilot and unrelated control with a shared Vitest-covered production symbol. Confirm standard covered-by query and report drill-down and de-duplicated aggregate grouping. Keep the pilot opt-in. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-PW-4 AC1–3 | Verification: bobp make test-e2e with the Query pilot/control and project Python, plus an ordinary covered-by query and report link check*)
+
+### Phase 12: Measured Chromium JavaScript pilot gates
+
+**Dependencies and acceptance** — PWC-11.1 and PWC-11.2 complete. Use the preceding work's acceptance criteria and verify exact mapped local assets, independent contexts through navigation, shared runner symbol rollup and excluded sources.
+
+- [x] **PWC-12.1:** Verify the preceding implementation against its story criteria and record evidence for failure, unavailable and existing-data behavior. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-PW-4 AC1–3 and SDLC §6 | Verification: Inspect the implementation task commands and linked artifacts, exercise unmet story criteria and post an explicit QA verdict*)
+- [x] **PWC-12.2:** Review the new data, execution and mutation boundaries in the preceding changes against the approved threat model. (*Owner: Switch | Level: L2 | Trace: STORY-VIA-PW-4 AC1–3 and SDLC §6 | Verification: Inspect affected trust boundaries, run applicable SDLC security checks and record phase verdict with SAST scope*)
+- [x] **PWC-12.3:** Review design alignment, regression preservation and the independently verified acceptance for the preceding changes. (*Owner: Morpheus | Level: L2 | Trace: STORY-VIA-PW-4 AC1–3 and SDLC §6 | Verification: Review final diff and QA and security evidence, then post explicit approval or findings*)
+
+### Phase 13: Closeout verification
+
+**Dependencies and acceptance** — PWC-12.3 approves. Apply SDLC closeout using current evidence, including the integrated 3,395-row report, and resolve applicable mandatory gate failures. Tank owns the shared Make runner. Documentation review and acceptance can proceed in parallel against the existing report without using the runner. Verify user acceptance for the shared test, requirement, DOM and pilot interfaces.
+
+**PWC-13.1 blocker** — Both required dependency audits failed. npm reports high-severity `parse5` through `jsdom` (GHSA-wp8c-jm64-5g84). The Python audit reports `docutils==0.23` through Twine and `readme-renderer` (CVE-2026-144963 and CVE-2026-144966). The integrated native suites, security, lint, distribution/Twine and static conformance checks passed. Complete PWC-DEP.1 before the conformance recheck. [Tank’s conformance evidence](agents/tank/PWC_SDLC_CONFORMANCE.md)
+
+- [ ] **PWC-13.1:** Verify current-tree SDLC conformance and outstanding executable gates. (*Owner: Tank | Level: L2 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: devops sdlc-check documents current Python, JavaScript, browser, dependency, security, package, hook and ignore evidence*)
+- [x] **PWC-13.2:** Groom docs and evidence links for the integrated behavior, data constraints and migration, and review the SDLC artifact rubric and mirrors. (*Owner: Oracle | Level: L1 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: Inspect docs, mirrors and evidence links and publish rubric verdict*)
+- [x] **PWC-13.3:** Verify the end-to-end maintainer workflow with the Trin reports, covering all four stories and their empty, unavailable, missing and failure states. (*Owner: Smith | Level: L2 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: Inspect current report, source navigation and ordinary query links; post explicit user test verdict*)
+
+#### Dependency audit remediation
+
+- [ ] **PWC-DEP.1:** Resolve the confirmed `jsdom`/`parse5` and Twine/`readme-renderer`/`docutils` audit findings using the smallest durable development-dependency changes. Update the relevant manifests and npm lockfile, verify the resolved versions on development install and preserve pytest, Vitest, Playwright, report and package-check behavior. Record the resolved versions, compatibility and checks, then release the shared runner to Tank for PWC-13.1. Work locally with no commit or publication. (*Owner: Switch | Level: L2 | Trace: PWC-13.1 and agents/tank/PWC_SDLC_CONFORMANCE.md | Verification: bobp make security-scan-npm, bobp make security-scan-python, bobp make test-js, affected Python/runner and Playwright smoke checks, and bobp make dist with Twine*)
+
+### Coverage domain model correction
+
+[Common coverage architecture](agents/morpheus/UNIFIED_COVERAGE_ARCH.md)
+
+**Goal and acceptance** — Deliver one Coverage section and one existing test table backed by one typed target and evidence model. Execution symbols, DOM assertions and requirement assertions use shared identities, filtering and test links with a meaningful denominator for each kind. Code coverage defaults to distinct indexed production symbols and a common calculation for Python, Vitest and Chromium. Language and runner filter the same model. Use the same scoped symbol sets for breadth, efficiency and overlap where comparable capture exists, retain branch data as diagnostics, and distinguish partial, unavailable, empty and measured zero. Keep old databases, reports and history readable. Scope or version comparisons when the new metrics cannot compare to old ones. Preserve prior sprint verification and the independent PWC-13.1 audit findings. Every modern report section uses the same selected test cohort and source scope. Test Pyramid (coverage breadth distribution), Duration / Symbols Covered, Before vs After trends and drill-down must default to all eligible runners and use the shared projection, with language and runner applied only as filters. Use no Python-primary fallback in the modern view. Use polymorphism at the boundaries: runner/language producers implement a common adapter protocol consumed by generic metrics, and target kinds may provide their evidence policy through a common protocol. Modern metric policy has no dispatch on runner or language.
+
+#### Implementation
+
+- [x] **PWC-CM.1:** Implement the shared scoped target and evidence projection and use it for default symbol coverage, breadth, efficiency and overlap, and supply the projected data for Test Pyramid, Duration / Symbols Covered, Before vs After and every modern report section. Use polymorphic adapters to normalize runner- and language-specific evidence at the edges for runner- and language-independent metrics. Allow polymorphic target-kind evidence policies. Use the same selected cohort and source scope throughout, with no Python-primary fallback. Deduplicate symbol identity across runners, preserve comparable peer eligibility, and prevent unavailable or result-only observations from supplying measured credit. Keep Python branch diagnostics and preserve distinct DOM and requirement denominators and evidence policies. (*Owner: Neo | Level: L3 | Trace: user correction and STORY-VIA-PW-1 through PW-4 | Verification: bobp make test for tests/unit/test_coverage_report_unified.py, tests/unit/test_coverage_breadth.py and tests/unit/test_playwright_evidence.py with shared-symbol, comparable-scope, mixed-capture and unavailable/partial/zero regression proof*)
+- [x] **PWC-CM.2:** Use the shared projection for one Coverage section, with target-kind, Runner and source-language selection, and keep one test table with stable evidence links. Show Test Pyramid, Duration / Symbols Covered, Before vs After and all other modern sections from the same default all-runners projection, honoring the same cohort and source filters without a Python-primary fallback. Preserve historical payloads and version or scope new comparisons. Remove separate visible coverage metric paths made redundant by the common projection. (*Owner: Neo | Level: L3 | Trace: unified coverage architecture §5, user correction and STORY-VIA-PW-1 AC5, PW-2 AC1–3, PW-3 AC2–4 | Verification: bobp make test FILE=tests/unit/test_coverage_report_golden.py and bobp make test-js for one section/table, filters, drill-down, freshness and legacy/current comparison states*)
+
+#### Independent verification and review
+
+**Recovery verification** — Preserve the first integrated capture. Finish targeted regression checks on accepting missing or line-only Python capture and requiring definition of all script lookup IDs, including the two generated coverage IDs. Verify the accompanying presentation corrections before transferring the shared runner from Neo to Trin. Then run one clean integrated capture and inspect the native pytest, Vitest and Chromium outcomes as well as the resulting HTML.
+
+- [x] **PWC-CM.3:** Verify the shared calculations and actual integrated report. Prove one symbol shared by Vitest and Chromium counts once, comparable code peers use one metric policy, and each target kind keeps its own denominator and evidence links. Independently cross-check Test Pyramid, Duration / Symbols Covered, Before vs After and all modern sections against the same projected cohort and source scope under the default and changed filters, with no Python-primary fallback. Record availability, partial, measured zero and legacy comparison behavior. (*Owner: Trin | Level: L3 | Trace: unified coverage architecture acceptance checks 5–6, user correction, all Playwright and DOM stories | Verification: bobp make via with coverage run --playwright-js --source via and explicit report output, inspect native results and use focused regression checks and legacy/current report comparisons*)
+- [x] **PWC-CM.4:** Review common projection and report boundaries for safe scope joins, escaped display fields, source freshness and isolation of measured from asserted evidence. (*Owner: Switch | Level: L2 | Trace: user correction and SDLC §§5–6 | Verification: review final diff, run applicable Bandit and JavaScript SAST, and post explicit security verdict*)
+- [x] **PWC-CM.5:** Review architecture against the accepted common model. Verify the common runner/language input adapter protocol keeps parsing at the edges, and any target-kind policy is polymorphic. Confirm modern metrics never dispatch their policy by runner or language, code metrics derive from shared scoped sets, DOM and requirements have meaningful typed denominators, and legacy/history paths and branch diagnostics are preserved. (*Owner: Morpheus | Level: L2 | Trace: user correction and SDLC §6 | Verification: inspect model and report call paths and PWC-CM.3 and PWC-CM.4 evidence, then record review verdict*)
+
+#### User acceptance
+
+- [x] **PWC-CM.6:** Verify one Coverage section and one test table in the integrated report. Use target-kind, Runner and source filters, open links to the same test rows, and verify Test Pyramid, Duration / Symbols Covered, Before vs After and the rest of the modern report all default to all eligible runners and honor the same selected cohort and source scope. Verify visible scope, partial, unavailable and measured-zero states and honest legacy comparisons. (*Owner: Smith | Level: L2 | Trace: user correction and STORY-VIA-PW-1 through PW-4 | Verification: inspect integrated native and focused report evidence and post explicit user acceptance verdict*)
+
+#### Documentation consistency
+
+- [x] **PWC-CM.7:** Update `docs/specs/test_coverage.md` to match the implemented common projection. Correct the scope and denominator for modern breadth, the symbol-based audit and overlap rules, and eligibility for cross-runner peers with comparable source scope. Retain labeled native branch diagnostics and legacy history behavior. This work may run alongside QA using existing evidence and requires no code changes or shared Make runner. (*Owner: Oracle | Level: L1 | Trace: user correction and unified coverage architecture §§3–5 | Verification: inspect the current projection, generated HTML and spec language for consistency, and record an explicit documentation verdict*)
+
+### Phase 14: Retrospective, local launch and archive
+
+**Dependencies and acceptance** — PWC-13.1 through PWC-13.3 pass and the coverage domain model correction clears PWC-CM.3 through PWC-CM.7. Record local completion and archive the relevant work without overwriting earlier sprints.
+
+- [ ] **PWC-14.1:** Record the retrospective and complexity tally, reconcile the board and route remaining backlog ideas. (*Owner: Mouse | Level: L1 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: Match task evidence and record one retrospective action in agents/mouse/sprint_log.md and CHAT*)
+- [ ] **PWC-14.2:** Record local product completion with outcomes and approved deferrals. (*Owner: Cypher | Level: L1 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: Post pm launch verdict in CHAT following user release authorization rules*)
+- [ ] **PWC-14.3:** Archive sprint chat following local completion and link the evidence. (*Owner: Oracle | Level: L1 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: bobp chat-report --moniker PLAYWRIGHT_DOM_COVERAGE generates the sprint archive and diagram*)
+
+```bobp-handoff
+{
+  "version": 1,
+  "loops": {
+    "TQC-FIRST-SLICE": {"kind": "refactor"},
+    "TQC-FOLLOWUP-SLICE": {"kind": "refactor"},
+    "TQC-HISTOGRAM-FIX": {"kind": "fix"},
+    "PWC-OWNERSHIP": {"kind": "impl"},
+    "PWC-RESULTS": {"kind":"impl"},
+    "PWC-RUNNER-UX": {"kind":"impl"},
+    "PWC-REQUIREMENTS": {"kind":"impl"},
+    "PWC-DOM": {"kind":"impl"},
+    "PWC-CHROMIUM": {"kind":"impl"},
+    "PWC-COMMON-COVERAGE": {"kind":"impl"}
+  },
+  "tasks": {
+    "TQC-0.1": {"loop": null, "step": "standalone", "output": "SDLC and design gate evidence", "next": "TQC-0.2 plan review"},
+    "TQC-0.2": {"loop": null, "step": "standalone", "output": "PLAN rubric and verdict", "next": "TQC-1.1 through TQC-1.3 implementation"},
+    "TQC-1.1": {"loop": "TQC-FIRST-SLICE", "step": "1 - parser test refactor", "output": "Parser boundary change, pre/post timings and scale evidence", "next": "TQC-1.2 MCP fixture scope"},
+    "TQC-1.2": {"loop": "TQC-FIRST-SLICE", "step": "1 - MCP fixture change", "output": "One-key fixture pass-through and child attribution controls", "next": "TQC-1.3 capture fixture, then TQC-2.1 QA"},
+    "TQC-1.3": {"loop": "TQC-FIRST-SLICE", "step": "1 - capture fixture refactor", "output": "Grouped capture with exact assertions and measured savings", "next": "TQC-2.1 QA"},
+    "TQC-2.1": {"loop": "TQC-FIRST-SLICE", "step": "2 - QA", "output": "Parser, child attribution and grouped capture verdicts", "next": "TQC-2.2 security review"},
+    "TQC-2.2": {"loop": "TQC-FIRST-SLICE", "step": "3 - security review", "output": "Scoped security verdict", "next": "TQC-2.3 code review"},
+    "TQC-2.3": {"loop": "TQC-FIRST-SLICE", "step": "4 - code review", "output": "First-slice code review verdict", "next": "TQC-3.1 and TQC-3.2 snapshot candidates"},
+    "TQC-3.1": {"loop": "TQC-FOLLOWUP-SLICE", "step": "1 - watcher snapshot candidate", "output": "Watcher consolidation or evidenced retention", "next": "TQC-3.2 MCP snapshot candidate"},
+    "TQC-3.2": {"loop": "TQC-FOLLOWUP-SLICE", "step": "1 - MCP completed snapshot candidate", "output": "Four-to-one mapping or evidenced retention, unchanged SDK session and schema comparator, and exact child attribution", "next": "TQC-4.1 QA"},
+    "TQC-4.0": {"loop": "TQC-HISTOGRAM-FIX", "step": "implementation after reproduced failure and approved recovery design", "output": "Scoped histogram fixture fix, preserved assertions, Vitest results and runner release", "next": "TQC-4.1 QA retry"},
+    "TQC-4.1": {"loop": "TQC-FOLLOWUP-SLICE", "step": "2 - QA", "output": "Normal report, timing ledger, inventory and acceptance evidence", "next": "TQC-4.2 security review"},
+    "TQC-4.2": {"loop": "TQC-FOLLOWUP-SLICE", "step": "3 - security review", "output": "Final scoped security verdict", "next": "TQC-4.3 code review"},
+    "TQC-4.3": {"loop": "TQC-FOLLOWUP-SLICE", "step": "4 - code review", "output": "Final code review verdict", "next": "TQC-5.1 SDLC conformance"},
+    "TQC-5.1": {"loop": null, "step": "standalone", "output": "SDLC conformance verdict", "next": "TQC-5.2 documentation evidence"},
+    "TQC-5.2": {"loop": null, "step": "standalone", "output": "Documentation audit and rubric verdict", "next": "TQC-5.3 user acceptance"},
+    "TQC-5.3": {"loop": null, "step": "standalone", "output": "Maintainer workflow acceptance verdict", "next": "TQC-6.1 retrospective"},
+    "TQC-6.1": {"loop": null, "step": "standalone", "output": "Retro and sprint log", "next": "TQC-6.2 local launch"},
+    "TQC-6.2": {"loop": null, "step": "standalone", "output": "Local launch decision", "next": "TQC-6.3 chat archive"},
+    "TQC-6.3": {"loop": null, "step": "standalone", "output": "Sprint chat archive and diagram", "next": null},
+    "PWC-0.1": {"loop": null, "step": "standalone", "output": "SDLC and design gate evidence", "next": "PWC-0.2 plan review"},
+    "PWC-0.2": {"loop": null, "step": "standalone", "output": "PLAN rubric and verdict", "next": "PWC-1.1 and PWC-1.2 ownership implementation"},
+    "PWC-0.3": {"loop": null, "step": "standalone", "output": "PLAN rubric and verdict for Phases 3–14", "next": "PWC-3.1 result import after PWC-2.3"},
+    "PWC-1.1": {"loop": "PWC-OWNERSHIP", "step": "1 - storage migration", "output": "Backfilled runner ownership and stable identity evidence", "next": "PWC-1.2 refresh and metrics isolation"},
+    "PWC-1.2": {"loop": "PWC-OWNERSHIP", "step": "1 - importer and reader isolation", "output": "Runner-scoped transactions and legacy report checks", "next": "PWC-2.1 QA"},
+    "PWC-2.1": {"loop": "PWC-OWNERSHIP", "step": "2 - QA", "output": "Migration and coexistence verification", "next": "PWC-2.2 security review"},
+    "PWC-2.2": {"loop": "PWC-OWNERSHIP", "step": "3 - security review", "output": "Ownership security verdict", "next": "PWC-2.3 code review"},
+    "PWC-2.3": {"loop": "PWC-OWNERSHIP", "step": "4 - code review", "output": "Ownership implementation verdict", "next": "PWC-3.1 Playwright results ingestion"},
+    "PWC-3.1": {"loop":"PWC-RESULTS","step":"1 - implementation","output":"Implementation and regression evidence for playwright result import","next":"PWC-3.2 implementation"},
+    "PWC-3.2": {"loop":"PWC-RESULTS","step":"1 - implementation","output":"Implementation and regression evidence for playwright result import","next":"PWC-4.1 QA"},
+    "PWC-4.1": {"loop":"PWC-RESULTS","step":"2 - QA","output":"Trin verdict for playwright result import","next":"PWC-4.2 security review"},
+    "PWC-4.2": {"loop":"PWC-RESULTS","step":"3 - security review","output":"Switch verdict for playwright result import","next":"PWC-4.3 code review"},
+    "PWC-4.3": {"loop":"PWC-RESULTS","step":"4 - code review","output":"Morpheus verdict for playwright result import","next":"PWC-5.1 implementation"},
+    "PWC-5.1": {"loop":"PWC-RUNNER-UX","step":"1 - implementation","output":"Implementation and regression evidence for shared runner report and opt-in collection","next":"PWC-5.2 implementation"},
+    "PWC-5.2": {"loop":"PWC-RUNNER-UX","step":"1 - implementation","output":"Implementation and regression evidence for shared runner report and opt-in collection","next":"PWC-6.1 QA"},
+    "PWC-6.1": {"loop":"PWC-RUNNER-UX","step":"2 - QA","output":"Trin verdict for shared runner report and opt-in collection","next":"PWC-6.2 security review"},
+    "PWC-6.2": {"loop":"PWC-RUNNER-UX","step":"3 - security review","output":"Switch verdict for shared runner report and opt-in collection","next":"PWC-6.3 code review"},
+    "PWC-6.3": {"loop":"PWC-RUNNER-UX","step":"4 - code review","output":"Morpheus verdict for shared runner report and opt-in collection","next":"PWC-7.1 implementation"},
+    "PWC-7.1": {"loop":"PWC-REQUIREMENTS","step":"1 - implementation","output":"Implementation and regression evidence for typed requirement assertion evidence","next":"PWC-7.2 implementation"},
+    "PWC-7.2": {"loop":"PWC-REQUIREMENTS","step":"1 - implementation","output":"Implementation and regression evidence for typed requirement assertion evidence","next":"PWC-8.1 QA"},
+    "PWC-8.1": {"loop":"PWC-REQUIREMENTS","step":"2 - QA","output":"Trin verdict for typed requirement assertion evidence","next":"PWC-8.2 security review"},
+    "PWC-8.2": {"loop":"PWC-REQUIREMENTS","step":"3 - security review","output":"Switch verdict for typed requirement assertion evidence","next":"PWC-8.3 code review"},
+    "PWC-8.3": {"loop":"PWC-REQUIREMENTS","step":"4 - code review","output":"Morpheus verdict for typed requirement assertion evidence","next":"PWC-9.1 implementation"},
+    "PWC-9.1": {"loop":"PWC-DOM","step":"1 - implementation","output":"Implementation and regression evidence for indexed html and asserted dom coverage","next":"PWC-9.2 implementation"},
+    "PWC-9.2": {"loop":"PWC-DOM","step":"1 - implementation","output":"Implementation and regression evidence for indexed html and asserted dom coverage","next":"PWC-10.1 QA"},
+    "PWC-10.1": {"loop":"PWC-DOM","step":"2 - QA","output":"Trin verdict for indexed html and asserted dom coverage","next":"PWC-10.2 security review"},
+    "PWC-10.2": {"loop":"PWC-DOM","step":"3 - security review","output":"Switch verdict for indexed html and asserted dom coverage","next":"PWC-10.3 code review"},
+    "PWC-10.3": {"loop":"PWC-DOM","step":"4 - code review","output":"Morpheus verdict for indexed html and asserted dom coverage","next":"PWC-11.1 implementation"},
+    "PWC-11.1": {"loop":"PWC-CHROMIUM","step":"1 - implementation","output":"Implementation and regression evidence for measured chromium javascript pilot","next":"PWC-11.2 implementation"},
+    "PWC-11.2": {"loop":"PWC-CHROMIUM","step":"1 - implementation","output":"Implementation and regression evidence for measured chromium javascript pilot","next":"PWC-12.1 QA"},
+    "PWC-12.1": {"loop":"PWC-CHROMIUM","step":"2 - QA","output":"Trin verdict for measured chromium javascript pilot","next":"PWC-12.2 security review"},
+    "PWC-12.2": {"loop":"PWC-CHROMIUM","step":"3 - security review","output":"Switch verdict for measured chromium javascript pilot","next":"PWC-12.3 code review"},
+    "PWC-12.3": {"loop":"PWC-CHROMIUM","step":"4 - code review","output":"Morpheus verdict for measured chromium javascript pilot","next":"PWC-13.1 SDLC conformance"},
+    "PWC-13.1": {"loop":null,"step":"standalone","output":"Tank closeout verification evidence","next":"PWC-13.2"},
+    "PWC-DEP.1": {"loop":null,"step":"standalone","output":"Durable development dependency changes, both passing audits, affected regression checks and runner release","next":"PWC-13.1 Tank conformance recheck"},
+    "PWC-13.2": {"loop":null,"step":"standalone","output":"Oracle closeout verification evidence","next":"PWC-13.3"},
+    "PWC-13.3": {"loop":null,"step":"standalone","output":"Smith closeout verification evidence","next":"PWC-14.1 retrospective"},
+    "PWC-14.1": {"loop":null,"step":"standalone","output":"Mouse retrospective, local launch and archive evidence","next":"PWC-14.2"},
+    "PWC-14.2": {"loop":null,"step":"standalone","output":"Cypher retrospective, local launch and archive evidence","next":"PWC-14.3"},
+    "PWC-14.3": {"loop":null,"step":"standalone","output":"Oracle retrospective, local launch and archive evidence","next":null},
+    "PWC-CM.1": {"loop":"PWC-COMMON-COVERAGE","step":"1 - shared projection and metrics","output":"Shared typed coverage model and metric regression evidence","next":"PWC-CM.2 report and history"},
+    "PWC-CM.2": {"loop":"PWC-COMMON-COVERAGE","step":"1 - report and history","output":"One coverage section and test table with stable focus and comparison evidence","next":"PWC-CM.3 QA"},
+    "PWC-CM.3": {"loop":"PWC-COMMON-COVERAGE","step":"2 - QA","output":"Integrated report and independent metric QA verdict","next":"PWC-CM.4 security review"},
+    "PWC-CM.4": {"loop":"PWC-COMMON-COVERAGE","step":"3 - security review","output":"Coverage correction security verdict","next":"PWC-CM.5 architecture review"},
+    "PWC-CM.5": {"loop":"PWC-COMMON-COVERAGE","step":"4 - architecture review","output":"Common coverage model code and architecture verdict","next":"PWC-CM.6 UX acceptance"},
+    "PWC-CM.6": {"loop":"PWC-COMMON-COVERAGE","step":"5 - UX acceptance","output":"One coverage and test inventory UX verdict","next":"PWC-14.1 after conformance and documentation"},
+    "PWC-CM.7": {"loop":null,"step":"standalone","output":"Coverage spec aligned with the current projection and documentation verdict","next":"PWC-14.1 after conformance and acceptance"}
+  }
+}
+```
+
+---
+
 ## Switch Condition Traceability (C1-C15)
 
 | Cond | Carried by (implementation / test) | Verified at |

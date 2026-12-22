@@ -8,6 +8,8 @@
 - Known limits remain deferred: P30-5/8/9/10, no-extractable-symbol fallback, broader extraction and line-level JS overlap. Flagging rules and thresholds are unchanged.
 
 ## Current Task
+- **Playwright coverage stories:** Drafted `agents/cypher/PLAYWRIGHT_COVERAGE_STORIES.md` from `agents/morpheus/PLAYWRIGHT_COVERAGE_PLAN.md`. Smith Gate 1 covers runner results and ownership, requirements, indexed DOM evidence, and the opt-in Chromium JavaScript pilot. Prior sprint evidence and the open dependency audit remain separate.
+- **Maintenance sprint story:** Drafted `agents/cypher/TEST_CLEANUP_USER_STORIES.md` from the owner's 2026-12-21 request. Gate 1 is with Smith. Evidence includes 36 slow-low rows totaling 94.8 seconds and the 287-row pre-watcher-merge attribution snapshot. Draft assigns an initial top-ten triage batch and requires preservation of regression oracles and real subprocess contracts. No tests or commits for story drafting.
 - **Status:** Product documentation prepared; launch/completion held for final verification and gates.
 - **Assigned to:** Cypher.
 - **Completed:** Updated `[Unreleased]` CHANGELOG for module-pattern extraction, JS auto/report source scope, explicit override/known narrowing, parser-version refresh and duplicate scoped identities. Groomed backlog items 2/3 as delivered, corrected F1 test-side status and resolved historical gitleaks entry, recorded deferred findings and declined wheel proposal.
@@ -16,9 +18,11 @@
 - **No launch posted.** No tests or builds run for this docs-only update.
 
 ## Next Steps
+- For Playwright coverage, read Smith's Gate 1 verdict, revise any rejected criteria, and route architecture and board planning through the conductor.
+- For maintenance-sprint work, read the story and Smith's verdict. Revise the acceptance criteria if requested and route architecture and the task board through the conductor.
 - When Bob returns with final gate evidence, read root `task.md`, latest `agents/CHAT.md`, Trin's final report and reviewer verdicts. Reconcile final metrics with `JS_FOLLOWUP_CLOSEOUT.md`; do not reuse the 20-overlap baseline as the final result.
 - Execute `*pm review` only when final UAT, Switch, Morpheus, Smith and Tank evidence is present. If launch-ready and scoped retro is recorded, post the follow-up completion/launch as a local delivery record, then hand off to Oracle for any required rolling archive.
 - Keep optional backlog work deferred and never reopen completed Sprint 29 phases. Commit only Cypher-owned docs; no push/tag/release.
 
 ---
-*Last updated: 2026-12-17*
+*Last updated: 2026-12-21*
