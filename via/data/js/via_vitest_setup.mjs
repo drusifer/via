@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
+import { coveredLines, lineStartsOf } from './via_v8_ranges.mjs';
 
 const OUT = process.env.VIA_JS_OUT ? fs.realpathSync(process.env.VIA_JS_OUT) : '';
 // VIA_JS_OUT is `<project>/.via/js`; the project root (not vitest's cwd, which may be a subdirectory such
@@ -146,11 +147,6 @@ function mapFor(scriptId, url) {
 
 const unmappedFiles = new Set(); // transformed modules whose lines could not be mapped back to source
 const scriptInfo = new Map(); // scriptId -> {source, lineStarts, decoded, wrap}
-function lineStartsOf(text) {
-  const starts = [0];
-  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
-  return starts;
-}
 
 // Fast path: the transformed code, its wrapper length and its source map are in Vitest's own module records,
 // so no round trip to the inspector is needed. V8 offsets include the wrapper, which is stood in by spaces.
@@ -179,68 +175,6 @@ async function infoFor(scriptId, url) {
   }
   scriptInfo.set(scriptId, info);
   return info;
-}
-
-// A line is covered iff the innermost V8 range at its first non-blank character has count > 0.
-function coveredLines(functions, info) {
-  const ranges = [];
-  for (const fn of functions) for (const r of fn.ranges) ranges.push(r);
-  if (!ranges.some((r) => r.count > 0)) return [];
-  const order = ranges.map((r, i) => [r, i]).sort((a, b) =>
-    a[0].startOffset - b[0].startOffset || b[0].endOffset - a[0].endOffset || a[1] - b[1]);
-  const stack = [];
-  let next = 0;
-  const lines = new Set();
-  const src = info.source;
-  for (let i = 0; i < info.lineStarts.length; i++) {
-    const start = info.lineStarts[i];
-    let off = start + (i === 0 ? info.wrap : 0); // line 1 starts with the module wrapper, skip it
-    while (off < src.length && (src[off] === ' ' || src[off] === '\t')) off++;
-    if (off >= src.length || src[off] === '\n' || src[off] === '\r') continue;
-    while (next < order.length && order[next][0].startOffset <= off) stack.push(order[next++][0]);
-    let top = null;
-    for (let k = stack.length - 1; k >= 0; k--) {
-      if (stack[k].endOffset > off) { top = stack[k]; break; }
-    }
-    if (!top || top.count <= 0) continue;
-    const column = off - start - (i === 0 ? info.wrap : 0);
-    const line = info.decoded ? originalLine(info.decoded, i, column) : i + 1;
-    if (line > 0) lines.add(line);
-  }
-  addMidLineFunctions(functions, info, lines);
-  return [...lines].sort((a, b) => a - b);
-}
-
-// A function that starts after the first non-blank character of its line (`const f = x => x + 1;`) is invisible
-// to the first-character rule above, so its starting line counts when the function ran in this test.
-function lineIndexOf(starts, off) {
-  let lo = 0;
-  let hi = starts.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (starts[mid] <= off) lo = mid; else hi = mid - 1;
-  }
-  return lo;
-}
-
-// Vite's SSR transform appends one getter thunk per export (`() => { try { return add } catch {} }`) to the
-// module's first lines; those are not user code and run whenever a test reads the export.
-const EXPORT_GETTER = /^\(\) => \{ try \{ return [\w$.]+ \} catch \{\} \}/;
-
-function addMidLineFunctions(functions, info, lines) {
-  for (const fn of functions) {
-    const range = fn.ranges[0];
-    if (!range || range.count <= 0) continue;
-    const i = lineIndexOf(info.lineStarts, range.startOffset);
-    const base = i === 0 ? info.wrap : 0;
-    let first = info.lineStarts[i] + base;
-    while (first < info.source.length && (info.source[first] === ' ' || info.source[first] === '\t')) first++;
-    if (range.startOffset <= first) continue; // the first-character rule already decided this line
-    if (EXPORT_GETTER.test(info.source.slice(range.startOffset, range.startOffset + 80))) continue;
-    const column = range.startOffset - info.lineStarts[i] - base;
-    const line = info.decoded ? originalLine(info.decoded, i, column) : i + 1;
-    if (line > 0) lines.add(line);
-  }
 }
 
 function writeAtomic(name, data) {
@@ -311,7 +245,8 @@ afterEach(async (ctx) => {
     const rel = relativeSource(entry.url);
     if (!rel) continue;
     const info = await infoFor(entry.scriptId, entry.url);
-    const covered = coveredLines(entry.functions, info);
+    const covered = coveredLines(entry.functions, info,
+      info.decoded ? (line, column) => originalLine(info.decoded, line, column) : undefined);
     if (!covered.length) continue;
     if (!info.decoded && info.wrap > 0) unmappedFiles.add(rel);
     const bounded = covered.slice(0, Math.max(0, MAX_LINES_PER_TEST - total));

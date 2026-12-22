@@ -20,6 +20,7 @@ import json
 import os
 import re
 import unicodedata
+from collections import Counter
 from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
@@ -36,12 +37,15 @@ from via.commands.coverage_report import (
     _compute_symbol_safety_net,
     _compute_unique_counts,
     _nearest_faster_overlap,
+    _read_symbol_edges,
     _resolve_shared_fixture_attribution,
     _summarize_kpis,
 )
 from via.commands.source_roots import MAX_ROOT_LENGTH, MAX_ROOTS
 from via.commands.test_languages import ADAPTERS, TestLanguageAdapter
+from via.commands.coverage_projection import Capture, build_projection, compact_projection, projection_snapshot
 from via.db.store import DatabaseStore
+from via.core.playwright_source import APP_PATH
 from via.services.indexing import PARSE_WARNINGS_KEY
 
 LANGUAGE_ORDER = ('python', 'javascript')
@@ -200,25 +204,28 @@ def _analyze(
     allow_missing_data: bool,
     source_roots: Optional[Sequence[str]] = None,
     explicit_roots: bool = False,
+    legacy_metrics: bool = True,
 ) -> _Analysis:
     """Classify one language's tests with that language's own overlap pool, threshold and KPIs."""
     result = _Analysis(adapter)
     lang = adapter.language
     status_aware = lang in _STATUS_AWARE
     eff = adapter.test_efficiency(store)
-    cov_sets = store.get_test_covered_symbol_ids(lang)
+    cov_sets = store.get_test_covered_symbol_ids(lang, runner=adapter.runner) if legacy_metrics else {}
     unique_by_test = _compute_unique_counts(cov_sets)
 
     try:
-        overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(data_ref)
-        mod_cov = adapter.module_coverage(data_ref, store.index_root, roots=source_roots, explicit=explicit_roots)
+        overlap_sets: Dict[str, Set[Any]] = adapter.overlap_sets(data_ref) if legacy_metrics else {}
+        native_available = adapter.native_coverage and data_ref and os.path.isfile(data_ref)
+        mod_cov = (adapter.module_coverage(data_ref, store.index_root, roots=source_roots, explicit=explicit_roots)
+                   if legacy_metrics or native_available else _empty_mod_cov())
     except ValueError:
         if not allow_missing_data:
             raise
         overlap_sets, mod_cov = {}, _empty_mod_cov()
         result.data_note = 'branch coverage data is not available for this stale run'
     result.mod_cov = mod_cov
-    result.overlap_mode = 'branches' if lang == 'python' else 'symbols'
+    result.overlap_mode = 'branches' if legacy_metrics and adapter.native_coverage else 'symbols'
     result.sym_net = _compute_symbol_safety_net(store, lang, roots=source_roots, explicit=explicit_roots)
 
     dur_by_id = {t['test_id']: float(t['duration_seconds'] or 0.0) for t in eff}
@@ -251,7 +258,10 @@ def _analyze(
         parsed = adapter.parse_test_id(tid)
         tfile = parsed[0] if parsed else tid.split('::', 1)[0]
 
-        if status_aware and (failed or skipped):
+        if not legacy_metrics:
+            peer, overlap_pct, subsumed = None, 0.0, False
+            flag = 'failed' if failed else 'skipped' if skipped else 'ok'
+        elif status_aware and (failed or skipped):
             peer, overlap_pct, subsumed = None, 0.0, False
             flag = 'failed' if failed else 'skipped'  # a failed test with coverage is never `ok`
         else:
@@ -324,7 +334,7 @@ def _plan_languages(
     requested: Optional[Sequence[str]],
 ) -> List[Dict[str, Any]]:
     """Decide which languages take part, whether each ran in this invocation, and whether there is data to analyse."""
-    counts = {lang: store.count_test_runs(lang) for lang in LANGUAGE_ORDER}
+    counts = {lang: store.count_test_runs(lang, runner=ADAPTERS[lang].runner) for lang in LANGUAGE_ORDER}
     have_file = bool(data_file) and os.path.isfile(data_file)
     plan: List[Dict[str, Any]] = []
     for lang in LANGUAGE_ORDER:
@@ -370,9 +380,9 @@ def _language_entry(
     fix = info.get('fix') or (DEFAULT_FIX.get(reason) if reason else None)
     entry = {
         'id': adapter.language,
-        'label': adapter.label,
+        'label': 'JavaScript (Chromium)' if item.get('browser_only') else adapter.label,
         'name': adapter.name,
-        'tests': len(analysis.tests) if analysis else 0,
+        'tests': (len(analysis.tests) if analysis else 0) + item.get('measured_browser', 0),
         'ran': ran,
         'status': status,
         'reason': reason,
@@ -424,6 +434,106 @@ def _read_notes(store: DatabaseStore, root: Path) -> Tuple[int, List[str]]:
     return count, notes
 
 
+def _browser_rows(store: DatabaseStore, root: Path) -> List[Dict[str, Any]]:
+    rows = []
+    runs = store.get_runner_test_runs('playwright')
+    recorded = any((run['details'] or {}).get('browser_js') == 'measured' for run in runs)
+    digest = store.get_current_playwright_source_digest() if recorded else None
+    symbols = store.get_test_covered_symbol_ids('javascript', runner='playwright') if recorded else {}
+    for run in runs:
+        details = run['details']
+        if not details:
+            continue  # an older/result-less identity has no navigable Playwright outcome
+        title = _clean_text(' › '.join(details['title_path']), root, limit=2048)
+        coverage_status = details.get('browser_js', 'not-collected')
+        if coverage_status == 'measured' and (digest is None or details.get('browser_js_sha256') != digest):
+            coverage_status = 'unavailable'
+        outcome_label = {'flaky': 'Flaky', 'skipped': 'Skipped', 'unexpected': 'Failed'}.get(details['outcome'])
+        if outcome_label is None:
+            outcome_label = 'Expected failure' if details['expected_status'] != 'passed' else 'Passed'
+        rows.append({
+            'test_id': run['test_id'], 'title': title, 'file': details['spec_path'],
+            'lang': 'javascript', 'runner': 'playwright',
+            'project': _clean_text(details.get('project_name') or details['project'], root, limit=512),
+            'repeat_index': details['repeat_index'], 'dur': run['duration_seconds'],
+            'outcome': details['outcome'], 'status': run['status'],
+            'outcome_label': outcome_label,
+            'expected_status': details['expected_status'], 'final_status': details['final_status'],
+            'attempts': details['attempts'], 'coverage_status': coverage_status,
+            'cov': len(symbols.get(run['test_id'], ())) if coverage_status == 'measured' else None,
+            'uniq': None, 'sps': None, 'asserts': None, 'overlap_pct': None,
+        })
+    return sorted(rows, key=lambda row: (row['file'], row['title'] or '', row['test_id']))
+
+
+def _runner_summary(tests: List[Dict[str, Any]], browser_capture: dict) -> Dict[str, Any]:
+    summary = {}
+    for row in tests:
+        runner = row['runner']
+        counts = summary.setdefault(runner, {'tests': 0, 'duration': 0.0, 'outcomes': {}})
+        counts['tests'] += 1
+        counts['duration'] += row['dur']
+        outcome = row.get('outcome') or row['status']
+        counts['outcomes'][outcome] = counts['outcomes'].get(outcome, 0) + 1
+    for counts in summary.values():
+        counts['duration'] = round(counts['duration'], 4)
+    browser = summary.setdefault('playwright', {'tests': 0, 'duration': 0.0, 'outcomes': {}})
+    browser.update(browser_capture)
+    return summary
+
+
+def _project_symbols(store, tests, edge_map, plan, browser_capture, threshold):
+    """Translate native collector state into the common projection input contract."""
+    requested = set(ADAPTERS)  # Indexed source can be available even without a collector.
+    seen = Counter()
+    rows = {}
+    scope_ids = {}
+    for item in plan:
+        lang = item['lang']
+        adapter = ADAPTERS[lang]()
+        config = item['info'] or {}
+        search = adapter.production_symbols(store, config.get('roots'), bool(config.get('explicit')))
+        if not item.get('browser_only'):
+            scope_ids[adapter.runner] = (item, {row['id'] for row in search}, config)
+        rows.update({row['id']: (lang, row) for row in search})
+    for lang in sorted(requested):
+        adapter = ADAPTERS[lang]()
+        rows.update({row['id']: (lang, row) for row in adapter.production_symbols(store)})
+    targets = []
+    for sym_id, (lang, row) in sorted(rows.items(), key=lambda item: (
+        item[1][1]['file_path'], item[1][1]['line_number'] or 0, item[0],
+    )):
+        path = row['file_path']
+        if path == 'via/pytest_plugin.py':
+            continue
+        label = '.'.join(filter(None, (row['parent_name'], row['symbol_name'])))
+        kind = row['symbol_type']
+        base = f'{path}:{kind}:{label}'
+        seen[base] += 1
+        targets.append({'id': sym_id, 'key': f'{base}#{seen[base]}', 'kind': 'symbols', 'type': kind,
+                        'path': path, 'line': row['line_number'], 'label': label, 'language': lang,
+                        'tests': edge_map.get(sym_id, [])})
+    by_id = {row['id']: index for index, row in enumerate(targets)}
+    capabilities = {}
+    for runner, (item, ids, config) in scope_ids.items():
+        state = 'measured' if item['ran'] else 'stale' if item['rows'] else 'unavailable'
+        roots = tuple(sorted(config.get('roots') or ('.',)))
+        capabilities[runner] = Capture(state, frozenset({item['lang']}), roots,
+                                       frozenset(by_id[i] for i in ids if i in by_id), threshold)
+    pilot = frozenset(i for i, target in enumerate(targets) if target['path'] == APP_PATH)
+    if browser_capture:
+        latest = browser_capture.get('latest') or browser_capture.get('published') or {}
+        status = ('partial' if latest.get('status') == 'partial' else
+                  'measured' if latest.get('status') == 'complete' and any(
+                      row['runner'] == 'playwright' and row['coverage_status'] == 'measured' for row in tests
+                  ) else 'unavailable')
+        capabilities['playwright'] = Capture(status, frozenset({'javascript'}), (APP_PATH,), pilot, threshold)
+    sources = {'captured': ('Collector scopes', None), 'project': ('Indexed production', None)}
+    if pilot:
+        sources['pilot'] = (APP_PATH, pilot)
+    return build_projection(tests, targets, capabilities, sources)
+
+
 def build_unified_quality_data(
     store: DatabaseStore,
     branch_data_file: Optional[str],
@@ -433,6 +543,7 @@ def build_unified_quality_data(
     run_info: Optional[Dict[str, Any]] = None,
     languages: Optional[Sequence[str]] = None,
     _current_summary_out: Optional[Dict[str, Any]] = None,
+    legacy_metrics: bool = True,
 ) -> Dict[str, Any]:
     """Assemble the test-quality payload for every language in play.
 
@@ -446,6 +557,38 @@ def build_unified_quality_data(
     root = Path(store.index_root)
     info = normalize_run_info(run_info, root)
     plan = _plan_languages(store, branch_data_file, info, languages)
+    capture_plan = copy.deepcopy(plan)
+    browser_capture = (
+        store.get_runner_capture('playwright') if languages is None or 'javascript' in languages else {}
+    )
+    if not legacy_metrics and not browser_capture and not any(item['rows'] for item in plan):
+        raise ValueError(
+            'No imported test results to report. Run `via coverage run` first. For Python per-test coverage, '
+            'capture with `--cov-branch --cov-context=test` and import with `via coverage import-contexts`.'
+        )
+    browser = _browser_rows(store, root) if browser_capture else []
+    measured_browser = sum(row['coverage_status'] == 'measured' for row in browser)
+    if measured_browser:
+        js_item = next((item for item in plan if item['lang'] == 'javascript'), None)
+        if not js_item or not js_item['analyze']:
+            js_item = {
+                'lang': 'javascript', 'ran': True, 'analyze': True, 'rows': 0, 'browser_only': True,
+                'info': {'roots': [APP_PATH], 'explicit': True, 'scope': APP_PATH},
+            }
+            plan = [item for item in plan if item['lang'] != 'javascript'] + [js_item]
+        js_item['measured_browser'] = measured_browser
+        if js_item['info'] and js_item['info'].get('roots'):
+            js_item['info']['roots'] = list(dict.fromkeys((*js_item['info']['roots'], APP_PATH)))
+    if browser_capture and (not branch_data_file or not os.path.isfile(branch_data_file)) and run_info is None:
+        # Report saved browser results without treating a missing pytest artifact as a new Python run.
+        plan = [item for item in plan if item['lang'] != 'python' or item['rows']]
+        for item in plan:
+            if item['lang'] == 'python':
+                item['ran'] = False
+        capture_plan = [item for item in capture_plan if item['lang'] != 'python' or item['rows']]
+        for item in capture_plan:
+            if item['lang'] == 'python':
+                item['ran'] = False
     thresholds = {'python': slow_threshold, 'javascript': slow_threshold_js}
 
     analyses: Dict[str, _Analysis] = {}
@@ -455,12 +598,13 @@ def build_unified_quality_data(
         lang = item['lang']
         adapter = ADAPTERS[lang]()
         data_ref = branch_data_file if lang == 'python' else store
+        source_info = item['info'] or {}
         analyses[lang] = _analyze(
             adapter, store, data_ref, thresholds[lang], allow_missing_data=not item['ran'],
-            source_roots=((info or {}).get(lang) or {}).get('roots'),
-            explicit_roots=bool(((info or {}).get(lang) or {}).get('explicit')),
+            source_roots=source_info.get('roots'), explicit_roots=bool(source_info.get('explicit')),
+            legacy_metrics=legacy_metrics,
         )
-    if not analyses:
+    if not analyses and not browser_capture:
         raise ValueError(
             "No test results to report. Fix: run `via coverage run` (Python and/or JavaScript tests) first."
         )
@@ -477,21 +621,78 @@ def build_unified_quality_data(
     )
     files = sorted((f for a in active for f in a.files), key=lambda x: -x['dur'])
     kpis_by_lang = {a.adapter.language: copy.deepcopy(a.kpis) for a in active}
-    kpis = _merge_kpis([a.kpis for a in active])
-    primary = active[0]
+    kpis = _merge_kpis([a.kpis for a in active]) if active else _summarize_kpis([], slow_threshold)
+    primary = active[0] if active else None
     all_keys: Set[str] = set().union(*(a.sym_net['all_keys'] for a in active))
     covered_keys: Set[str] = set().union(*(a.sym_net['covered_keys'] for a in active))
     scope = {e['id']: e['source_scope'] for e in entries if e['source_scope']} or None
 
     coverage_by_lang = {a.adapter.language: _coverage_summary(a) for a in active}
     prod_rows = [{**r, 'lang': a.adapter.language} for a in active for r in a.sym_net['prod_rows']]
-    symbols = _build_symbol_test_index(store, prod_rows, tests)
-    breadth_by_lang = build_breadth_by_lang(tests, symbols, entries)
-    if update_history:
+    edges = _read_symbol_edges(store, [*tests, *browser])
+    symbols = _build_symbol_test_index(store, prod_rows, [*tests, *browser], edges=edges)
+    breadth_by_lang = build_breadth_by_lang([*tests, *browser], symbols, entries)
+    runner_summary = {}
+    published_digest = None
+    runner_results = None
+    if browser_capture:
+        for row in tests:
+            row['runner'] = ADAPTERS[row['lang']].runner
+        runner_summary = _runner_summary([*tests, *browser], browser_capture)
+        published_digest = browser_capture.get('published', {}).get('digest')
+        if published_digest:
+            runner_results = {
+                'scope': sorted({*(ADAPTERS[item['lang']].runner for item in plan
+                                    if item['analyze'] and not item.get('browser_only')), 'playwright'}),
+                'test_count': sum(counts['tests'] for counts in runner_summary.values()),
+                'duration': round(sum(counts['duration'] for counts in runner_summary.values()), 4),
+            }
+    common, requirements, dom_coverage = None, {}, {}
+    if languages is None:
+        from .requirement_evidence import build_dom_coverage, build_requirement_results, project_assertion_coverage
+
+        success_label = 'Passed'
+        labels = {'pass': success_label, 'fail': 'Failed', 'error': 'Error', 'skip': 'Skipped'}
+        capture_status = {test_id: state for item in active
+                          for test_id, state in item.adapter.symbol_capture_status(store).items()}
+        cases = [{**row, 'runner': ADAPTERS[row['lang']].runner,
+                  'outcome_label': labels.get(row['status'], 'Outcome unavailable'),
+                  'coverage_status': 'not-collected' if row['skipped'] else capture_status.get(row['test_id'], 'measured')}
+                 for row in tests]
+        cases.extend({**row, 'failed': row['status'] in _FAILED_STATUSES, 'skipped': row['status'] == 'skip'}
+                     for row in browser)
+        common = _project_symbols(store, cases, edges, capture_plan, browser_capture, slow_threshold)
+        common['cases'] = [[row['runner'], row['outcome_label']] for row in cases]
+        latest = browser_capture.get('latest', {})
+        if latest.get('status') in ('partial', 'rejected'):
+            note = latest.get('selection') if latest['status'] == 'partial' else latest.get('reason')
+            suffix = _clean_text(note, root, 120)
+            common['capture_notes'] = [{'runner': 'playwright',
+                                        'text': f"Latest capture {latest['status']}" + (f' ({suffix})' if suffix else '')
+                                        + '. Showing saved outcomes without new coverage credit.'}]
+        common['diagnostics'] = [diagnostic for item in active
+                                 if (diagnostic := item.adapter.native_diagnostic(item.mod_cov))]
+        stale_runners = frozenset(ADAPTERS[item['lang']].runner for item in plan if not item['ran'])
+        requirements = build_requirement_results(store, stale_runners=stale_runners)
+        dom_coverage = build_dom_coverage(store, stale_runners=stale_runners)
+        project_assertion_coverage(common, cases, requirements, dom_coverage)
+        if not legacy_metrics:
+            overview = common['selections']['symbols|all|all|captured']
+            chosen = overview['totals']
+            kpis.update(total_tests=chosen['tests'], total_dur=chosen['duration'], slow_count=chosen['slow'],
+                        flagged_total=chosen['flagged'], flagged_count=chosen['flagged'])
+            all_keys = {common['targets']['symbols'][i]['key'] for i in overview['measured_targets']}
+            covered_keys = {common['targets']['symbols'][i]['key'] for i in overview['covered_targets']}
+    if update_history and (primary is not None or published_digest):
         diff = coverage_history.update_history(
             root,
-            coverage_history.fingerprint(branch_data_file if 'python' in analyses else None, root / '.via' / 'js' / 'cov'),
-            primary.mod_cov['cov_pct'],
+            coverage_history.fingerprint(
+                branch_data_file if 'python' in analyses else None, root / '.via' / 'js' / 'cov',
+                playwright_digest=published_digest,
+                runner_scope=runner_results['scope'] if runner_results else None,
+            ),
+            ((overview['percentage'] or 0.0) if common is not None and not legacy_metrics else
+             primary.mod_cov['cov_pct'] if primary is not None else 0.0),
             kpis,
             tests,
             files,
@@ -501,6 +702,8 @@ def build_unified_quality_data(
             source_scope=scope,
             coverage_by_lang=coverage_by_lang,
             breadth_by_lang=breadth_by_lang,
+            runner_results=runner_results,
+            projection=projection_snapshot(common, cases) if common is not None else None,
         )
     else:
         diff = coverage_history.no_history()
@@ -508,21 +711,25 @@ def build_unified_quality_data(
     if _current_summary_out is not None and current is not None:
         _current_summary_out.update(current)
 
-    coverage_summary = {**coverage_by_lang[primary.adapter.language], **diff}
-    coverage_summary.pop('kind')
+    coverage_summary = {**(coverage_by_lang[primary.adapter.language] if primary else {}), **diff}
+    coverage_summary.pop('kind', None)
+    if common is not None and not legacy_metrics:
+        coverage_summary.update(cov_pct=overview['percentage'], total_symbols=overview['measured'],
+                                covered_symbols=overview['covered'],
+                                uncovered_symbols=overview['measured'] - overview['covered'])
     parse_warnings, import_notes = _read_notes(store, root)
-    return {
+    payload = {
         'generated_at': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
-        'overlap_mode': primary.overlap_mode,
+        'overlap_mode': primary.overlap_mode if primary else None,
         'overlap_modes': {a.adapter.language: a.overlap_mode for a in active},
         'kpis': kpis,
         'coverage': coverage_summary,
-        'tests': tests,
+        'tests': [*tests, *browser],
         'files': files,
         'symbols': symbols,
         'breadth_by_lang': breadth_by_lang,
         # Additive multi-language keys (ADR-29-4).
-        'lang': primary.adapter.language,
+        'lang': primary.adapter.language if primary else 'javascript',
         'kpis_by_lang': kpis_by_lang,
         'coverage_by_lang': coverage_by_lang,
         'languages': entries,
@@ -530,3 +737,17 @@ def build_unified_quality_data(
         'parse_warnings': parse_warnings,
         'import_notes': import_notes if 'javascript' in analyses else [],
     }
+    if runner_summary:
+        payload['runner_summary'] = runner_summary
+    if primary is None:
+        payload['coverage_status'] = 'not-collected'
+    if common is not None:
+        common['notes'] = ([f'{parse_warnings} files had parser diagnostics'] if parse_warnings else []) + import_notes
+        if not legacy_metrics:
+            compact_projection(common)
+        payload['coverage_projection'] = common
+        if requirements:
+            payload['requirements'] = requirements
+        if dom_coverage:
+            payload['dom_coverage'] = dom_coverage
+    return payload

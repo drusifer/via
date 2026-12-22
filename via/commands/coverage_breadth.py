@@ -43,6 +43,12 @@ def clean_breadth_by_lang(value: Any) -> Dict[str, List[List[Any]]]:
     }
 
 
+def clean_breadth_bands(value: Any) -> Optional[List[List[Any]]]:
+    if isinstance(value, list) and len(value) == 20 and all(_valid_bin(row) for row in value):
+        return [list(row) for row in value]
+    return None
+
+
 def _symbol_identity(row: Any, language: str) -> Optional[tuple]:
     if not isinstance(row, list) or len(row) < 3 or not isinstance(row[0], str):
         return None

@@ -142,6 +142,7 @@ class TestAstInfo:
     shared_helpers: AbstractSet[str] = field(default_factory=frozenset)
     # True when the title came from an `.each`/`.for` table of number literals only (`%s` then means a number).
     numeric_title: bool = False
+    body_lines: Optional[Tuple[int, int]] = None
 
     def as_tuple(self) -> Tuple[int, List[str], str, Set[str]]:
         return self.asserts, list(self.smells), self.detail, set(self.shared_helpers)
@@ -773,6 +774,8 @@ def _callee_shape(fn, src: bytes) -> Optional[Tuple[str, str, Optional[Any]]]:
     if split is None or name is None:
         return None
     props = split[1]
+    if not call_form and name == 'test' and props == ['describe']:
+        return 'suite', 'describe', None  # Playwright's named suite form
     if call_form:
         if not props or props[0] not in _CALL_MODIFIERS or any(p not in _PLAIN_MODIFIERS for p in props[1:]):
             return None
@@ -1045,6 +1048,8 @@ def analyze_test_file(path: Union[str, Path], source: Union[str, bytes, None] = 
     for case in analysis.discover(tree.root_node):
         suite_path = case.scope.path()
         seen[(suite_path, case.title)] += 1
-        entries[(suite_path, case.title, seen[(suite_path, case.title)])] = analysis.analyze(case)
+        info = analysis.analyze(case)
+        info.body_lines = (case.body.start_point.row + 1, case.body.end_point.row + 1)
+        entries[(suite_path, case.title, seen[(suite_path, case.title)])] = info
     entries.truncated = analysis.truncated
     return entries

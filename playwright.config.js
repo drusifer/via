@@ -7,7 +7,9 @@ export default defineConfig({
   retries: 0,
 
   webServer: {
-    command: 'via index -w --port 18765 --db /tmp/via_e2e_test.db tests/e2e/fixture',
+    command: process.env.VIA_PLAYWRIGHT_DB
+      ? 'via index -w --port 18765 --db "$VIA_PLAYWRIGHT_DB" tests/e2e/fixture'
+      : 'via index -w --port 18765 --db /tmp/via_e2e_test.db tests/e2e/fixture',
     url: 'http://localhost:18765/api/health',
     reuseExistingServer: false,
     timeout: 20_000,

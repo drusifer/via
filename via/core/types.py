@@ -34,6 +34,7 @@ class SymbolType(Enum):
     HEADER = 'header'
     STRING_CONSTANT = 'string_constant'
     LINK = 'link'
+    ELEMENT = 'element'
 
 
 class MatchOp(Enum):

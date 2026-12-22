@@ -53,7 +53,8 @@ class TestSymbolTypeEnum:
 
     def test_symbol_type_count(self):
         """Test that the enum count matches the current product surface."""
-        assert len(SymbolType) == 10
+        assert len(SymbolType) == 11
+        assert SymbolType.ELEMENT.value == 'element'
 
 
 class TestMatchOpEnum:

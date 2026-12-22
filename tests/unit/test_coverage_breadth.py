@@ -144,3 +144,23 @@ def test_old_runs_remain_unavailable_and_reference_is_read_only_through_csp(tmp_
     assert "'sha256-" + digest + "'" in page
     embedded = json.JSONDecoder().raw_decode(script.split('const DATA = ', 1)[1])[0]
     assert embedded['breadth_by_lang'] == embedded['coverage']['baseline']['snapshot']['breadth_by_lang'] == breadth
+from via.commands.coverage_projection import Capture, symbol_selection
+
+
+def test_source_projection_dispatched_by_capabilities_for_arbitrary_multilingual_runner():
+    targets = [{'path': 'source/a', 'language': 'alpha', 'tests': [0, 1, 2]},
+               {'path': 'source/b', 'language': 'beta', 'tests': [0, 1]}]
+    cases = [
+        {'runner': runner, 'file': f'tests/{index}', 'test_id': str(index), 'dur': duration,
+         'status': 'pass', 'coverage_status': 'measured'}
+        for index, (runner, duration) in enumerate((('one', 2.0), ('two', 1.0), ('two', None)))
+    ]
+    capture = Capture('measured', frozenset({'alpha', 'beta'}), ('source',), frozenset({0, 1}), 0.5)
+    full = symbol_selection(cases, targets, {'one': capture, 'two': capture})
+    alpha = symbol_selection(cases, targets, {'one': capture, 'two': capture}, language='alpha')
+    assert (full['covered'], full['eligible'], full['tests'][0]['peer']) == (2, 2, 1)
+    assert full['tests'][0]['contained'] and full['tests'][0]['overlap'] == 100
+    assert full['tests'][0]['efficiency'] == 1
+    assert len(full['scatter']) == 2
+    assert (alpha['covered'], alpha['eligible'], alpha['tests'][0]['efficiency']) == (1, 1, 0.5)
+    assert alpha['tests'][0]['peer'] == 1 and sum(row[0] for row in alpha['breadth']) == 3

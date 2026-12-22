@@ -94,11 +94,11 @@ describe('continuous coverage breadth', () => {
   });
 });
 
-function mount(data) {
+function mount(data, opts) {
   const dom = new JSDOM(MARKUP, { url: 'http://localhost/report.html' });
   windows.push(dom.window);
   const doc = dom.window.document;
-  const api = ViaReport.initReport(data, doc, dom.window);
+  const api = ViaReport.initReport(data, doc, dom.window, opts);
   return { doc, api, bin: index => doc.querySelector('.spectrum-bin[data-bin="' + index + '"]'),
     before: () => doc.querySelector('#scatter-mode-toggle [data-mode="before"]').click(),
     after: () => doc.querySelector('#scatter-mode-toggle [data-mode="after"]').click() };
@@ -217,7 +217,8 @@ it('keeps twenty bins for large reports and distinguishes missing duration from 
   const data = mixed();
   data.tests = Array.from({ length: 5000 }, (_, index) => row('test' + index, 'python', { dur: index === 2417 ? 1000 : 1 }));
   data.symbols = [['src/a.py:f', 'function', data.tests.map((_, index) => index)]];
-  const { doc, bin } = mount(data);
+  const { doc, api, bin } = mount(data, { deferRender: true });
+  api.units.renderSpectrum();
   doc.querySelector('[data-spectrum-mode="time"]').click();
   expect(doc.querySelectorAll('.spectrum-bin')).toHaveLength(20);
   expect(bin(19).textContent).toContain('5999.000s');

@@ -25,8 +25,8 @@ beforeAll(async () => {
   ViaReport = window.ViaReport;
 });
 
-function mount(payload, hash, renderers) {
-  const dom = new JSDOM(MARKUP, { url: `http://localhost/report.html${hash}`, pretendToBeVisual: true });
+function mount(payload, hash, renderers, url = 'http://localhost/report.html') {
+  const dom = new JSDOM(MARKUP, { url: url + hash, pretendToBeVisual: true });
   windows.push(dom.window);
   const state = ViaReport.initReport(payload, dom.window.document, dom.window, { deferRender: renderers !== null });
   const draw = () => renderers.forEach(name => state.units[name]());
@@ -48,6 +48,274 @@ function mount(payload, hash, renderers) {
 const render = (payload, hash = '') => mount(payload, hash, null);
 const focus = (payload, renderers, hash = '') => mount(payload, hash, renderers);
 const allChips = r => r.click('.chip[data-filter="all"]');
+
+describe('common coverage report', () => {
+  it('uses the selected projection for audit, targets, both charts and compatible history', () => {
+    const payload = mixed();
+    payload.tests.forEach((test, i) => { test.runner = i < 2 ? 'pytest' : 'vitest'; });
+    const sourceA = { id: 'captured', label: 'Collector scopes' };
+    const model = { version: 1, languages: ['python', 'javascript'], runners: ['pytest', 'vitest'],
+      sources: [sourceA], targets: { symbols: [
+        { key: 'a', label: 'alpha', path: 'app.py', tests: [1] },
+        { key: 'b', label: 'add <img>', path: 'src/m.js', tests: [2] },
+      ], requirements: [{ key: 'q', label: 'Query works', path: 'src/m.js', tests: [] }] },
+      facets: { requirements: [{ id: 'reviewed', label: 'Reviewed' }] }, selections: {},
+    };
+    const selection = (key, indices, targets) => ({ key, availability: 'measured', targets,
+      measured_targets: targets, covered_targets: targets, covered: targets.length, eligible: targets.length,
+      measured: targets.length, percentage: 100, scopes: [{ runner: 'all', roots: ['.'], status: 'measured' }],
+      totals: { tests: indices.length, duration: 1, measured_tests: indices.length, flagged: 0 },
+      tests: indices.map(index => ({ index, covered: 1, coverage_status: 'measured', flag: 'ok' })),
+      scatter: indices.map(index => ({ index, flag: index === 1 ? 'slow-low' : 'ok', covered: 1, duration: 0.2 })),
+      breadth: Array.from({ length: 20 }, (_, i) => i === 19 ? [indices.length, 0.2, 1] : [0, 0, 0]), files: [],
+    });
+    model.selections['symbols|all|all|captured'] = selection('all', [1, 2], [0, 1]);
+    model.selections['symbols|all|all|captured'].tests.push({ index: 0, covered: null, coverage_status: 'not-collected' });
+    payload.tests[0].covered = 99;
+    model.selections['symbols|vitest|all|captured'] = selection('vitest', [2], [1]);
+    model.selections['requirements|vitest|all|reviewed'] = {
+      ...selection('requirement', [2], [0]), evidence: [{ target: 0, index: 2, status: 'verified' }],
+    };
+    payload.coverage_projection = model;
+    payload.coverage.baseline = { snapshot: { recorded_at: '2025-01-01', total_dur: 3.8,
+      coverage_by_lang: { python: { kind: 'module', cov_pct: 80 }, javascript: { kind: 'symbol', cov_pct: 93 } } } };
+    payload.coverage.history = { runs: [{ recorded_at: '2026-01-01', projection: { selections: {
+      'symbols|all|all|captured': { ...selection('all', [1], [0]), scopes: undefined,
+        scatter: [['raw legacy identifier', 40, 50, 'ok']], files: undefined },
+    } } }, { recorded_at: '2026-01-02' }] };
+    const r = mount(payload, '', null, 'file:///tmp/modern-report.html');
+    r.w.history.replaceState = () => { throw new r.w.DOMException('File origin', 'SecurityError'); };
+    const hoverPoint = () => {
+      const graph = r.$('#scatter-box svg');
+      const dot = graph.querySelector('circle:last-of-type');
+      graph.getScreenCTM = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+      graph.dispatchEvent(new r.w.MouseEvent('pointermove', {
+        clientX: Number(dot.getAttribute('cx')) + 6, clientY: Number(dot.getAttribute('cy')),
+      }));
+      return graph;
+    };
+    expect(r.text('#coverage-measurement')).toBe('2 of 2 covered (100%)');
+    expect(r.$('#report-filters').hidden).toBe(false);
+    for (const [control, group] of [
+      ['#runner-filter', '#report-scope-filters'],
+      ['#coverage-source', '#report-scope-filters'],
+      ['#history-baseline', '#report-chart-filters'],
+    ]) expect(r.$(control).closest('fieldset')).toBe(r.$(group));
+    expect(r.$('#coverage-spectrum').contains(r.$('#spectrum-controls'))).toBe(true);
+    expect(r.$('#test-audit-card').contains(r.$('#search-input'))).toBe(true);
+    expect(r.$('#coverage-section').contains(r.$('#coverage-target-status'))).toBe(true);
+    expect(r.$('#test-audit-card').nextElementSibling).toBe(r.$('#coverage-section'));
+    expect(r.text('#spectrum-content')).toContain('Breadth');
+    expect(r.text('#spectrum-content')).toContain('95–100');
+    expect(r.text('#spectrum-content')).toContain('Tests per band');
+    expect(r.text('#spectrum-content')).toContain('2 tests');
+    r.click('#spectrum-controls [data-spectrum-mode="time"]');
+    expect(r.$$('#spectrum-controls .active')).toEqual([r.$('#spectrum-controls [data-spectrum-mode="time"]')]);
+    expect(r.$$('#spectrum-controls [aria-pressed="true"]')).toEqual([r.$('#spectrum-controls [data-spectrum-mode="time"]')]);
+    expect(r.text('#spectrum-content')).toContain('Recorded seconds per band');
+    expect(r.text('#spectrum-content')).toContain('0.200s');
+    r.click('#spectrum-controls [data-spectrum-mode="coverage"]');
+    expect(r.$$('#spectrum-controls .active')).toEqual([r.$('#spectrum-controls [data-spectrum-mode="coverage"]')]);
+    expect(r.$$('#spectrum-controls [aria-pressed="true"]')).toEqual([r.$('#spectrum-controls [data-spectrum-mode="coverage"]')]);
+    expect(r.rows()).toHaveLength(3);
+    expect(r.$$('#scatter-box circle')).toHaveLength(2);
+    expect(r.$('#scatter-box circle[fill="#f97316"]')).toBeTruthy();
+    const activeGraph = hoverPoint();
+    expect(r.$('#scatter-tip').style.display).toBe('block');
+    expect(r.text('#scatter-tip')).toContain('Duration: 0.2s · Symbols covered: 1');
+    activeGraph.dispatchEvent(new r.w.MouseEvent('pointermove', { clientX: 0, clientY: 0 }));
+    expect(r.$('#scatter-tip').style.display).toBe('none');
+    expect(r.text('#spectrum-status')).toContain('1 test without recorded duration');
+    expect(r.text('#tool-footer')).toContain('pytest');
+    expect(r.text('#tool-footer')).toContain('Vitest');
+    expect(r.$('#coverage-target-status')).toBeTruthy();
+    expect(r.$('#coverage-test-lookup')).toBeTruthy();
+    expect(r.text('#agent-instructions')).toContain('comparable source inventories');
+    expect(r.text('#agent-instructions')).toContain('Apply Merge Test Method to a contained pair');
+    expect(r.text('#agent-instructions')).not.toContain('Python compares branch arcs');
+    expect(r.text('#agent-instructions')).toContain('--playwright-js');
+    expect(r.$('#files-tbody').closest('.card').querySelector('.section-head .meta').textContent)
+      .toBe('Top 25 files by summed per-test duration');
+    expect(r.$('#overlap-note').hidden).toBe(true);
+    r.click('th[data-sort="cov"]');
+    expect(r.rows().at(-1).id).toBe('test-result-0');
+    r.click('th[data-sort="cov"]');
+    expect(r.rows().at(-1).id).toBe('test-result-0');
+    r.click('#test-result-1 button');
+    expect(r.text('#coverage-test-label')).toContain('test_ok');
+    expect(r.$$('#sym-pills button')).toHaveLength(1);
+    expect(r.text('#sym-pills')).toContain('alpha');
+    r.click('#coverage-test-lookup button');
+    expect(r.$$('#sym-pills button')).toHaveLength(2);
+    expect(r.text('#ba-meta')).toContain('Legacy');
+    expect(r.text('#legacy-recorded-values')).toContain('Python statement/branch coverage: 80.0%');
+    expect(r.text('#legacy-recorded-values')).toContain('JavaScript covered production symbols: 93.0%');
+    expect(r.text('#ba-metrics-tbody')).not.toContain('93.0%');
+    r.click('#scatter-mode-toggle [data-mode="before"]');
+    expect(r.text('#scatter-baseline-status')).toContain('Showing After');
+    r.$('#history-baseline').value = '0';
+    r.$('#history-baseline').dispatchEvent(new r.w.Event('change'));
+    expect(r.text('#ba-meta')).toContain('Comparable');
+    expect(r.$('#legacy-recorded-values').hidden).toBe(true);
+    expect(r.$$('#scatter-box circle')).toHaveLength(1);
+    const beforeGraph = hoverPoint();
+    expect(r.text('#scatter-tip')).toContain('raw legacy identifier');
+    beforeGraph.dispatchEvent(new r.w.MouseEvent('pointerleave'));
+    expect(r.$('#scatter-tip').style.display).toBe('none');
+    expect(r.text('#ba-files-tbody')).toContain('unavailable');
+    r.$('#runner-filter').value = 'vitest';
+    r.$('#runner-filter').dispatchEvent(new r.w.Event('change'));
+    expect(r.rows()).toHaveLength(1);
+    expect(r.text('#tool-footer')).not.toContain('pytest');
+    expect(r.text('#tool-footer')).toContain('Vitest');
+    expect(r.w.location.hash).toContain('runner=vitest');
+    expect(r.text('#coverage-measurement')).toBe('1 of 1 covered (100%)');
+    expect(r.$('#sym-summary img')).toBeNull();
+    r.$('#coverage-kind').value = 'requirements';
+    r.$('#coverage-kind').dispatchEvent(new r.w.Event('change'));
+    expect(r.text('#coverage-measurement')).toBe('1 of 1 verified (100%)');
+    expect(r.$('#overlap-note').hidden).toBe(false);
+    expect(r.text('#overlap-note')).toBe('Coverage, unique symbols, efficiency and overlap apply to Symbols.');
+    expect(r.$('#coverage-spectrum').hidden).toBe(true);
+    expect(r.$('#requirements-card').hidden).toBe(true);
+    r.click('#sym-tests-tbody a');
+    expect(r.d.activeElement.id).toBe('test-result-2');
+  });
+});
+
+describe('Playwright result rows', () => {
+  it('intersects runner and language filters and keeps result-only rows out of code metrics', () => {
+    const payload = mixed();
+    const original = ViaReport.buildCoverageSpectrum(payload);
+    payload.tests.forEach(t => { t.runner = t.lang === 'javascript' ? 'vitest' : 'pytest'; });
+    payload.runner_summary = {
+      pytest: {}, vitest: {}, playwright: {
+        published: { tests: 1, started_at: '2026-12-21T22:00:00Z' },
+        latest: { status: 'partial', tests: 1, selection: 'shard 1/2' },
+      },
+    };
+    payload.tests.push({
+      test_id: 'playwright:browser', title: 'Query <img src=x> result',
+      file: 'tests/e2e/query.spec.js', lang: 'javascript', runner: 'playwright',
+      coverage_status: 'not-collected', dur: 2.5, outcome: 'flaky', expected_status: 'passed',
+      final_status: 'passed', project: 'chromium',
+      attempts: [{ status: 'failed', duration_seconds: 1 }, { status: 'passed', duration_seconds: 1.5 }],
+    });
+    expect(ViaReport.buildCoverageSpectrum(payload)).toEqual(original);
+    const r = render(payload);
+    const select = r.$('#runner-filter');
+    select.value = 'playwright';
+    select.dispatchEvent(new r.w.Event('change'));
+    expect(r.rows()).toHaveLength(1);
+    expect(r.rows()[0].textContent).toContain('Query <img src=x> result');
+    expect(r.rows()[0].querySelector('img')).toBeNull();
+    expect(r.rows()[0].textContent).toContain('Code coverage not collected');
+    expect(r.text('#runner-totals')).toContain('2.500s recorded');
+    expect(r.text('#playwright-freshness')).toContain('Latest partial capture: shard 1/2');
+    r.click('#lang-filter [data-lang="python"]');
+    expect(r.$('#empty-state')).toBeTruthy();
+    expect(r.$('#playwright-freshness').hidden).toBe(true);
+  });
+
+  it('shows a measured browser zero separately from unavailable and uncollected coverage', () => {
+    const payload = mixed();
+    payload.runner_summary = { playwright: {} };
+    const browser = (title, coverage_status, cov) => ({
+      test_id: `playwright:${title}`, title, file: 'tests/e2e/app.spec.js', lang: 'javascript',
+      runner: 'playwright', project: 'chromium', dur: 0.1, status: 'pass', outcome: 'expected',
+      coverage_status, cov,
+    });
+    payload.tests.push(browser('Measured zero', 'measured', 0), browser('Unavailable', 'unavailable', null),
+      browser('Uncollected', 'not-collected', null), browser('Query result', 'measured', 1));
+    payload.symbols.push(['via/web/static/app.js:runQuery', 'function', [payload.tests.length - 1], 'javascript']);
+    const r = render(payload);
+    const rows = new Map(r.$$('tr[data-runner="playwright"]').map(row => [row.cells[2].firstChild.textContent, row]));
+    expect(rows.get('Measured zero').cells[4].textContent).toBe('0');
+    expect(rows.get('Measured zero').textContent).toContain('Chromium JavaScript');
+    expect(rows.get('Unavailable').textContent).toContain('Browser code coverage unavailable');
+    expect(rows.get('Uncollected').textContent).toContain('Code coverage not collected');
+    r.$('#sym-search').value = 'via/web/static/app.js:runQuery';
+    r.$('#sym-search').dispatchEvent(new r.w.Event('input'));
+    expect(r.text('#sym-tests-tbody')).toContain('Query result');
+  });
+});
+
+describe('requirement verification', () => {
+  it('shows the four statuses and navigates to the linked test using an exact report row', () => {
+    const payload = mixed();
+    const testId = payload.tests[0].test_id;
+    payload.requirements = {
+      counts: { verified: 1, failed: 1, 'not-run': 1, 'missing-test': 1 },
+      items: [
+        { title: 'Query control', status: 'verified', tests: [{
+          test_id: testId, title: 'Run control <img>', path: 'tests/unit/control.py', line: 17,
+          assertion: 'Checks the Run control ID', status: 'verified', flaky: true,
+        }] },
+        { title: 'Query result', status: 'failed', tests: [{
+          title: 'Matching result', path: 'tests/e2e/query.spec.js', line: 21, status: 'failed',
+          assertion_result: 'unverified',
+        }] },
+        { title: 'Keyboard access', status: 'not-run', tests: [{
+          title: 'Keyboard shortcuts', path: 'tests/e2e/report.spec.js', line: 52,
+          status: 'not-run', stale: true,
+        }] },
+        { title: 'Focus ring', status: 'missing-test', tests: [] },
+      ],
+    };
+    const r = render(payload, '#lang=javascript');
+    expect(r.text('#requirements-summary')).toBe('1 of 4 verified');
+    expect(r.$$('#requirements-tbody tr td:nth-child(2)').map(td => td.textContent))
+      .toEqual(['Verified', 'Failed', 'Not run', 'Missing test']);
+    expect(r.text('#requirements-tbody')).toContain('Assertion outcome unverified');
+    expect(r.text('#requirements-tbody')).toContain('Stale evidence');
+    expect(r.text('#requirements-tbody')).toContain('Flaky');
+    expect(r.$('#requirements-tbody img')).toBeNull();
+    r.click('#requirements-tbody a');
+    expect(r.d.activeElement.id).toBe('test-result-0');
+    expect(r.d.activeElement.textContent).toContain(testId);
+  });
+});
+
+describe('asserted DOM coverage', () => {
+  it('filters source occurrences and distinguishes unavailable, empty, and measured zero', () => {
+    const payload = mixed();
+    payload.dom_coverage = { pages: [
+      { title: 'Query', status: 'available', path: 'via/web/template.py', eligible: 2, asserted: 1,
+        controls: { eligible: 1, asserted: 0 }, elements: [
+          { tag: 'button', name: '#run', target_key: 'run', line: 10, control: true, asserted: false },
+          { tag: 'div', name: '<img src=x>', target_key: 'results', line: 14, control: false, asserted: true },
+        ], evidence: [
+          { target: 'run', selector: '#run', title: 'Query test', path: 'tests/query.js', line: 1,
+            status: 'interaction', test_id: payload.tests[0].test_id },
+          { target: 'dynamic', selector: '.result', title: 'Query test', path: 'tests/query.js', line: 2,
+            status: 'unmapped' },
+        ] },
+      { title: 'Missing', status: 'unavailable' },
+      { title: 'Empty', status: 'empty', eligible: 0, controls: { eligible: 0 } },
+    ] };
+    const r = render(payload);
+    expect(r.text('#dom-summary')).toBe('1 of 2 elements asserted');
+    expect(r.text('#dom-tbody')).toContain('via/web/template.py:10');
+    expect(r.$('#dom-tbody img')).toBeNull();
+    expect(r.text('#dom-evidence-tbody')).toContain('Interaction');
+    expect(r.text('#dom-evidence-tbody')).toContain('Unmapped');
+    r.click('#dom-evidence-tbody a');
+    expect(r.d.activeElement.id).toBe('test-result-0');
+    const checkbox = r.$('#dom-controls');
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new r.w.Event('change'));
+    expect(r.text('#dom-summary')).toBe('0 of 1 controls asserted');
+    expect(r.$$('#dom-tbody tr')).toHaveLength(1);
+    expect(r.text('#dom-tbody')).toContain('Uncovered');
+    const select = r.$('#dom-page');
+    select.value = '1';
+    select.dispatchEvent(new r.w.Event('change'));
+    expect(r.text('#dom-summary')).toContain('Source inventory unavailable');
+    select.value = '2';
+    select.dispatchEvent(new r.w.Event('change'));
+    expect(r.text('#dom-summary')).toContain('No eligible controls');
+  });
+});
 
 describe('pure helpers', () => {
   it('only the allow-listed languages survive', () => {
@@ -714,7 +982,7 @@ describe('one flagged rule and honest copy (Gate 4 B1)', () => {
     p.tests.push(row(PY + 'test_skip_smell', 'python', { status: 'skip', skipped: true, flag: 'smelly-assert', smells: ['no-asserts'] }));
     return p;
   };
-  const flaggedCard = r => [...r.$$('.card')].find(c => c.querySelector('.kpi-label').textContent === 'Flagged Tests').querySelector('.kpi-val').textContent;
+  const flaggedCard = r => r.$$('#kpi-grid .card').find(c => c.querySelector('.kpi-label').textContent === 'Flagged Tests').querySelector('.kpi-val').textContent;
 
   it('counts a failed Python test and ignores skipped ones, in the card, the chip and the table', () => {
     const r = focus(pyFailing(), ['renderKpis', 'renderTests']);

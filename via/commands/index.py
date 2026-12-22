@@ -23,6 +23,7 @@ from ..parsers.python_parser import PythonParser
 from ..parsers.markdown_parser import MarkdownParser
 from ..parsers.javascript_parser import JavaScriptParser
 from ..parsers.dart_parser import DartParser
+from ..parsers.html_parser import HTMLParser
 from ..core.parse_warnings import format_parse_warnings
 from ..services.indexing import IndexingService
 from .stats import StatsCommand
@@ -138,6 +139,7 @@ class IndexCommandHandler(CommandHandlerABC):
                 parser_registry.register(MarkdownParser())
                 parser_registry.register(JavaScriptParser())
                 parser_registry.register(DartParser())
+                parser_registry.register(HTMLParser())
 
                 # Initialize indexing service
                 indexing_service = IndexingService(db_store, parser_registry)
@@ -217,6 +219,7 @@ class IndexCommandHandler(CommandHandlerABC):
             parser_registry.register(MarkdownParser())
             parser_registry.register(JavaScriptParser())
             parser_registry.register(DartParser())
+            parser_registry.register(HTMLParser())
             indexing_service = IndexingService(db_store, parser_registry)
             watch_service = WatchService(
                 indexing_service=indexing_service,

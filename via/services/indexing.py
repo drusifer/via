@@ -21,14 +21,19 @@ import json
 import logging
 import os
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from via.core.constants import DEFAULT_MAX_FILE_SIZE, PROGRESS_UPDATE_INTERVAL
 from via.core.discovery import DiscoveredFile, FileDiscovery
 from via.core.parse_warnings import parse_warning_message
+from via.core.playwright_source import APP_PATH, APP_SOURCE_LIMIT, read_app_source, source_digest
+from via.core.pytest_evidence import MAX_EVIDENCE_SOURCE_BYTES
 from via.core.safe_display import safe_display
+from via.core.untrusted_json import UntrustedJsonError, read_file_under
 from via.db.store import DatabaseStore
+from via.parsers.html_parser import QUERY_TEMPLATE_PATH, REPORT_DOCUMENT, parse_owned_template
 from via.parsers.registry import ParserRegistry
 
 logger = logging.getLogger(__name__)
@@ -66,6 +71,7 @@ def _has_entities(parse_result) -> bool:
 
 PARSE_WARNINGS_KEY = 'parse_warnings'
 PARSER_VERSIONS_KEY = 'parser_versions'
+APP_PARSE_FAILURE_KEY = 'playwright_app_parse_failure_sha256'
 BASELINE_SYMBOL_VERSION = 1  # what an index with no stamp (built before versions were recorded) was made with
 
 
@@ -308,8 +314,17 @@ class IndexingService:
             # New file, needs indexing
             return True
 
+        if file_info.is_parseable and self._relative_path(file_info) == APP_PATH:
+            eligible = file_info.size_bytes <= min(self.size_limit, APP_SOURCE_LIMIT)
+            revision = source_digest(read_app_source(self.db_store.index_root)) if eligible else None
+            rejected = revision is not None and revision == self.db_store.get_metadata(APP_PARSE_FAILURE_KEY)
+            if revision != existing.get('indexed_sha256') and not rejected:
+                return True
+
         # A parser upgrade changes what the same bytes yield: re-parse those files even though they are unchanged
         if self._stale_languages:
+            if 'html' in self._stale_languages and self._relative_path(file_info) == QUERY_TEMPLATE_PATH:
+                return True
             parser = self.parser_registry.get_parser(file_info.path)
             if parser is not None and parser.language_name in self._stale_languages:
                 return True
@@ -334,6 +349,12 @@ class IndexingService:
         self.db_store.resolve_pending_relationships()
         return result
 
+    def _relative_path(self, file_info: DiscoveredFile) -> str:
+        return os.path.relpath(file_info.path, self.db_store.index_root).replace(os.sep, '/')
+
+    def _is_owned_template(self, relative_path: str) -> bool:
+        return relative_path == QUERY_TEMPLATE_PATH and self.parser_registry.get_parser(REPORT_DOCUMENT) is not None
+
     def _index_file(self, file_info: DiscoveredFile) -> dict:
         """
         Index a single file.
@@ -352,12 +373,22 @@ class IndexingService:
             self._upsert_raw_file(file_info)
             return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
 
-        # Read file content
-        with open(file_info.path, 'rb') as f:
-            content = f.read()
+        relative = self._relative_path(file_info)
+        html_file = parser.language_name == 'html'
+        if html_file or self._is_owned_template(relative) or relative == APP_PATH:
+            limit = min(self.size_limit, MAX_EVIDENCE_SOURCE_BYTES) if html_file else self.size_limit
+            try:
+                content = read_file_under(self.db_store.index_root, relative, limit)
+            except UntrustedJsonError as exc:
+                self._parse_warnings.append((file_info.path, f'Source unavailable ({exc})'))
+                self._upsert_raw_file(file_info)
+                return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
+        else:
+            with open(file_info.path, 'rb') as f:
+                content = f.read()
 
         # Parse file
-        parse_result = parser.parse(file_info.path, content)
+        parse_result = parser.parse(relative if html_file else file_info.path, content)
 
         # Parse errors are non-fatal (STORY-VIA-293 AC6): record a visible warning, and keep
         # whatever symbols the partial parse recovered.
@@ -372,7 +403,7 @@ class IndexingService:
                 parse_warning_message(parse_result.parse_error, parse_result.parse_error_line),
             ))
             if not _has_entities(parse_result):
-                self._upsert_raw_file(file_info)
+                self._upsert_raw_file(file_info, rejected_content=content)
                 return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
 
         # Store in database (pass content for line offset indexing)
@@ -390,10 +421,23 @@ class IndexingService:
         Returns:
             Dict with entity counts
         """
-        file_id = self._upsert_file(file_info, parse_result)
-        self._store_symbols(file_info, parse_result)
-        if content:
-            self._index_line_offsets(file_id, content)
+        html = parse_result
+        relative = self._relative_path(file_info)
+        owned_template = self._is_owned_template(relative)
+        browser_source = relative == APP_PATH
+        if owned_template:
+            html = parse_owned_template(content)
+        atomic = owned_template or html.html_document or browser_source
+        document = self.db_store.index_document() if atomic else nullcontext()
+        with document:
+            file_id = self._upsert_file(file_info, parse_result)
+            self._store_symbols(file_info, parse_result)
+            if html.html_document and html.html_revision:
+                self._store_element_symbols(file_info, file_id, html)
+            if content:
+                self._index_line_offsets(file_id, content)
+            if browser_source:
+                self._record_app_parse(file_id, content, success=not parse_result.parse_error)
 
         return {
             'functions': len(parse_result.functions) + sum(len(c.methods) for c in parse_result.classes),
@@ -463,6 +507,22 @@ class IndexingService:
         )
         self._store_markdown_headers(file_info, parse_result)
         self._store_declares_relationships(file_info, parse_result)
+
+    def _store_element_symbols(self, file_info: DiscoveredFile, file_id: int, result) -> None:
+        self.db_store.insert_dom_document(result.html_document, file_id, result.html_revision)
+        for element in result.elements:
+            name = element.tag
+            if element.tokens:
+                kind, token = element.tokens[0]
+                name = ('#' if kind == 'id' else '.') + token
+            symbol_id = self.db_store.insert_symbol(
+                symbol_name=name, symbol_type='element', file_path=file_info.path,
+                line_number=element.line_start, line_end=element.line_end,
+                qualified_name=element.target_key, byte_offset=element.byte_offset,
+                byte_length=element.byte_length, mtime=file_info.mtime,
+                language='html', symbol_subtype=element.tag,
+            )
+            self.db_store.insert_element_metadata(symbol_id, result.html_document, element.control, element.tokens)
 
     def _store_class_symbols(self, file_info: DiscoveredFile, parse_result) -> None:
         """Insert class and method symbols."""
@@ -794,7 +854,14 @@ class IndexingService:
             pos += len(line)
         self.db_store.upsert_line_offsets(file_id, offsets)
 
-    def _upsert_raw_file(self, file_info: DiscoveredFile, *, oversized: bool = False) -> None:
+    def _record_app_parse(self, file_id: int, content: bytes | None, *, success: bool) -> None:
+        revision = source_digest(content) if content is not None and len(content) <= APP_SOURCE_LIMIT else None
+        self.db_store.set_indexed_source_digest(file_id, revision if success else None)
+        self.db_store.set_metadata(APP_PARSE_FAILURE_KEY, revision if revision and not success else '')
+
+    def _upsert_raw_file(
+        self, file_info: DiscoveredFile, *, oversized: bool = False, rejected_content: bytes | None = None,
+    ) -> None:
         """Upsert a file record without symbol data (unparsed, oversized, or error).
 
         Args:
@@ -802,19 +869,28 @@ class IndexingService:
             oversized: If True, marks the file as oversized on insert; on update, the
                        existing oversized flag is preserved and parsed is not changed.
         """
-        existing = self.db_store.get_file_by_path(file_info.path)
-        if existing:
-            self.db_store.update_file(
-                file_id=existing['id'],
-                size_bytes=file_info.size_bytes,
-                mtime=file_info.mtime,
-                parsed=None if oversized else False,
-            )
-        else:
-            self.db_store.insert_file(
-                path=file_info.path,
-                size_bytes=file_info.size_bytes,
-                mtime=file_info.mtime,
-                parsed=False,
-                oversized=oversized,
-            )
+        relative = self._relative_path(file_info)
+        browser_source = relative == APP_PATH
+        transaction = self.db_store.index_document() if browser_source else nullcontext()
+        with transaction:
+            existing = self.db_store.get_file_by_path(file_info.path)
+            if existing:
+                file_id = existing['id']
+                if existing.get('language') == 'html' or relative == QUERY_TEMPLATE_PATH:
+                    self.db_store.delete_dom_document(file_info.path)
+                self.db_store.update_file(
+                    file_id=file_id,
+                    size_bytes=file_info.size_bytes,
+                    mtime=file_info.mtime,
+                    parsed=None if oversized else False,
+                )
+            else:
+                file_id = self.db_store.insert_file(
+                    path=file_info.path,
+                    size_bytes=file_info.size_bytes,
+                    mtime=file_info.mtime,
+                    parsed=False,
+                    oversized=oversized,
+                )
+            if browser_source:
+                self._record_app_parse(file_id, rejected_content, success=False)

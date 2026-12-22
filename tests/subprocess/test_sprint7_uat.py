@@ -49,9 +49,14 @@ def indexed_project(tmp_path_factory):
 def mcp_session_snapshot(indexed_project):
     """Run all read-only MCP stdio operations in one server session, then close stdin."""
     async def _collect():
+        coverage_config = os.environ.get("COVERAGE_PROCESS_CONFIG")
         params = StdioServerParameters(
             command=sys.executable,
             args=["-m", "via", "mcp", "serve", str(indexed_project), "--no-web"],
+            # The SDK retains its default allowlist and adds the active pytest context.
+            env=(
+                {"COVERAGE_PROCESS_CONFIG": coverage_config} if coverage_config is not None else None
+            ),
         )
         async with stdio_client(params) as (read_stream, write_stream):
             async with ClientSession(read_stream, write_stream) as session:
@@ -104,24 +109,14 @@ class TestUAT72_InstallMcp:
         assert "args" in via_entry
 
 
-# ── P7-3: via mcp serve starts and handles initialize ─────────────────────
+# ── P7-3/P7-4: via mcp serve initializes, answers tool calls and closes ────
 
 class TestUAT73_McpServeStarts:
-    def test_serve_handles_initialize(self, mcp_session_snapshot):
+    def test_serve_initializes_answers_queries_and_exits_on_eof(self, mcp_session_snapshot):
         assert mcp_session_snapshot["server_info"].name == "via"
-
-    def test_serve_exits_cleanly_on_stdin_eof(self, mcp_session_snapshot):
         # stdio_client closes stdin and awaits clean server shutdown on context exit
         assert mcp_session_snapshot["exited_cleanly"] is True
-
-
-# ── P7-4: mock tools/call returns valid JSON ─────────────────────────────
-
-class TestUAT74_McpToolsCall:
-    def test_tools_call_returns_json_array(self, mcp_session_snapshot):
         assert "MyClass" in str(mcp_session_snapshot["classes_res"])
-
-    def test_tools_call_empty_query_returns_empty_array(self, mcp_session_snapshot):
         payload = json.loads(mcp_session_snapshot["empty_res"].content[0].text)
         assert payload["result"] == []
 

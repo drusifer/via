@@ -12,6 +12,7 @@ TLDR:
     file is written through `via.core.safe_write`.
 """
 
+import errno
 import json
 import math
 import os
@@ -28,6 +29,7 @@ from typing import Iterable
 from via.core.safe_display import safe_display
 from .source_roots import (
     AGENT_TOOL_DIRS,
+    HARNESS_RANGES_NAME,
     HARNESS_SETUP_NAME,
     HARNESS_WRAPPER_NAME,
     JS_NON_SOURCE_DIRS,
@@ -38,6 +40,7 @@ from via.core.safe_write import UnsafePathError, ensure_via_subdir, write_via_fi
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "js"
 SETUP_NAME = HARNESS_SETUP_NAME
 WRAPPER_NAME = HARNESS_WRAPPER_NAME
+PACKAGED_JS = (SETUP_NAME, WRAPPER_NAME, HARNESS_RANGES_NAME)
 RESULTS_NAME = "results.json"
 ROOTS_NAME = "roots.json"
 COV_DIR_NAME = "cov"
@@ -412,7 +415,7 @@ def prepare_workspace(root: Path) -> Path:
     for name in (RESULTS_NAME, ROOTS_NAME, CONFIG_NAME):
         _remove_generated(js_dir / name)
     write_via_file(root, ("js", CONFIG_NAME), config_json())
-    for name in (SETUP_NAME, WRAPPER_NAME):
+    for name in PACKAGED_JS:
         write_via_file(root, ("js", name), (DATA_DIR / name).read_bytes())
     return js_dir
 
@@ -448,14 +451,15 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
-def sweep_descendants(js_dir: Path) -> int:
+def sweep_descendants(js_dir: Path, *, env_var: str = SWEEP_ENV) -> int:
     """Kill leftover processes of this run that escaped the group (a test that `setsid`/`detached`).
 
-    Linux only: every descendant inherits `VIA_JS_OUT=<this run's .via/js>`, so scan /proc for it. Returns the number
-    killed. Best effort: unreadable entries are skipped, never an error.
+    On Linux, scan /proc for the run's inherited environment marker. Unreadable entries are skipped.
     """
-    needle = f"{SWEEP_ENV}={js_dir}".encode() + b"\0"
+    needle = b"\0" + os.fsencode(f"{env_var}={js_dir}") + b"\0"
     killed = 0
+    open_pid = getattr(os, "pidfd_open", None)
+    send_signal = getattr(signal, "pidfd_send_signal", None)
     try:
         entries = os.listdir("/proc")
     except OSError:
@@ -463,14 +467,29 @@ def sweep_descendants(js_dir: Path) -> int:
     for name in entries:
         if not name.isdigit() or int(name) == os.getpid():
             continue
+        pid = int(name)
+        pidfd = None
         try:
+            if open_pid is not None and send_signal is not None:
+                try:
+                    pidfd = open_pid(pid)
+                except OSError as exc:
+                    if exc.errno != errno.ENOSYS:
+                        continue
+            # Pin process identity before reading its marker when the kernel supports it.
             with open(f"/proc/{name}/environ", "rb") as handle:
                 data = handle.read(1 << 20)
-            if needle in data:
-                os.kill(int(name), signal.SIGKILL)
+            if needle in b"\0" + data:
+                if pidfd is None:
+                    os.kill(pid, signal.SIGKILL)
+                else:
+                    send_signal(pidfd, signal.SIGKILL)
                 killed += 1
         except OSError:
             continue
+        finally:
+            if pidfd is not None:
+                os.close(pidfd)
     return killed
 
 

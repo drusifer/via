@@ -23,6 +23,8 @@ import os
 from statistics import mean, pstdev
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
+from via.db.store import test_runner_for_language
+
 if TYPE_CHECKING:
     from via.db.store import DatabaseStore
 
@@ -355,7 +357,9 @@ def _resolve_under_root(index_root: str, rel_path: str) -> Optional[str]:
     return candidate
 
 
-def get_test_efficiency(db_store: "DatabaseStore", language: str = 'python') -> List[Dict[str, Any]]:
+def get_test_efficiency(
+    db_store: "DatabaseStore", language: str = 'python', *, runner: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """Return per-test efficiency rows with symbols_per_second, mock_call_count,
     imported_module_covered_count, mocks_only, status and language.
 
@@ -366,9 +370,10 @@ def get_test_efficiency(db_store: "DatabaseStore", language: str = 'python') -> 
     JavaScript rows carry `mock_call_count`, `imported_module_covered_count` and
     `mocks_only` as None ("not available"): mock counting is pytest-only.
     """
-    rows = db_store.get_test_efficiency_data(language)
+    runner = runner if runner is not None else test_runner_for_language(language)
+    rows = db_store.get_test_efficiency_data(language, runner=runner)
     is_python = language == 'python'
-    covered_by_file = db_store.get_test_covered_file_counts(language) if is_python else {}
+    covered_by_file = db_store.get_test_covered_file_counts(language, runner=runner) if is_python else {}
     file_cache: Dict[str, Dict[Tuple[Optional[str], str], Tuple[int, Set[str]]]] = {}
     results = []
     for row in rows:

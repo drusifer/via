@@ -148,6 +148,26 @@ def test_coverage_report_rejects_line_only_and_missing_coverage_file(tmp_path, c
     assert "--cov-branch" in capsys.readouterr().err
 
 
+def test_modern_report_accepts_imported_line_only_coverage_without_branch_diagnostics(tmp_path):
+    src = _seed_project(tmp_path)
+    data_file = tmp_path / '.coverage'
+    test_id = 'tests/test_app.py::test_fast_alpha'
+    cov_data = coverage.CoverageData(basename=str(data_file))
+    cov_data.set_context(test_id)
+    cov_data.add_lines({str(src): {2, 3}})
+    cov_data.write()
+    (tmp_path / '.via' / 'test_runs.json').write_text(json.dumps({
+        test_id: {'status': 'pass', 'duration_seconds': 0.1, 'last_run_at': '2026-12-21T00:00:00'},
+    }))
+    assert import_contexts(str(tmp_path), str(data_file)) == 0
+    for artifact in (data_file, tmp_path / 'missing.coverage'):
+        report = tmp_path / 'modern.html'
+        assert generate_coverage_report(str(tmp_path), str(report), coverage_file=str(artifact)) == 0
+        payload = json.JSONDecoder().raw_decode(report.read_text().split('const DATA = ', 1)[1])[0]
+        view = payload['coverage_projection']['selections']['symbols|all|all|captured']
+        assert (view['covered'], view['eligible'], view['totals']['tests']) == (1, 2, 1)
+
+
 def test_render_html_escapes_script_closing_tags():
     payload = {
         "generated_at": "2026-11-25 00:00 UTC",

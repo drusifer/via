@@ -29,12 +29,25 @@ class TestLanguageAdapter(ABC):
     __test__ = False
 
     language: str  # 'python' | 'javascript'
+    runner: str
     name: str  # short display name used in messages, e.g. 'JavaScript'
     label: str  # report label, e.g. 'JavaScript (vitest)'
     # What the language's symbol coverage cannot see; the report shows it next to that language's numbers.
     safety_net_note: Optional[Dict[str, Any]] = None
+    native_coverage = False
     # Shown instead of an assertion count when the language has no assertion analysis (never "0 assertions").
     assertion_note: Optional[str] = None
+
+    def production_symbols(self, store, roots=None, explicit=False):
+        """Translate the collector's source scope into indexed production targets."""
+        from via.commands.coverage_report import _production_symbol_rows
+        return _production_symbol_rows(store, self.language, roots, explicit)
+
+    def native_diagnostic(self, measurement):
+        return None
+
+    def symbol_capture_status(self, store):
+        return {}
 
     @abstractmethod
     def parse_test_id(self, test_id: str) -> Optional[Tuple[str, Optional[str], str]]:
@@ -73,12 +86,21 @@ class PythonAdapter(TestLanguageAdapter):
     """pytest / coverage.py implementation; thin wrappers over the existing functions."""
 
     language = 'python'
+    runner = 'pytest'
     name = 'Python'
     label = 'Python (pytest)'
+    native_coverage = True
 
     def parse_test_id(self, test_id):
         from via.web.api.coverage import _parse_test_nodeid
         return _parse_test_nodeid(test_id)
+
+    def native_diagnostic(self, measurement):
+        if measurement.get('stmts') is None:
+            return None
+        return {'runner': self.runner, 'language': self.language, 'label': 'coverage.py native diagnostic',
+                'statements': measurement['stmts'], 'branches': measurement['branches'],
+                'percentage': measurement['cov_pct']}
 
     def test_ast_info(self, test_id, index_root, cache):
         from via.commands.coverage_report import _lookup_test_ast_info
@@ -94,17 +116,22 @@ class PythonAdapter(TestLanguageAdapter):
 
     def test_efficiency(self, store):
         from via.web.api.coverage import get_test_efficiency
-        return get_test_efficiency(store, self.language)
+        return get_test_efficiency(store, self.language, runner=self.runner)
 
 
 class JavaScriptAdapter(TestLanguageAdapter):
     """vitest implementation, answered from the index: no AST, no branch arcs, no mock counting."""
 
     language = 'javascript'
+    runner = 'vitest'
     name = 'JavaScript'
     label = 'JavaScript (vitest)'
     safety_net_note = SAFETY_NET_NOTE
     assertion_note = 'assertion analysis: not available for JS'
+
+    def symbol_capture_status(self, store):
+        return {row['test_id']: 'measured' if row['details']['symbol_capture'] else 'not-collected'
+                for row in store.get_runner_test_runs(self.runner) if 'symbol_capture' in (row['details'] or {})}
 
     def parse_test_id(self, test_id):
         """`<test file>::<suite > ... > title>`: the title keeps its ` > ` path, there is no class."""
@@ -144,8 +171,8 @@ class JavaScriptAdapter(TestLanguageAdapter):
             return None
 
     def overlap_sets(self, data_ref):
-        """Covered production-symbol ids per JS test, from the index (only JS tests, so JS never overlaps Python)."""
-        return data_ref.get_test_covered_symbol_ids(self.language)
+        """Covered production-symbol ids per Vitest test, from the index."""
+        return data_ref.get_test_covered_symbol_ids(self.language, runner=self.runner)
 
     def module_coverage(self, data_ref, index_root, roots=None, explicit=False):
         """Symbol coverage (covered / total JS production symbols in scope); V8 offers no statement or branch denominator."""
@@ -163,7 +190,7 @@ class JavaScriptAdapter(TestLanguageAdapter):
 
     def test_efficiency(self, store):
         from via.web.api.coverage import get_test_efficiency
-        return get_test_efficiency(store, self.language)
+        return get_test_efficiency(store, self.language, runner=self.runner)
 
 
 ADAPTERS: Dict[str, Type[TestLanguageAdapter]] = {

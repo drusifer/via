@@ -15,7 +15,7 @@ import os
 import sqlite3
 from bisect import bisect_left
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Set
+from typing import TYPE_CHECKING, Any, Callable, Collection, Dict, Iterable, Set
 import argparse
 import sys
 
@@ -40,7 +40,10 @@ from via.core.untrusted_json import (
     read_file_under,
     read_regular_file,
 )
-from via.db.store import DatabaseStore
+from via.db.store import DatabaseStore, test_runner_for_language
+
+if TYPE_CHECKING:
+    from via.core.pytest_evidence import PytestEvidenceCapture
 from via.parsers.dart_parser import DartParser
 from via.parsers.javascript_parser import JavaScriptParser
 from via.parsers.markdown_parser import MarkdownParser
@@ -184,6 +187,10 @@ def _read_source(file_path: str, abs_path: Path, root: str | None) -> bytes | No
         return None
 
 
+class CoverageSourceChangedError(ValueError):
+    """A previously verified capture source no longer matches the bytes available to the linker."""
+
+
 def _link_file_covered_symbols(
     store: DatabaseStore,
     registry: ParserRegistry,
@@ -192,6 +199,7 @@ def _link_file_covered_symbols(
     get_test_symbol: Callable[[str], int],
     language: str = 'python',
     root: str | None = None,
+    expected_source: bytes | None = None,
 ) -> int:
     """Parse one file and insert `covered-by` edges for all covered symbols in it.
 
@@ -203,6 +211,8 @@ def _link_file_covered_symbols(
     is_js = language == 'javascript' and Path(file_path).is_absolute()
     abs_path = Path(file_path) if is_js else Path(file_path).resolve()
     content = _read_source(file_path, abs_path, root if is_js else None)
+    if expected_source is not None and content != expected_source:
+        raise CoverageSourceChangedError('verified coverage source changed before linking')
     if content is None:
         return 0
     parser = registry.get_parser(str(abs_path))
@@ -243,6 +253,9 @@ def link_covered_symbols(
     covered_lines_by_test: Dict[str, Dict[str, Set[int]]],
     language: str = 'python',
     root: str | None = None,
+    *,
+    runner: str | None = None,
+    expected_sources: Dict[str, bytes] | None = None,
 ) -> int:
     """Link symbols to the test(s) that cover them via `covered-by` and return the count.
 
@@ -265,23 +278,16 @@ def link_covered_symbols(
 
     def _test_symbol(test_id: str) -> int:
         if test_id not in test_symbol_ids:
-            test_symbol_ids[test_id] = store.insert_symbol(
-                symbol_name=test_id,
-                symbol_type='test',
-                file_path=TEST_SYMBOL_FILE_PATH,
-                line_number=0,
-                qualified_name=test_id,
-                byte_offset=None,
-                byte_length=None,
-                parent_name=None,
-                language=language,
+            test_symbol_ids[test_id] = store.get_or_create_test_symbol(
+                test_id, language, runner if runner is not None else test_runner_for_language(language),
             )
         return test_symbol_ids[test_id]
 
     imported = 0
     for file_path, tests_lines in lines_by_file_then_test.items():
         imported += _link_file_covered_symbols(
-            store, registry, file_path, tests_lines, _test_symbol, language, root
+            store, registry, file_path, tests_lines, _test_symbol, language, root,
+            (expected_sources or {}).get(file_path),
         )
     return imported
 
@@ -334,7 +340,10 @@ def _load_test_runs(root: Path) -> Dict[str, dict]:
     return valid
 
 
-def _import_test_runs(store: DatabaseStore, payload: Dict[str, dict], language: str = 'python') -> int:
+def _import_test_runs(
+    store: DatabaseStore, payload: Dict[str, dict], language: str = 'python',
+    *, runner: str | None = None, attested_test_ids: Collection[str] = (),
+) -> int:
     """Upsert test_runs rows from an already-validated `.via/test_runs.json` payload; return rows written."""
     return sum(
         store.upsert_test_run(
@@ -343,6 +352,8 @@ def _import_test_runs(store: DatabaseStore, payload: Dict[str, dict], language: 
             duration_seconds=run['duration_seconds'],
             last_run_at=run['last_run_at'],
             language=language,
+            runner=runner,
+            details={'requirements_attested': True} if test_id in attested_test_ids else None,
         )
         for test_id, run in payload.items()
     )
@@ -373,13 +384,17 @@ def build_registry() -> ParserRegistry:
     return registry
 
 
-def warn_if_shrunk(store: DatabaseStore, language: str, new_test_count: int) -> None:
+def warn_if_shrunk(
+    store: DatabaseStore, language: str, new_test_count: int, *, runner: str | None = None,
+) -> None:
     """Warn (don't block: shrinking a suite or a subset run is legitimate) when an import covers far fewer tests.
 
-    Scoped to *language* (ADR-29-5) so a partial run doesn't silently wipe
+    Scoped to the collector so a partial run doesn't silently wipe
     per-test data for tests that weren't included.
     """
-    previous_test_count = store.count_test_symbols(language)
+    previous_test_count = store.count_test_symbols(
+        runner=runner if runner is not None else test_runner_for_language(language),
+    )
     if previous_test_count <= 0 or new_test_count >= previous_test_count // 2:
         return
     if language == 'python':
@@ -399,7 +414,10 @@ def warn_if_shrunk(store: DatabaseStore, language: str, new_test_count: int) -> 
         )
 
 
-def import_contexts(project_root: str, data_path: str, language: str = 'python') -> int:
+def import_contexts(
+    project_root: str, data_path: str, language: str = 'python',
+    *, _pytest_evidence: 'PytestEvidenceCapture | None' = None,
+) -> int:
     """Import per-test coverage from a coverage.py context data file as `covered-by`.
 
     Breaking change from the earlier `coverage import <coverage.xml>` command:
@@ -410,8 +428,9 @@ def import_contexts(project_root: str, data_path: str, language: str = 'python')
     Also imports per-test run metadata (status/duration/last-run) from
     .via/test_runs.json if the project's conftest.py wrote one.
 
-    Stale-data clearing and the shrink warning are scoped to *language*
-    (ADR-29-5): a Python import never touches JavaScript rows and vice versa.
+    Stale-data clearing and the shrink warning are scoped to the collector.
+    Language controls source matching and selects the legacy collector.
+    Standalone imports record outcomes without attesting requirements.
     """
     root = Path(project_root).resolve()
     data_file = Path(data_path).resolve()
@@ -426,24 +445,35 @@ def import_contexts(project_root: str, data_path: str, language: str = 'python')
 
     covered_lines_by_test = _covered_lines_by_test(str(data_file))
     test_runs = _load_test_runs(root) if language == 'python' else {}  # validated before any DB write
+    attested = {
+        test_id: outcome for test_id, outcome in test_runs.items()
+        if _pytest_evidence is not None and _pytest_evidence.matches(outcome)
+    }
     registry = build_registry()
+    runner = test_runner_for_language(language)
 
     try:
         with DatabaseStore(str(db_path), str(root)) as store:
             store.initialize_schema()
-            warn_if_shrunk(store, language, len(covered_lines_by_test))
+            warn_if_shrunk(store, language, len(covered_lines_by_test), runner=runner)
 
-            # Clean up stale data of THIS language only before writing new results
-            # (cascade-deletes `covered-by` edges via the symbol_references FK), in
-            # one transaction with the new rows so a failure leaves the DB unchanged.
+            # Replace this collector's measured edges and results while keeping durable test evidence.
             try:
                 store.begin_transaction()
                 if language == 'python':
                     store.delete_symbols_by_file(COVERAGE_ARTIFACT_FILE_PATH)
-                store.delete_test_symbols(language)
-                store.clear_test_runs(language)
-                imported = link_covered_symbols(store, registry, covered_lines_by_test, language)
-                runs_imported = _import_test_runs(store, test_runs, language)
+                store.clear_runner_covered_by(runner)
+                store.clear_test_runs(runner=runner)
+                imported = link_covered_symbols(
+                    store, registry, covered_lines_by_test, language, runner=runner,
+                )
+                runs_imported = _import_test_runs(
+                    store, test_runs, language, runner=runner, attested_test_ids=attested.keys(),
+                )
+                if attested:
+                    from .requirement_evidence import record_pytest_requirements
+                    record_pytest_requirements(store, attested)
+                store.prune_runner_test_symbols(runner)
                 store.commit_transaction()
             except BaseException:
                 store.rollback_transaction()
@@ -536,6 +566,14 @@ class CoverageCommandHandler(CommandHandlerABC):
             help="Stop vitest after this many seconds (default: 600, or the VIA_JS_TIMEOUT environment variable)",
         )
         coverage_run.add_argument(
+            "--playwright", action="store_true",
+            help="Run local Playwright and report outcomes (without measuring browser code coverage)",
+        )
+        coverage_run.add_argument(
+            "--playwright-js", action="store_true",
+            help="Run Playwright with JavaScript coverage for the VIA Chromium pilot cases",
+        )
+        coverage_run.add_argument(
             "pytest_args", nargs=argparse.REMAINDER,
             help="Arguments after `--` are passed to pytest only, verbatim (e.g. -- tests/ -x)",
         )
@@ -597,6 +635,8 @@ class CoverageCommandHandler(CommandHandlerABC):
                 slow_threshold_js=args.slow_threshold_js,
                 js_args=args.js_arg or [],
                 js_timeout=args.js_timeout,
+                playwright=args.playwright,
+                playwright_js=args.playwright_js,
             )
         if cmd == 'import-contexts':
             if args.language == 'javascript':

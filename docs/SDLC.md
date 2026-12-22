@@ -8,7 +8,7 @@ ask `@Tank *devops sdlc <what and why>` — the mechanism and this document chan
 
 | | Python | JavaScript (Web UI tests) |
 |---|---|---|
-| Runtime version | `>=3.10` (developed on Python 3.13.5; CI builds on 3.12) | Node.js v24.13.0 / npm 11.21.1 |
+| Runtime version | `>=3.10` (developed on Python 3.13.5; CI builds on 3.12) | Node.js `^22.22.2`, `^24.15.0`, or `>=26.0.0`. Use Node.js 24.24.0 with npm 11.21.3 for verification. |
 | Manifest | `pyproject.toml` | `package.json` |
 | Lockfile | None — dependencies use minimum version pins in `pyproject.toml` | `package-lock.json` (committed) |
 | Package manager | `pip` inside `python3 -m venv` | `npm` |
@@ -31,7 +31,7 @@ make test
 make test-js
 ```
 
-Prerequisites not installed by `make install-dev`: `python3` (>=3.10), `node`/`npm` (for JS unit and Playwright E2E tests), `gitleaks`, and `gh` (for releases). For Playwright E2E tests (`make test-e2e`), Chromium must be installed via `npx playwright install chromium`.
+Prerequisites outside `make install-dev` include Python 3.10+, compatible Node.js and npm for JS unit and Playwright E2E tests, `gitleaks`, and `gh` for releases. To select the recommended Node.js version for a command, use `mise exec node@24.24.0 -- <command>`. For `make test-e2e`, install Chromium with `npx playwright install chromium`.
 
 ## 3. Make targets
 
@@ -72,7 +72,7 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `clean` | removes `.via/`, `.venv/`, `__pycache__`, `.pytest_cache`, `.coverage`, `htmlcov`, `coverage` | destructive clean (also removes `.venv/`) |
 | `help` | prints targets annotated with `##` | default goal |
 
-**`test-coverage` trust model and optional JS prerequisite.** `via coverage run` (and therefore `test-coverage`) executes the project's pytest and Vitest code unsandboxed with the inherited environment, so run it only on code you trust; `.via/`, `.coverage*` and Vitest output are treated as untrusted input, and the generated HTML report is a data artifact. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never execute project code. JavaScript coverage is optional: it needs Node.js on `PATH` and a local Vitest 4+ (`npm ci`; no coverage provider package is required). When either is absent the JS step is skipped with a note and the Python half still runs, so `test-coverage` stays green on a node-less host. No separate `test-coverage-js` target is provided: a forced JS-only run (`via coverage run --js-only`) errors when Node/Vitest is missing, so it is not node-less safe; use it ad hoc via `bobp make via ARGS="coverage run --js-only"` where Node is available. See [specs/test_coverage.md](specs/test_coverage.md) "Running the Full Analysis".
+**`test-coverage` trust model.** The Make target runs pytest and includes Vitest when Node.js and local Vitest 4+ are available. Managed Playwright is opt-in through `via coverage run` and also launches the configured web server. Run these commands only with trusted project tests, configuration and setup code, which execute unsandboxed with the inherited environment. VIA treats runner output, `.via/` and `.coverage*` as untrusted input. The generated HTML is a data artifact. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never execute project code. See [Running the Full Analysis](specs/test_coverage.md#running-the-full-analysis-via-coverage-run) for runner options and prerequisites.
 
 Standard targets deliberately absent:
 - `format` — formatting is handled through `make fix` (`ruff check --fix via/`).

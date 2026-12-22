@@ -41,6 +41,9 @@ class ParseResult:
     references: List["ReferenceEntity"] = field(default_factory=list)
     string_constants: List["StringConstantEntity"] = field(default_factory=list)
     links: List["LinkEntity"] = field(default_factory=list)
+    elements: List["ElementEntity"] = field(default_factory=list)
+    html_document: Optional[str] = None
+    html_revision: Optional[str] = None
     parse_error: Optional[str] = None
     parse_error_line: Optional[int] = None
 @dataclass
@@ -161,6 +164,20 @@ class LinkEntity:
     byte_length: int
     label: Optional[str] = None
     owner_name: Optional[str] = None
+
+
+@dataclass
+class ElementEntity:
+    """A single eligible HTML opening tag, with its physical source span."""
+
+    tag: str
+    target_key: str
+    line_start: int
+    line_end: int
+    byte_offset: int
+    byte_length: int
+    control: bool
+    tokens: tuple[tuple[str, str], ...]
 
 
 class ParserABC(ABC, ArgumentProvider, HelpProvider):

@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from via.commands.coverage_breadth import clean_breadth_by_lang
+from via.commands.coverage_breadth import clean_breadth_bands, clean_breadth_by_lang
+from via.commands.coverage_projection import DEFAULT_SELECTION, HISTORY_DETAIL_FIELDS
 from via.core.safe_write import UnsafePathError, write_via_file
 from via.core.untrusted_json import UntrustedJsonError, is_clean_string, load_untrusted_json
 
@@ -117,11 +118,92 @@ def _clean_snapshot(raw: Any) -> Optional[Dict[str, Any]]:
         clean = {k: v for k, v in scope.items() if k in _LANGUAGE_NAMES and is_clean_string(v, 2048)}
         if clean:
             snap['source_scope'] = clean
+    runner_results = _clean_runner_results(raw.get('runner_results'))
+    if runner_results:
+        snap['runner_results'] = runner_results
+    if common := _clean_projection(raw.get('projection')):
+        snap['projection'] = common
     return snap
+
+
+def _clean_projection(raw: Any) -> dict:
+    """Validate new metric snapshots without converting older units."""
+    if not isinstance(raw, dict) or raw.get('version') != 1 or not isinstance(raw.get('selections'), dict):
+        return {}
+    selections = {}
+    for name, row in list(raw['selections'].items())[:128]:
+        if not is_clean_string(name, 1024) or not isinstance(row, dict):
+            continue
+        key = row.get('key')
+        counts = [row.get(k) for k in ('covered', 'measured', 'eligible')]
+        if (not isinstance(key, str) or len(key) != 64 or any(c not in '0123456789abcdef' for c in key)
+                or any(type(v) is not int for v in counts) or not 0 <= counts[0] <= counts[1] <= counts[2]):
+            continue
+        state = row.get('availability')
+        if state not in ('measured', 'unavailable', 'partial', 'stale', 'empty'):
+            continue
+        percentage = row.get('percentage')
+        item = {'key': key, 'covered': counts[0], 'measured': counts[1], 'eligible': counts[2],
+                'availability': state, 'percentage': percentage if _valid_metric(percentage, rate=True) else None}
+        totals = row.get('totals')
+        if isinstance(totals, dict):
+            item['totals'] = {k: totals[k] for k in ('tests', 'duration', 'measured_tests', 'flagged', 'slow')
+                              if _valid_metric(totals.get(k))}
+        scopes = row.get('scopes')
+        if isinstance(scopes, list):
+            item['scopes'] = [{**{'runner': s['runner'], 'status': s['status']}, 'roots': [
+                root for root in s['roots'][:64] if is_clean_string(root, 1024)
+            ]} for s in scopes[:24] if isinstance(s, dict) and is_clean_string(s.get('runner'), 64)
+                and is_clean_string(s.get('status'), 32) and isinstance(s.get('roots'), list)]
+        if (bands := clean_breadth_bands(row.get('breadth'))) is not None:
+            item['breadth'] = bands
+        if (points := _compact_scatter(row.get('scatter'))) is not None:
+            item['scatter'] = points
+        files = row.get('files')
+        if isinstance(files, dict) and len(files) <= 10_000:
+            item['files'] = {path: value for path, value in files.items()
+                             if is_clean_string(path, 1024) and _valid_metric(value)}
+        graph = (row.get('targets'), row.get('covered_targets'))
+        if all(isinstance(values, list) and len(values) == count <= 10_000
+               and all(is_clean_string(key, 2048) for key in values) and len(set(values)) == count
+               for values, count in zip(graph, (counts[1], counts[0]))) and set(graph[1]).issubset(graph[0]):
+            item['targets'], item['covered_targets'] = graph
+        selections[name] = item
+    return {'version': 1, 'selections': selections} if selections else {}
 
 
 def _valid_metric(value: Any, rate: bool = False) -> bool:
     return _is_number(value) and value >= 0 and (not rate or value <= 100)
+
+
+def _clean_runner_results(value: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, dict):
+        return None
+    scope = value.get('scope')
+    count = value.get('test_count')
+    duration = value.get('duration')
+    if (
+        not isinstance(scope, list) or not 1 <= len(scope) <= 3
+        or not all(runner in ('pytest', 'vitest', 'playwright') for runner in scope)
+        or len(set(scope)) != len(scope)
+        or not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= MAX_HISTORY_ITEMS
+        or not _valid_metric(duration)
+    ):
+        return None
+    return {'scope': sorted(scope), 'test_count': count, 'duration': duration}
+
+
+def compare_runner_results(before: Any, after: Any) -> Optional[Dict[str, Any]]:
+    """Result counts and time are comparable only for identical runner scopes."""
+    if not before and not after:
+        return None
+    if not before or not after or before['scope'] != after['scope']:
+        return {'status': 'incompatible-scope'}
+    return {
+        'status': 'comparable',
+        'test_count': _delta(before['test_count'], after['test_count'], 0),
+        'duration': _delta(before['duration'], after['duration'], 4),
+    }
 
 
 def _recorded_date(recorded: Any) -> Optional[str]:
@@ -166,12 +248,17 @@ def _clean_summary(raw: Any) -> Optional[Dict[str, Any]]:
     scope = raw.get('source_scope')
     if isinstance(scope, dict):
         summary['source_scope'] = {key: scope[key] for key in _LANGUAGE_NAMES if is_clean_string(scope.get(key), 2048)}
+    runner_results = _clean_runner_results(raw.get('runner_results'))
+    if runner_results:
+        summary['runner_results'] = runner_results
     coverage = _clean_coverage_summaries(raw.get('coverage_by_lang'))
     if coverage:
         summary['coverage_by_lang'] = coverage
     points = _compact_scatter(raw.get('scatter_points')) if raw.get('scatter_complete') is not False else None
     if points is not None:
         summary['scatter_points'] = points
+    if common := _clean_projection(raw.get('projection')):
+        summary['projection'] = common
     return summary
 
 
@@ -184,17 +271,32 @@ def _compact_scatter(raw: Any) -> Optional[List[List[Any]]]:
 
 
 def _bound_scatter_history(runs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Preserve every retained summary, preferring complete point arrays from the newest runs."""
+    """Preserve summaries and reserve default chart and file detail for the latest pair."""
     retained = [dict(run) for run in runs[-MAX_RETAINED_RUNS:]]
+    preferred = []
+    optional = []
+    for offset, run in enumerate(reversed(retained)):
+        optional.append((run, ('scatter_points',)))
+        if (common := run.get('projection')) and isinstance(common.get('selections'), dict):
+            retained_scopes = {}
+            for key, row in common['selections'].items():
+                kept = dict(row)
+                for fields in HISTORY_DETAIL_FIELDS:
+                    queue = preferred if offset < 2 and key == DEFAULT_SELECTION and len(fields) == 1 else optional
+                    queue.append((kept, fields))
+                retained_scopes[key] = kept
+            run['projection'] = {'version': common['version'], 'selections': retained_scopes}
     remaining = MAX_RETAINED_SCATTER_BYTES
-    for run in reversed(retained):
-        points = run.get('scatter_points')
-        if points is not None:
-            size = len(json.dumps(points, separators=(',', ':')).encode('utf-8'))
-            if size > remaining:
-                run.pop('scatter_points')
-            else:
-                remaining -= size
+    for row, fields in preferred + optional:
+        if not all(field in row for field in fields):
+            continue
+        value = row[fields[0]] if len(fields) == 1 else [row[field] for field in fields]
+        size = len(json.dumps(value, separators=(',', ':')).encode('utf-8'))
+        if size <= remaining:
+            remaining -= size
+        else:
+            for field in fields:
+                row.pop(field)
     return retained
 
 
@@ -207,7 +309,7 @@ def _summary(snapshot: Dict[str, Any], recorded_at: Optional[str] = None) -> Dic
 
 def _summary_matches(snapshot: Dict[str, Any], summary: Dict[str, Any]) -> bool:
     """Match the authoritative latest pair without borrowing a timestamp from a different summary."""
-    keys = (*_NUMBER_FIELDS, *_COUNT_FIELDS, 'by_lang', 'source_scope')
+    keys = (*_NUMBER_FIELDS, *_COUNT_FIELDS, 'by_lang', 'source_scope', 'runner_results')
     expected = _summary(snapshot)
     return all(expected.get(key) == summary.get(key) for key in keys)
 
@@ -362,7 +464,10 @@ def _js_capture_files(js_cov_dir: Optional[Path]) -> List[Path]:
     return found
 
 
-def fingerprint(data_file: Optional[str], js_cov_dir: Optional[Path] = None) -> str:
+def fingerprint(
+    data_file: Optional[str], js_cov_dir: Optional[Path] = None, *, playwright_digest: Optional[str] = None,
+    runner_scope: Optional[List[str]] = None,
+) -> str:
     """16 hex characters over `.coverage` bytes and the JavaScript capture bytes.
 
     Without JavaScript files the value equals the pre-language fingerprint, so
@@ -377,6 +482,10 @@ def fingerprint(data_file: Optional[str], js_cov_dir: Optional[Path] = None) -> 
             _hash_file(digest, str(path))
         except OSError:
             continue
+    if isinstance(playwright_digest, str) and re.fullmatch(r'[a-f0-9]{64}', playwright_digest):
+        digest.update(b'\0playwright\0' + playwright_digest.encode('ascii'))
+        for runner in runner_scope or ():
+            digest.update(b'\0' + runner.encode('ascii'))
     return digest.hexdigest()[:16]
 
 
@@ -538,6 +647,8 @@ def update_history(
     source_scope: Optional[Dict[str, str]] = None,
     coverage_by_lang: Optional[Dict[str, Dict[str, Any]]] = None,
     breadth_by_lang: Optional[Dict[str, List[List[Any]]]] = None,
+    runner_results: Optional[Dict[str, Any]] = None,
+    projection: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Compare against the prior run idempotently (rotates the snapshot only when the fingerprint changes)."""
     state = read_state(root)
@@ -567,9 +678,15 @@ def update_history(
     }
     if breadth_by_lang is not None:
         snapshot['breadth_by_lang'] = clean_breadth_by_lang(breadth_by_lang)
+    if runner_results is not None:
+        snapshot['runner_results'] = runner_results
+    if common := _clean_projection(projection):
+        snapshot['projection'] = common
     prev = state.get('previous')
     cur = state.get('current')
     runs = _retained_runs(state)
+    if state.get('current_hash') == fingerprint_value and cur and cur.get('projection'):
+        snapshot['projection'] = cur['projection']
     if state.get('current_hash') != fingerprint_value:
         if cur:
             prev = cur
@@ -585,9 +702,10 @@ def update_history(
     elif not (cur and cur.get('scatter_points') and cur.get('file_durations')):
         state['current'] = snapshot
         _write_state(root, state)
-    elif breadth_by_lang is not None and cur.get('breadth_by_lang') != snapshot['breadth_by_lang']:
+    elif ((breadth_by_lang is not None and cur.get('breadth_by_lang') != snapshot['breadth_by_lang'])
+          or (projection is not None and cur.get('projection') != snapshot.get('projection'))):
         # Add derived bands to the same capture without rotating it or inventing a timestamp.
-        state['current'] = {**cur, 'breadth_by_lang': snapshot['breadth_by_lang']}
+        state['current'] = {**cur, **{key: snapshot[key] for key in ('breadth_by_lang', 'projection') if key in snapshot}}
         state['runs'] = _seed_pair_points(runs, state['current'], prev)
         _write_state(root, state)
 
@@ -600,6 +718,9 @@ def update_history(
         result = build_comparison(
             prev, cov_pct, kpis, flagged_count, file_durs, all_keys, covered_keys, by_lang, source_scope,
         )
+        runner_comparison = compare_runner_results(prev.get('runner_results'), runner_results)
+        if runner_comparison is not None:
+            result['runner_comparison'] = runner_comparison
     if len(runs) > 1:
         result['history'] = {
             'runs': runs[-MAX_RETAINED_RUNS:],

@@ -611,7 +611,11 @@ def test_the_efficiency_join_ignores_a_test_symbol_of_another_language(project):
     with DatabaseStore(str(project / ".via" / "index.db"), str(project)) as store:
         store.upsert_test_run("x.py::t", "pass", 1.0, "t", language="python")
         fn = store.insert_symbol("f", "function", str(project / "f.py"), 1, "f", language="python")
-        stray = store.insert_symbol("x.py::t", "test", "<test>", 0, "x.py::t", language="javascript")
+        # Re-create a legacy conflicting symbol, which the current writer rejects.
+        stray = store.conn.execute(
+            "INSERT INTO symbols (symbol_name, symbol_type, file_path, line_number, qualified_name, language, runner)"
+            " VALUES ('x.py::t', 'test', '<test>', 0, 'x.py::t', 'javascript', 'vitest')",
+        ).lastrowid
         store.insert_relationship(fn, stray, "covered-by")
 
         assert store.get_test_efficiency_data("python")[0]["covered_symbol_count"] == 0

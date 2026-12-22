@@ -26,4 +26,4 @@ How to configure and start the Model Context Protocol (MCP) server for Claude Co
 20 common developer questions answered with exact commands, troubleshooting common errors, quick command references, and legacy syntax maps.
 
 ### 8. [Test Coverage & Quality Visualization](specs/test_coverage.md)
-Running the full analysis with `via coverage run` (it runs vitest automatically when found; `--source auto` is the default, `--source .` / `--js-source .` measure the whole project), the trust model (it executes the project's own test code), JavaScript assertion smells, capturing per-test coverage (`via coverage import-contexts`), querying it via `-Vcovered-by`, and browsing it visually in the web UI's Coverage view (intensity heatmap, efficiency table, leaf drill-down).
+Run `via coverage run` for pytest and Vitest analysis, or add `--playwright` for browser outcomes or `--playwright-js` for the VIA Chromium pilot in the same report. The guide covers shared coverage filters and run comparisons, drilling down from symbols, DOM elements or requirements to their tests, and querying execution links with `-Vcovered-by`.

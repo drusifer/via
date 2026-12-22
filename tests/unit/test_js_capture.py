@@ -257,7 +257,7 @@ def _pinned():
 def test_packaged_js_matches_the_pinned_digests():
     """The packaged JS runs with project privileges, so any change must show up as a reviewed digest change."""
     pinned = _pinned()
-    actual = {n: hashlib.sha256(_data(n)).hexdigest() for n in (js_runner.SETUP_NAME, js_runner.WRAPPER_NAME)}
+    actual = {n: hashlib.sha256(_data(n)).hexdigest() for n in js_runner.PACKAGED_JS}
 
     assert actual == pinned, (
         "packaged .mjs changed; after review run `make js-pins` (new digests: "
@@ -265,7 +265,7 @@ def test_packaged_js_matches_the_pinned_digests():
     )
 
 
-@pytest.mark.parametrize("name", [js_runner.SETUP_NAME, js_runner.WRAPPER_NAME])
+@pytest.mark.parametrize("name", js_runner.PACKAGED_JS)
 def test_packaged_js_has_no_process_network_or_eval_capability(name):
     text = _data(name).decode()
 
@@ -275,19 +275,19 @@ def test_packaged_js_has_no_process_network_or_eval_capability(name):
 
 
 def test_wrapper_and_setup_contain_no_generated_content():
-    for name in (js_runner.SETUP_NAME, js_runner.WRAPPER_NAME):
+    for name in js_runner.PACKAGED_JS:
         assert not re.search(r"\{\{.*\}\}|%\(|\$\{VIA_", _data(name).decode())
     assert shutil.which("node")
 
 
-def test_setup_and_wrapper_are_declared_as_package_data():
+def test_harness_modules_are_declared_as_package_data():
     import tomllib
 
     pyproject = tomllib.loads((Path(__file__).resolve().parent.parent.parent / "pyproject.toml").read_text())
     patterns = pyproject["tool"]["setuptools"]["package-data"]["via"]
 
     assert "data/js/*.mjs" in patterns
-    assert {p.name for p in js_runner.DATA_DIR.glob("*.mjs")} == {js_runner.SETUP_NAME, js_runner.WRAPPER_NAME}
+    assert {p.name for p in js_runner.DATA_DIR.glob("*.mjs")} == set(js_runner.PACKAGED_JS)
 
 
 # --- behavioural write-surface and exclusion checks ----------------------------------------------
@@ -296,7 +296,7 @@ def test_a_run_leaves_only_the_expected_files_under_via_js(js_only):
     project, _, _ = js_only
 
     names = sorted(p.name for p in (project / ".via" / "js").iterdir())
-    assert names == sorted(["cov", "config.json", "results.json", js_runner.SETUP_NAME, js_runner.WRAPPER_NAME])
+    assert names == sorted(["cov", "config.json", "results.json", *js_runner.PACKAGED_JS])
     assert sorted(p.name for p in (project / ".via").iterdir() if p.name != "js") == []
     assert not (project / "pwn").exists()
 
@@ -311,24 +311,31 @@ def test_config_json_carries_the_single_exclusion_list(js_only):
     assert js_runner._SKIP_DIRS >= JS_NON_SOURCE_DIRS
 
 
-@pytest.mark.parametrize("dirname", ["build", "dist", "coverage"])
-def test_explicit_root_overrides_the_excluded_directory_rule(tmp_path, dirname):
+def test_explicit_roots_override_the_excluded_directory_rule(tmp_path):
     root = _tiny_project(tmp_path)
-    (root / "src" / dirname).mkdir()
-    (root / "src" / dirname / "z.js").write_text("export function z() {\n  return 3;\n}\n")
+    dirnames = ("build", "dist", "coverage")
+    for value, dirname in enumerate(dirnames, start=1):
+        source_dir = root / "src" / dirname
+        source_dir.mkdir()
+        (source_dir / "z.js").write_text(f"export function z() {{\n  return {value};\n}}\n")
     (root / "tests" / "t.test.js").write_text(
-        "import { it, expect } from 'vitest';\nimport { z } from '../src/%s/z.js';\n"
-        "it('uses z', () => { expect(z()).toBe(3); });\n" % dirname
+        "import { it, expect } from 'vitest';\n"
+        "import { z as fromBuild } from '../src/build/z.js';\n"
+        "import { z as fromDist } from '../src/dist/z.js';\n"
+        "import { z as fromCoverage } from '../src/coverage/z.js';\n"
+        "it('uses each excluded root', () => {\n"
+        "  expect([fromBuild(), fromDist(), fromCoverage()]).toEqual([1, 2, 3]);\n"
+        "});\n"
     )
 
     auto = capture(root)
     auto_files = {p for rec in read_records(root).values() for p in rec["lines"]}
-    explicit = capture(root, explicit_roots=[f"src/{dirname}"])
+    explicit = capture(root, explicit_roots=[f"src/{dirname}" for dirname in dirnames])
     explicit_files = {p for rec in read_records(root).values() for p in rec["lines"]}
 
     assert auto.ok and explicit.ok
     assert auto_files == set()  # auto mode keeps the soft rule
-    assert explicit_files == {f"src/{dirname}/z.js"}
+    assert explicit_files == {"src/build/z.js", "src/dist/z.js", "src/coverage/z.js"}
 
 
 def test_node_modules_stay_excluded_even_under_an_explicit_root(tmp_path):

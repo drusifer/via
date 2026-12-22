@@ -51,6 +51,7 @@ from .source_roots import (
 )
 
 LANGUAGE = 'javascript'
+RUNNER = 'vitest'
 FOOTER_METADATA_KEY = 'js_import_footer'  # the report shows these lines in its footer
 FOOTER_METADATA_LINES = 10
 ENV_ROOTS = 'VIA_JS_ROOTS'
@@ -526,7 +527,7 @@ def import_js_contexts(
     *explicit_roots* / *whole_project* are the run's final roots from the
     pipeline context (auto-mode capture is unpruned, so the importer applies
     them); without them `VIA_JS_ROOTS` and `roots.json` are consulted. Only
-    JavaScript data is replaced. A bundle with no valid test, or one over the
+    Vitest data is replaced. A bundle with no valid test, or one over the
     size/count caps, is rejected with the database unchanged.
     """
     root = Path(project_root).resolve()
@@ -538,6 +539,7 @@ def import_js_contexts(
     try:
         cov_dir = _check_via_dirs(root)
         capture = load_worker_files(cov_dir)
+        worker_test_ids = set(capture.records)
         results, results_reason = load_results(cov_dir.parent, root_real)
         merge_results(capture, results)
         roots = resolve_import_roots(root_real, explicit_roots, whole_project, rel_dir)
@@ -560,26 +562,29 @@ def import_js_contexts(
     try:
         with DatabaseStore(str(db_path), root_real) as store:
             store.initialize_schema()
-            _coverage.warn_if_shrunk(store, LANGUAGE, len(covered_by_test))
+            _coverage.warn_if_shrunk(store, LANGUAGE, len(covered_by_test), runner=RUNNER)
             try:
                 store.begin_transaction()
-                store.delete_test_symbols(LANGUAGE)
-                store.clear_test_runs(LANGUAGE)
+                store.clear_runner_covered_by(RUNNER)
+                store.clear_test_runs(runner=RUNNER)
                 imported = _coverage.link_covered_symbols(
-                    store, registry, covered_by_test, LANGUAGE, root=root_real
+                    store, registry, covered_by_test, LANGUAGE, root=root_real, runner=RUNNER,
                 )
                 written = sum(
                     store.upsert_test_run(
                         record.test_id, 'skip' if record.status == 'todo' else record.status,
-                        record.duration, stamp, language=LANGUAGE,
+                        record.duration, stamp, language=LANGUAGE, runner=RUNNER,
+                        details={'symbol_capture': record.test_id in worker_test_ids},
                     )
                     for record in capture.records.values()
                 )
                 if written < len(capture.records):
                     footer.append(
-                        f'{len(capture.records) - written} test id(s) ignored: already recorded for another language'
+                        f'{len(capture.records) - written} test id(s) ignored: '
+                        'already recorded for another runner or language'
                     )
                 store.set_metadata(FOOTER_METADATA_KEY, json.dumps(footer[:FOOTER_METADATA_LINES]))
+                store.prune_runner_test_symbols(RUNNER)
                 store.commit_transaction()
             except BaseException:
                 store.rollback_transaction()

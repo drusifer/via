@@ -328,19 +328,11 @@ class TestUAT68_ErrorResilience:
 class TestUAT65_GracefulShutdown:
     """AC: Ctrl-C (SIGINT) gracefully stops the watcher and exits cleanly."""
 
-    @pytest.fixture(scope="class")
-    @classmethod
-    def shutdown_run(cls, tmp_path_factory):
+    def test_sigint_prints_stopped_message_and_exits_zero(self, tmp_path_factory):
         tmp_dir = tmp_path_factory.mktemp("uat65")
         (tmp_dir / "app.py").write_text("x = 1\n")
         sess = _WatchSession(tmp_dir)
         output, returncode = sess.stop()
-        return {"output": output, "returncode": returncode}
 
-    def test_sigint_exits_zero(self, shutdown_run):
-        """AC: exits with code 0 on SIGINT."""
-        assert shutdown_run["returncode"] == 0
-
-    def test_sigint_prints_stopped_message(self, shutdown_run):
-        """AC: On Ctrl-C, prints 'Watch mode stopped.'"""
-        assert "stopped" in shutdown_run["output"].lower()
+        assert returncode == 0
+        assert "stopped" in output.lower()

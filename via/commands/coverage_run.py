@@ -13,11 +13,17 @@ TLDR:
 import json
 import os
 import re
+import secrets
+import shlex
+import shutil
+import signal
 import stat
 import subprocess  # nosec B404 - fixed argv lists with sys.executable, no shell
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import current_thread, main_thread
 from typing import Callable, Iterable
 
 from .coverage import TEST_RUNS_JSON_NAME, import_contexts, import_js_contexts
@@ -29,6 +35,9 @@ from .coverage_report import (
     generate_coverage_report,
 )
 from . import js_runner
+from .playwright_browser_coverage import BrowserSourceCapture, PILOT_DIR_ENV, PILOT_ID_ENV
+from .playwright_results import import_playwright_results, record_playwright_unavailable
+from .requirement_evidence import capture_requirement_revisions, requirement_revision_plan
 from .source_roots import (
     INDEX_ROW_LIMIT,
     MAX_ROOTS,
@@ -41,8 +50,11 @@ from .source_roots import (
 )
 from .source_roots import discover_source_packages, discover_source_packages_ex  # noqa: F401  (re-exported for callers)
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.core.pytest_evidence import PYTEST_EVIDENCE_CAPTURE_ENV, PYTEST_EVIDENCE_PLAN_ENV, PytestEvidenceCapture
 from via.core.safe_display import safe_display, safe_display_list
 from via.core.safe_write import UnsafePathError, ensure_via_dir
+from via.db.store import DatabaseStore
+from via.core.playwright_source import read_app_source
 
 AUTO_SOURCE = 'auto'
 EXIT_USAGE = 2
@@ -53,13 +65,27 @@ WHOLE_PROJECT_NOTE = (
 RUN_EPILOG = (
     "`via coverage run` now runs Vitest automatically when it finds it (opt out with --no-js).\n"
     "Arguments after `--` go to pytest only; use --js-arg for vitest.\n"
+    "Add --playwright on Linux with procfs to collect local Playwright outcomes.\n"
+    "Browser code coverage is not collected. Playwright uses the project's web server settings.\n"
     "\n"
-    "Trust model: `via coverage run` executes the project's own pytest and Vitest code\n"
-    "(conftest.py, plugins, vitest.config.*, setupFiles, tests) with your environment and\n"
+    "Trust model: `via coverage run` executes the project's own test code and configuration\n"
+    "(pytest, Vitest and opt-in Playwright) with your environment and\n"
     "without a sandbox; run it only on code you would run with pytest or npx vitest.\n"
     ".via/, .coverage* and Vitest output are produced by that code and are untrusted input.\n"
     "index, query, serve, import-contexts and report never execute project code."
 )
+PLAYWRIGHT_TIMEOUT = 600
+PLAYWRIGHT_REPORT_ENV = 'PLAYWRIGHT_JSON_OUTPUT_FILE'
+PLAYWRIGHT_REASONS = {
+    'tool-unavailable': 'local Playwright or Node is unavailable',
+    'browser-unavailable': 'the configured browser is not installed',
+    'server-setup': 'the Playwright web server could not start',
+    'run-timeout': 'the Playwright run timed out',
+    'launch-failed': 'the Playwright process could not start',
+    'incomplete-run': 'the Playwright run did not complete',
+    'ambiguous-repeat': 'repeated tests require authoritative repeat indices',
+    'unsupported-platform': 'Playwright coverage collection requires Linux with procfs',
+}
 JS_SOURCE_HELP = (
     "JS/TS roots to measure (repeatable; default auto: vitest coverage.include, tsconfig include, "
     "then the index; `.` measures the whole JS project). Auto skips agent/skill folders (a top-level "
@@ -244,13 +270,23 @@ class PipelineContext:
     js_result: js_runner.JsRunResult | None = None
     large_suite_noted: bool = False
     python_ran: bool = True  # False when pytest collected nothing and JavaScript carries the run
+    pytest_evidence: PytestEvidenceCapture | None = None
     no_js: bool = False
+    run_playwright: bool = False
+    playwright_js: bool = False
+    playwright_completed: bool = False
 
 
-def _run_child(cmd: list[str], **kwargs):
+def _run_child(cmd: list[str], *, group_timeout: float | None = None, **kwargs):
     """Run a child process after flushing our own buffered output, so the order seen on a pipe is deterministic."""
     sys.stdout.flush()
     sys.stderr.flush()
+    if group_timeout is not None:
+        proc = subprocess.Popen(cmd, start_new_session=True, **kwargs)  # nosec B603
+        try:
+            return subprocess.CompletedProcess(cmd, proc.wait(timeout=group_timeout))
+        finally:
+            js_runner._kill_group(proc)
     # argv list, sys.executable, no shell
     return subprocess.run(cmd, **kwargs)  # nosec B603
 
@@ -274,6 +310,21 @@ def _step_index(ctx: PipelineContext) -> int:
     return EXIT_SUCCESS
 
 
+def _managed_pytest_evidence(ctx: PipelineContext) -> PytestEvidenceCapture | None:
+    """Attest only a managed invocation of the reviewed project's default test suite."""
+    try:
+        env_args = shlex.split(ctx.child_env.get('PYTEST_ADDOPTS', ''))
+    except ValueError:
+        return None
+    args = [*env_args, *ctx.pytest_args]
+    suite_paths = {'tests', './tests', str(ctx.root / 'tests')}
+    if any(not re.fullmatch(r'-[qv]+|--quiet|--verbose', arg)
+           and arg.rstrip('/') not in suite_paths for arg in args):
+        return None
+    plan, revisions = requirement_revision_plan(str(ctx.root), 'pytest')
+    return PytestEvidenceCapture(secrets.token_hex(16), plan, revisions) if revisions else None
+
+
 def _step_pytest(ctx: PipelineContext) -> int:
     pytest_cmd = [
         sys.executable, "-m", "pytest", "-p", "via.pytest_plugin",
@@ -282,14 +333,23 @@ def _step_pytest(ctx: PipelineContext) -> int:
         "--cov-branch", "--cov-context=test",
         *ctx.pytest_args,
     ]
-    pytest_rc = _run_child(pytest_cmd, cwd=str(ctx.root), env=ctx.child_env).returncode
-    if pytest_rc == 5 and ctx.run_js:  # collected nothing, but JavaScript has tests: not an error
+    ctx.pytest_evidence = None
+    evidence = _managed_pytest_evidence(ctx)
+    env = dict(ctx.child_env)
+    env.pop(PYTEST_EVIDENCE_CAPTURE_ENV, None)
+    env.pop(PYTEST_EVIDENCE_PLAN_ENV, None)
+    if evidence is not None:
+        env[PYTEST_EVIDENCE_CAPTURE_ENV] = evidence.capture_id
+        env[PYTEST_EVIDENCE_PLAN_ENV] = json.dumps(evidence.plan)
+    pytest_rc = _run_child(pytest_cmd, cwd=str(ctx.root), env=env).returncode
+    if pytest_rc == 5 and (ctx.run_js or ctx.run_playwright):
         print("Note: pytest collected no tests; continuing with JavaScript only")
         ctx.python_ran = False
         return EXIT_SUCCESS
     if pytest_rc not in (0, 1):  # 1 == some tests failed; anything else is a run problem
         print(f"Error: pytest exited with code {pytest_rc}", file=sys.stderr)
         return EXIT_ERROR
+    ctx.pytest_evidence = evidence
     if pytest_rc == 1:
         print("Note: some tests failed; analysing the results anyway.")
     return EXIT_SUCCESS
@@ -339,7 +399,9 @@ def _step_vitest(ctx: PipelineContext) -> int:
 def _step_import(ctx: PipelineContext) -> int:
     if not ctx.python_ran:
         return EXIT_SUCCESS
-    return import_contexts(str(ctx.root), str(ctx.root / ".coverage"))
+    return import_contexts(
+        str(ctx.root), str(ctx.root / ".coverage"), _pytest_evidence=ctx.pytest_evidence,
+    )
 
 
 def _step_import_js(ctx: PipelineContext) -> int:
@@ -352,6 +414,92 @@ def _step_import_js(ctx: PipelineContext) -> int:
         whole_project=ctx.js_whole_project,
         rel_dir=ctx.js_plan.detection.rel_dir,
     )
+
+
+def _playwright_command(root: Path) -> list[str] | None:
+    node = shutil.which('node')
+    modules = root / 'node_modules'
+    try:
+        cli = (modules / 'playwright' / 'cli.js').resolve(strict=True)
+        cli.relative_to(root.resolve())
+        cli.relative_to(modules.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return [node, str(cli), 'test', '--reporter=json'] if node and cli.is_file() else None
+
+
+def _interrupt_playwright(signum, _frame) -> None:
+    raise SystemExit(128 + signum)
+
+
+def _run_playwright_capture(store: DatabaseStore, root: Path, *, measure_js: bool = False) -> dict:
+    if sys.platform != 'linux' or not Path('/proc/self/environ').is_file():
+        return record_playwright_unavailable(store, 'unsupported-platform')
+    cmd = _playwright_command(root)
+    if cmd is None:
+        return record_playwright_unavailable(store, 'tool-unavailable')
+    with TemporaryDirectory(prefix='via-playwright-') as private:
+        revisions = capture_requirement_revisions(str(root), 'playwright')
+        report = Path(private) / 'results.json'
+        env = dict(os.environ)
+        env.pop(PILOT_DIR_ENV, None)
+        env.pop(PILOT_ID_ENV, None)
+        browser_source = None
+        if measure_js:
+            browser_source = BrowserSourceCapture(Path(private), secrets.token_hex(16), read_app_source(root))
+            env.update({PILOT_DIR_ENV: private, PILOT_ID_ENV: browser_source.capture_id})
+        env.update({
+            PLAYWRIGHT_REPORT_ENV: str(report),
+            'TMPDIR': private,
+            'VIA_PLAYWRIGHT_DB': str(Path(private) / 'index.db'),
+            'VIA_PLAYWRIGHT_ARTIFACTS': str(Path(private) / 'ux'),
+            'VIA_PYTHON': sys.executable,
+            'PATH': os.pathsep.join([str(Path(sys.executable).parent), env.get('PATH', os.defpath)]),
+        })
+        previous = {}
+        try:
+            if current_thread() is main_thread():
+                for signum in (signal.SIGTERM, signal.SIGHUP):
+                    previous[signum] = signal.signal(signum, _interrupt_playwright)
+            child = _run_child(
+                [*cmd, '--output', str(Path(private) / 'artifacts')],
+                cwd=str(root), env=env, group_timeout=PLAYWRIGHT_TIMEOUT,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            return record_playwright_unavailable(store, 'run-timeout')
+        except OSError:
+            return record_playwright_unavailable(store, 'launch-failed')
+        finally:
+            # Playwright starts its web server and browsers in separate process groups.
+            try:
+                js_runner.sweep_descendants(report, env_var=PLAYWRIGHT_REPORT_ENV)
+            finally:
+                for signum, handler in previous.items():
+                    signal.signal(signum, handler)
+        if child.returncode in (-signal.SIGINT, -signal.SIGTERM, 130):
+            return import_playwright_results(store, report, scope='partial', selection='interrupted')
+        if child.returncode not in (0, 1):
+            return record_playwright_unavailable(store, 'launch-failed')
+        return import_playwright_results(
+            store, report, scope='complete', evidence_revisions=revisions, browser_source=browser_source,
+        )
+
+
+def _step_playwright(ctx: PipelineContext) -> int:
+    with DatabaseStore(str(ctx.root / '.via' / 'index.db'), str(ctx.root)) as store:
+        store.initialize_schema()
+        event = _run_playwright_capture(store, ctx.root, measure_js=ctx.playwright_js)
+        ctx.playwright_completed = event['status'] == 'complete'
+        if ctx.playwright_completed:
+            print(f"Imported Playwright results: {event['tests']} tests")
+            if any(row['status'] == 'fail' for row in store.get_runner_test_runs('playwright')):
+                print("Note: some Playwright tests failed; reporting their results.")
+        else:
+            reason = PLAYWRIGHT_REASONS.get(event.get('reason'), 'no valid complete results')
+            print(f"Note: Playwright did not publish a complete capture: {reason}.")
+    # Save the report even when this optional capture is unavailable.
+    return EXIT_SUCCESS
 
 
 def _scope_text(roots: list[str], whole_project: bool, requested: list[str]) -> str:
@@ -424,7 +572,7 @@ def _step_report(ctx: PipelineContext) -> int:
 Step = tuple[str, Callable[[PipelineContext], int]]
 
 
-def pipeline_steps(run_python: bool = True, run_js: bool = False) -> list[Step]:
+def pipeline_steps(run_python: bool = True, run_js: bool = False, run_playwright: bool = False) -> list[Step]:
     """The ordered, titled steps of `via coverage run` for the languages in play (numbering is computed from this list)."""
     mixed = run_python and run_js
     steps: list[Step] = [("Indexing project...", _step_index)]
@@ -438,16 +586,19 @@ def pipeline_steps(run_python: bool = True, run_js: bool = False) -> list[Step]:
         ))
     if run_js:
         steps.append(("Importing JavaScript per-test coverage...", _step_import_js))
+    if run_playwright:
+        steps.append(("Running Playwright and importing test outcomes...", _step_playwright))
     steps.append(("Generating report...", _step_report))
     return steps
 
 
-def _prepare_workspace(root: Path) -> bool:
+def _prepare_workspace(root: Path, *, clear_python: bool = True) -> bool:
     """Verify `.via` is safe and clear stale outputs before anything runs (C6/C7)."""
     try:
         ensure_via_dir(root)
-        (root / ".via" / TEST_RUNS_JSON_NAME).unlink(missing_ok=True)
-        _remove_stale_coverage_files(root)
+        if clear_python:
+            (root / ".via" / TEST_RUNS_JSON_NAME).unlink(missing_ok=True)
+            _remove_stale_coverage_files(root)
     except (UnsafePathError, OSError) as exc:
         print(f"Error: cannot prepare the project workspace: {safe_display(exc)}", file=sys.stderr)
         return False
@@ -516,7 +667,7 @@ def _nothing_to_run(plan: js_runner.JsPlan) -> str:
 
 
 def _decide_javascript(
-    root: Path, no_js: bool, forced: bool, python_found: bool,
+    root: Path, no_js: bool, forced: bool, python_found: bool, *, playwright: bool = False,
 ) -> tuple[bool, js_runner.JsPlan | None, bool] | None:
     """Detect both languages, print the `Detected:` line and notices.
 
@@ -526,21 +677,24 @@ def _decide_javascript(
     plan = js_runner.plan_javascript(root)
     run_python = not forced
     if no_js:
-        print(js_runner.detected_line(True, None))
+        run_python = not forced and (python_found or not playwright)
+        if run_python:
+            print(js_runner.detected_line(True, None))
         if plan.detection.vitest_intent:
             print(js_runner.not_run_line("disabled by --no-js"))
-        return False, plan, True
-    if forced and not plan.runnable:
+        return False, plan, run_python
+    if forced and not plan.runnable and not playwright:
         print(f"Error: {_forced_js_error(plan)}", file=sys.stderr)
         return None
     if not forced and not python_found:
-        if not plan.runnable:
+        if not plan.runnable and not playwright:
             print(js_runner.detected_line(False, plan) if plan.detection.framework else "Detected: no Python or JavaScript tests")
             print(_nothing_to_run(plan), file=sys.stderr)
             return None
         run_python = False
-    print(js_runner.detected_line(run_python, plan))
-    if not run_python and not forced:
+    if run_python or plan.runnable or not playwright:
+        print(js_runner.detected_line(run_python, plan))
+    if not run_python and not forced and plan.runnable:
         print(NO_PYTHON_NOTE)
     if plan.detection.others:
         print(
@@ -562,9 +716,11 @@ def _ignored_option_notes(no_js, no_python, sources, js_sources, js_args, js_tim
     return notes
 
 
-def _check_options(no_js: bool, no_python: bool, js_args: Iterable[str]) -> list[str] | None:
+def _check_options(
+    no_js: bool, no_python: bool, js_args: Iterable[str], *, playwright: bool = False,
+) -> list[str] | None:
     """Reject contradictory or unsafe language options (printing why); return the validated `--js-arg` list."""
-    if no_js and no_python:
+    if no_js and no_python and not playwright:
         print("Error: --no-js and --no-python skip every language; nothing to run", file=sys.stderr)
         return None
     try:
@@ -587,6 +743,8 @@ def run_pipeline(
     slow_threshold_js: float = DEFAULT_SLOW_THRESHOLD_JS,
     js_args: Iterable[str] = (),
     js_timeout: float | None = None,
+    playwright: bool = False,
+    playwright_js: bool = False,
 ) -> int:
     """Run the whole per-test coverage analysis: index, pytest and/or vitest, import, report.
 
@@ -598,7 +756,8 @@ def run_pipeline(
     makes a missing tool an error instead of a skip.
     """
     root = Path(project_root).resolve()
-    extra_js_args = _check_options(no_js, no_python, js_args)
+    playwright = playwright or playwright_js
+    extra_js_args = _check_options(no_js, no_python, js_args, playwright=playwright)
     if extra_js_args is None:
         return EXIT_ERROR
     for note in _ignored_option_notes(no_js, no_python, sources, js_sources, js_args, js_timeout, pytest_args):
@@ -610,26 +769,28 @@ def run_pipeline(
     if requested_js is None:
         return EXIT_USAGE
 
-    decision = _decide_javascript(root, no_js, forced=no_python, python_found=no_js or no_python or detect_python_tests(root))
+    python_found = not no_python and ((no_js and not playwright) or detect_python_tests(root))
+    decision = _decide_javascript(root, no_js, forced=no_python, python_found=python_found, playwright=playwright)
     if decision is None:
         return EXIT_ERROR
     run_js, plan, run_python = decision
     if run_python and not _pytest_cov_available():
         print("Error: pytest-cov is required. Install it with: pip install 'via-index[coverage]'", file=sys.stderr)
         return EXIT_ERROR
-    if not _prepare_workspace(root):
+    if not _prepare_workspace(root, clear_python=not playwright or run_python):
         return EXIT_ERROR
 
     ctx = PipelineContext(
         root, output_path, requested, slow_threshold, list(pytest_args),
         run_python=run_python, run_js=run_js, forced_js=not run_python, js_plan=plan,
         requested_js_sources=requested_js, js_args=extra_js_args, js_timeout=js_timeout,
-        slow_threshold_js=slow_threshold_js, no_js=no_js,
+        slow_threshold_js=slow_threshold_js, no_js=no_js, run_playwright=playwright,
+        playwright_js=playwright_js,
     )
-    steps = pipeline_steps(run_python=run_python, run_js=run_js)
+    steps = pipeline_steps(run_python=run_python, run_js=run_js, run_playwright=playwright)
     for number, (title, run_step) in enumerate(steps, start=1):
         print(f"[{number}/{len(steps)}] {title}", flush=True)
         rc = run_step(ctx)
         if rc != EXIT_SUCCESS:
             return rc
-    return EXIT_SUCCESS
+    return EXIT_ERROR if playwright and not ctx.playwright_completed else EXIT_SUCCESS

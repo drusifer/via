@@ -262,7 +262,8 @@ AGENT_TOOL_DIRS = frozenset({
 # the package is vendored. `js_runner.SETUP_NAME`/`WRAPPER_NAME` import these (one definition).
 HARNESS_SETUP_NAME = 'via_vitest_setup.mjs'
 HARNESS_WRAPPER_NAME = 'vitest.via.config.mjs'
-TOOL_HARNESS_FILES = frozenset({HARNESS_SETUP_NAME, HARNESS_WRAPPER_NAME})
+HARNESS_RANGES_NAME = 'via_v8_ranges.mjs'
+TOOL_HARNESS_FILES = frozenset({HARNESS_SETUP_NAME, HARNESS_WRAPPER_NAME, HARNESS_RANGES_NAME})
 MAX_PATTERNS = 64
 MAX_PATTERN_LENGTH = 256
 MAX_TSCONFIG_BYTES = 256 * 1024

@@ -100,7 +100,7 @@ def test_the_script_file_cannot_break_out_of_its_script_element():
 def test_every_element_the_script_looks_up_exists_in_the_template():
     wanted = set(re.findall(r"\$\('([A-Za-z0-9_-]+)'\)", SCRIPT_JS))
     present = set(re.findall(r'\bid="([^"]+)"', TEMPLATE_HTML))
-    created = {"empty-state"}  # built by the script itself
+    created = {"empty-state", "coverage-target-status", "coverage-test-lookup"}  # built by the script itself
 
     assert wanted - present - created == set()
     assert {"lang-filter", "lang-banners", "scope-note", "parse-warnings", "tool-footer", "filter-live"} <= present

@@ -58,6 +58,7 @@ TYPE_FLAGS: List[Flag] = [
     Flag(FlagGroup.TYPE, 'g', 'type-global', 'symbol_type', 'global', 'Globals'),
     Flag(FlagGroup.TYPE, 's', 'type-string', 'symbol_type', 'string_constant', 'String constants'),
     Flag(FlagGroup.TYPE, 'l', 'type-link', 'symbol_type', 'link', 'Links / URLs'),
+    Flag(FlagGroup.TYPE, 'e', 'type-element', 'symbol_type', 'element', 'HTML elements'),
     Flag(FlagGroup.TYPE, 'F', 'type-filepath', 'symbol_type', 'filepath', 'File paths'),
     Flag(FlagGroup.TYPE, 'N', 'type-filename', 'symbol_type', 'filename', 'File names'),
     Flag(FlagGroup.TYPE, 'H', 'type-header', 'symbol_type', 'header', 'Markdown headers'),

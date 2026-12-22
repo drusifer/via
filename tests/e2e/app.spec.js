@@ -6,11 +6,15 @@
  *
  * Scenarios: status bar, query flow, output formats, reset, error handling.
  */
-import { test, expect } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
+import { browserCoverageFixture } from './browser-coverage.js';
+
+const test = base.extend({ browserCoverage: [browserCoverageFixture, { auto: true }] });
 
 // Tracked baselines in tests/e2e/screenshots are refreshed only on request (UX_SNAPSHOTS=1, `make ux-screenshots`);
 // normal runs write to the gitignored test-results dir so the repo stays clean (fonts/data make PNGs non-deterministic).
-const UX_DIR = process.env.UX_SNAPSHOTS ? 'tests/e2e/screenshots' : 'tests/e2e/test-results/ux';
+const UX_DIR = process.env.VIA_PLAYWRIGHT_ARTIFACTS
+  || (process.env.UX_SNAPSHOTS ? 'tests/e2e/screenshots' : 'tests/e2e/test-results/ux');
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,7 +66,7 @@ test.describe('Query Flow', () => {
     await loadApp(page);
   });
 
-  test('glob query returns matching result card', async ({ page }) => {
+  test('glob query returns matching result card', async ({ page, browserCoverage }) => {
     await page.fill('#pattern', 'Calculator');
     await page.click('#run-btn');
 
@@ -70,6 +74,10 @@ test.describe('Query Flow', () => {
     await expect(cards.first()).toBeVisible({ timeout: 3_000 });
     await expect(page.locator('#result-list')).toContainText('Calculator');
     await snap(page, '02-list-results');
+    if (browserCoverage) {
+      await browserCoverage();
+      await loadApp(page);
+    }
   });
 
   test('wildcard query returns multiple results', async ({ page }) => {

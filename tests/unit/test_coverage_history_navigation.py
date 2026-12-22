@@ -4,6 +4,7 @@ import json
 
 from tests.unit.test_coverage_history_mixed import _legacy_snapshot, _run, _seed
 from via.commands import coverage_history as hist
+from via.commands.coverage_projection import projection_snapshot
 
 
 def test_history_retains_recorded_order_and_deduplicates_report_regeneration(tmp_path):
@@ -104,3 +105,46 @@ def test_malformed_retained_pair_reconstructs_authoritative_previous_without_bor
     assert result["history"]["previous_retained"] is True
     assert result["history"]["runs"][-2]["total_dur"] == 123
     assert result["history"]["runs"][-2]["recorded_at"] is None
+def test_projection_history_rejects_inconsistent_target_graph_but_keeps_counts():
+    from via.commands.coverage_history import _clean_projection
+
+    row = {'key': 'a' * 64, 'availability': 'measured', 'covered': 1, 'measured': 2, 'eligible': 2,
+           'percentage': 50, 'targets': ['a', 'b'], 'covered_targets': ['a']}
+    cases = [row, {**row, 'targets': ['a', 'a']}, {**row, 'covered_targets': ['elsewhere']},
+             {**row, 'covered_targets': []}, {**row, 'targets': None}]
+    for position, candidate in enumerate(cases):
+        validated = _clean_projection({'version': 1, 'selections': {'symbols|all|all|captured': candidate}})
+        validated = validated['selections']['symbols|all|all|captured']
+        assert (validated['covered'], validated['measured'], validated['percentage']) == (1, 2, 50)
+        assert ('targets' in validated, 'covered_targets' in validated) == (position == 0, position == 0)
+
+
+def test_projection_retains_native_size_default_comparison_before_optional_history():
+    name = 'symbols|all|all|captured'
+    cases = [{'runner': 'pytest', 'test_id': f'tests/unit/test_quality.py::test_capture[{i:04d}-{"parameter-" * 5}]'}
+             for i in range(3369)]
+    targets = [{'key': f'src/report.py:method_{i}_{"parameter_" * 10}'} for i in range(1357)]
+    selection = {
+        'key': 'a' * 64, 'availability': 'measured', 'eligible': len(targets), 'measured': len(targets),
+        'covered': 1260, 'percentage': 92.9, 'totals': {}, 'scopes': [], 'breadth': [],
+        'targets': list(range(len(targets))), 'measured_targets': list(range(len(targets))),
+        'covered_targets': list(range(1260)),
+        'scatter': [{'index': i, 'duration': 0.012345, 'covered': 12, 'flag': 'ok'} for i in range(len(cases))],
+        'files': [{'path': f'tests/unit/test_quality_{i}.py', 'dur': 1.25} for i in range(245)],
+    }
+    snapshot = projection_snapshot({'selections': {name: selection}, 'targets': {'symbols': targets}}, cases)
+    default = snapshot['selections'][name]
+    assert len(default['scatter']) == 3369
+    assert len(default['files']) == 245
+    assert ('targets' in default) == ('covered_targets' in default)
+
+    optional = [['optional-legacy-' + 'x' * 500, 1, 1, 'ok']] * len(cases)
+    older = {'projection': snapshot}
+    newer = {'projection': snapshot, 'scatter_points': optional}
+    before, after = hist._bound_scatter_history([older, newer])
+    for run in (before, after):
+        retained = run['projection']['selections'][name]
+        assert retained['scatter'] == default['scatter']
+        assert retained['files'] == default['files']
+    assert 'scatter_points' not in after
+    assert newer['scatter_points'] == optional

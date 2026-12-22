@@ -57,7 +57,7 @@
   // ---- pure helpers (unit-tested) ------------------------------------------------------------
 
   /** Own-property lookup: a payload string such as `constructor` must not reach an inherited member. */
-  const own = (table, key) => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined);
+  const own = (table, key) => (table && typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined);
 
   /** A language id from the payload, or 'python' when it is not on the allow-list. */
   const safeLang = v => (LANGS.indexOf(v) >= 0 ? v : 'python');
@@ -107,7 +107,34 @@
   const num = (v, d) => (Number.isFinite(Number(v)) && v !== null ? Number(v).toFixed(d) : '—');
   const signed = (n, unit) => `${n > 0 ? '+' : ''}${n}${unit || ''}`;
   /** The one flagged rule (server: `_counts_as_flagged`): a failed test or any quality flag, never a skipped test. */
-  const isFlagged = t => !t.skipped && (Boolean(t.failed) || (t.flag !== 'ok' && t.flag !== 'skipped'));
+  const resultOnly = t => t && ['not-collected', 'unavailable'].includes(t.coverage_status);
+  const isFlagged = t => t.runner !== 'playwright' && !resultOnly(t) && !t.skipped
+    && (Boolean(t.failed) || (t.flag !== 'ok' && t.flag !== 'skipped'));
+  const RUNNER_LABELS = { all: 'All runners', pytest: 'pytest', vitest: 'Vitest', playwright: 'Playwright' };
+  const PLAYWRIGHT_REASONS = {
+    'tool-unavailable': 'Local Playwright or Node is unavailable',
+    'browser-unavailable': 'The configured browser is unavailable',
+    'server-setup': 'The Playwright web server could not start',
+    'run-timeout': 'The Playwright run timed out',
+    'unsupported-platform': 'Playwright coverage collection requires Linux with procfs',
+    'ambiguous-repeat': 'Repeated cases need authoritative repeat indices',
+  };
+  const REQUIREMENT_STATUS = {
+    'missing-test': ['Missing test', 'b-neutral'],
+    'not-run': ['Not run', 'b-neutral'],
+    failed: ['Failed', 'b-zero'],
+    verified: ['Verified', 'b-ok'],
+  };
+
+  function browserOutcome(t) {
+    if (t.final_status === 'interrupted') return 'Interrupted';
+    if (t.outcome === 'flaky') return 'Flaky';
+    if (t.outcome === 'skipped') return 'Skipped';
+    if (t.outcome === 'expected') return t.expected_status === 'failed' ? 'Expected failure' : 'Passed';
+    if (t.final_status === 'timedOut') return 'Timed out';
+    if (t.final_status === 'passed') return 'Unexpected pass';
+    return 'Failed';
+  }
   /** Languages whose skipped tests are left out of the totals (the server's `_STATUS_AWARE`). */
   const SKIPPED_NOT_COUNTED = ['javascript'];
 
@@ -133,7 +160,7 @@
       }];
     }));
     const records = tests.map(test => ({
-      test, lang: test && typeof test === 'object' ? spectrumLang(test.lang) : null,
+      test, lang: test && typeof test === 'object' && !resultOnly(test) ? spectrumLang(test.lang) : null,
       covered: 0, files: new Set(), bookkeeping: false,
     }));
     for (const row of Array.isArray(data.symbols) ? data.symbols : []) {
@@ -276,7 +303,668 @@
 
   // ---- the report ----------------------------------------------------------------------------
 
+  function initProjectedReport(DATA, doc, win, opts) {
+    const { el, svg, badge } = builders(doc);
+    const $ = id => doc.getElementById(id);
+    const model = DATA.coverage_projection;
+    const tests = (DATA.tests || []).map((test, i) => {
+      const normalized = model.cases?.[i];
+      return normalized ? { ...test, runner: normalized[0], outcome_label: normalized[1] } : test;
+    });
+    const targets = model.targets;
+    const table = $('tests-tbody');
+    const facets = model.facets || {};
+    const kindNames = { symbols: 'Symbols', elements: 'DOM elements', requirements: 'Requirements' };
+    const kind = $('coverage-kind');
+    const runner = $('runner-filter');
+    const source = $('coverage-source');
+    const legacyRecorded = el('section', { id: 'legacy-recorded-values', 'aria-label': 'Recorded legacy values', hidden: true });
+    const caseLabel = test => test.title || test.test_id;
+    const text = (id, value) => { $(id).textContent = value; };
+    const option = (id, label) => el('option', { value: id, text: label });
+    const cells = (values, attributes = {}) => el('tr', attributes,
+      ...values.map(value => typeof value === 'object' && value !== null
+        ? el('td', {}, value) : el('td', { text: value ?? '—' })));
+    const historicalName = id => {
+      try {
+        const pair = JSON.parse(id);
+        if (Array.isArray(pair) && typeof pair[1] === 'string') return pair[1];
+      } catch { /* A prior point may use a plain test ID. */ }
+      return id;
+    };
+    const state = { kind: 'symbols', runner: 'all', lang: 'all', source: 'captured', mode: 'coverage',
+      q: '', flag: 'all', maxRows: 80, baseline: null, graph: 'after', sort: 'dur', reverse: true,
+      target: null, targetCase: null };
+    const scopes = () => state.kind === 'symbols' ? model.sources : facets[state.kind] || [];
+    const selections = model.selections;
+    const decoded = new Map();
+    const runs = (DATA.coverage?.history?.runs || []).slice(0, -1);
+    const pinned = DATA.coverage?.baseline?.snapshot;
+    const current = () => {
+      const choice = [state.kind, state.runner, state.kind === 'symbols' ? state.lang : 'all', state.source].join('|');
+      let view = own(selections, choice);
+      if (view && model.test_columns) {
+        if (!decoded.has(choice)) {
+          const metrics = model.test_metrics[view.test_metrics].map(row =>
+            Object.fromEntries(model.test_columns.map((column, i) => [column, row[i]])));
+          const scatter = metrics.filter(row => row.covered != null && Number.isFinite(tests[row.index].dur))
+            .map(row => ({ index: row.index, duration: tests[row.index].dur, covered: row.covered, flag: row.flag }));
+          decoded.set(choice, { ...view, tests: metrics, scatter });
+        }
+        view = decoded.get(choice);
+      }
+      return { choice, view };
+    };
+
+    function readHash() {
+      const params = new win.URLSearchParams(win.location.hash.slice(1));
+      state.target = null;
+      state.targetCase = null;
+      const requested = params.get('target');
+      state.kind = requested === 'symbols' || own(facets, requested) ? requested : 'symbols';
+      state.runner = model.runners.includes(params.get('runner')) ? params.get('runner') : 'all';
+      state.lang = model.languages.includes(params.get('lang')) ? params.get('lang') : 'all';
+      state.source = scopes().some(item => item.id === params.get('source')) ? params.get('source') : scopes()[0]?.id;
+    }
+
+    function writeSelection() {
+      const params = new win.URLSearchParams();
+      if (state.kind !== 'symbols') params.set('target', state.kind);
+      if (state.runner !== 'all') params.set('runner', state.runner);
+      if (state.lang !== 'all') params.set('lang', state.lang);
+      if (state.source !== scopes()[0]?.id) params.set('source', state.source);
+      const hash = params.toString();
+      try {
+        win.history.replaceState(null, '', win.location.pathname + win.location.search + (hash ? `#${hash}` : ''));
+      } catch {
+        try { win.location.hash = hash; } catch { /* Selection remains usable without history access. */ }
+      }
+    }
+
+    function selectedText(view) {
+      const name = state.kind === 'symbols' ? 'covered' : state.kind === 'elements' ? 'asserted' : 'verified';
+      if (view.availability === 'empty') return 'No eligible targets';
+      if (view.percentage == null) return `${view.eligible} eligible · ${view.availability === 'stale' ? 'Stale capture' : 'Coverage unavailable'}`;
+      const unavailable = view.eligible - view.measured;
+      return `${view.covered} of ${view.measured} ${name} (${view.percentage}%)`
+        + (unavailable ? ` · ${unavailable} eligible targets unavailable` : '');
+    }
+
+    function jump(index) {
+      if (!tests[index]) return;
+      state.q = tests[index].test_id;
+      state.flag = 'all';
+      $('search-input').value = state.q;
+      renderAudit();
+      const row = $(`test-result-${index}`);
+      if (row) {
+        row.tabIndex = -1;
+        row.focus({ preventScroll: true });
+        row.scrollIntoView?.({ block: 'center' });
+      }
+    }
+
+    function testLink(index, title) {
+      if (!Number.isInteger(index) || !tests[index]) return el('span', { text: title || 'Test unavailable' });
+      const link = el('a', { href: `#test-result-${index}`, text: title || caseLabel(tests[index]) });
+      link.addEventListener('click', event => { event.preventDefault(); jump(index); });
+      return link;
+    }
+
+    function renderTargets(view) {
+      const inventory = targets[state.kind] || [];
+      const measured = new Set(view.measured_targets);
+      const covered = new Set(view.covered_targets);
+      const search = $('sym-search').value.trim().toLowerCase();
+      const caseMap = new Map(view.tests.map(row => [row.index, row]));
+      const mode = $('coverage-target-status').value;
+      const observations = (view.evidence || []).filter(item => state.targetCase == null || item.index === state.targetCase);
+      const assertedByTest = new Set(observations.map(item => item.target));
+      const details = $('coverage-test-lookup');
+      details.hidden = state.targetCase == null;
+      text('coverage-test-label', state.targetCase == null ? '' : `Targets for ${caseLabel(tests[state.targetCase])}`);
+      const matches = view.targets.filter(index => {
+        const row = inventory[index];
+        if (!row || !`${row.path}:${row.label}`.toLowerCase().includes(search)) return false;
+        if (state.targetCase != null) {
+          const linked = state.kind === 'symbols' ? row.tests.includes(state.targetCase) : assertedByTest.has(index);
+          if (!linked) return false;
+        }
+        return mode === 'all' || (mode === 'covered' ? covered.has(index) : measured.has(index) && !covered.has(index));
+      });
+      if (!matches.includes(state.target)) state.target = matches[0];
+      text('sym-match-meta', `${matches.length} of ${view.eligible} targets · showing up to 20`);
+      $('sym-pills').replaceChildren(...matches.slice(0, 20).map(index => {
+        const item = inventory[index];
+        const status = covered.has(index) ? 'Covered' : measured.has(index) ? 'Uncovered' : 'Unavailable';
+        const b = el('button', { type: 'button', class: 'sym-pill' + (index === state.target ? ' active' : ''),
+          title: `${item.path}:${item.label}`, 'aria-pressed': String(index === state.target) }, item.label,
+        badge(status, covered.has(index) ? 'b-ok' : 'b-neutral'));
+        b.addEventListener('click', () => {
+          state.target = index;
+          renderTargets(view);
+          $('sym-pills').querySelector('[aria-pressed="true"]')?.focus();
+        });
+        return b;
+      }));
+      const target = inventory[state.target];
+      const headers = $('sym-tests-tbody').closest('table').querySelectorAll('th');
+      const headings = state.kind === 'symbols' ? ['Runner', 'Test', 'Seconds', 'Symbols', 'Assertions']
+        : ['Evidence', 'Test', 'Source', 'Line', 'Selector'];
+      headers.forEach((cell, i) => { cell.textContent = headings[i]; });
+      text('sym-summary', target ? `${target.path}${target.line ? ':' + target.line : ''} · ${target.label}` : 'No matching targets');
+      const rows = [];
+      if (target && state.kind === 'symbols') {
+        for (const index of target.tests) {
+          if (state.targetCase != null && index !== state.targetCase) continue;
+          const observation = caseMap.get(index);
+          if (!observation || observation.coverage_status !== 'measured') continue;
+          rows.push(cells([tests[index].runner, testLink(index), tests[index].dur, observation.covered, tests[index].asserts]));
+        }
+      } else if (state.kind !== 'symbols') {
+        for (const item of observations) {
+          if (item.target !== state.target && item.target != null) continue;
+          rows.push(cells([item.status, testLink(item.index, item.title), item.path, item.line, item.selector]));
+        }
+      }
+      $('sym-tests-tbody').replaceChildren(...(rows.length ? rows : [cells(['No qualifying evidence'])]));
+    }
+
+    function renderAudit() {
+      const { view } = current();
+      if (!view) return;
+      doc.querySelectorAll('#test-audit-card .chip').forEach(chip => {
+        const selected = chip.dataset.filter === state.flag;
+        chip.classList.toggle('active', selected);
+        chip.setAttribute('aria-pressed', String(selected));
+      });
+      const query = state.q.toLowerCase();
+      const byFlag = flag => view.tests.filter(row => flag === 'flagged' ? !['ok', 'skipped'].includes(row.flag)
+        : flag === 'slow-all' ? row.slow : flag === 'smelly' ? tests[row.index].smells?.length : row.flag === flag).length;
+      const keys = { 'c-flagged': 'flagged', 'c-smell': 'smelly', 'c-sl': 'slow-low',
+        'c-so': 'slow-overlap', 'c-su': 'slow-0uniq', 'c-sa': 'slow-all' };
+      Object.entries(keys).forEach(([id, flag]) => text(id, byFlag(flag)));
+      text('c-all', view.tests.length);
+      const rows = view.tests.filter(row => {
+        const test = tests[row.index];
+        if (!`${caseLabel(test)} ${test.test_id} ${test.file}`.toLowerCase().includes(query)) return false;
+        if (state.flag === 'flagged') return !['ok', 'skipped'].includes(row.flag);
+        if (state.flag === 'slow-all') return row.slow;
+        if (state.flag === 'smelly') return test.smells?.length;
+        return state.flag === 'all' || row.flag === state.flag;
+      });
+      const metric = own({ cov: 'covered', uniq: 'unique', sps: 'efficiency', overlap_pct: 'overlap' }, state.sort);
+      rows.sort((a, b) => {
+        const left = metric ? a[metric] : a[state.sort] ?? tests[a.index][state.sort];
+        const right = metric ? b[metric] : b[state.sort] ?? tests[b.index][state.sort];
+        if (metric && (!Number.isFinite(left) || !Number.isFinite(right))) {
+          return Number(!Number.isFinite(left)) - Number(!Number.isFinite(right)) || a.index - b.index;
+        }
+        const order = typeof left === 'number' && typeof right === 'number' ? left - right
+          : String(left ?? '').localeCompare(String(right ?? ''));
+        return (state.reverse ? -order : order) || a.index - b.index;
+      });
+      const shown = rows.slice(0, state.maxRows);
+      const observedCases = new Set((view.evidence || []).map(item => item.index));
+      table.replaceChildren(...shown.map(row => {
+        const test = tests[row.index];
+        const flag = own(FLAG_META, row.flag);
+        const status = row.coverage_status === 'measured' ? flag?.label || test.outcome_label || test.status
+          : test.outcome_label || test.status;
+        const name = el('div', {}, el('span', { class: 'mono', text: caseLabel(test) }),
+          el('div', { class: 'peer-hint', text: `${test.runner} · ${test.file}`
+            + (row.coverage_status && row.coverage_status !== 'measured' ? ` · Coverage ${row.coverage_status}` : '') }),
+          row.peer != null ? el('div', {}, 'Faster peer: ', testLink(row.peer)) : null);
+        if (row.covered || observedCases.has(row.index)) {
+          const link = el('button', { type: 'button', class: 'copy-btn', text: 'Find targets',
+            'aria-label': `Find targets for ${caseLabel(test)}` });
+          link.addEventListener('click', () => {
+            state.targetCase = row.index;
+            state.target = null;
+            $('coverage-target-status').value = 'all';
+            const search = $('sym-search');
+            search.value = '';
+            renderTargets(view);
+            search.focus({ preventScroll: true });
+            search.scrollIntoView?.({ block: 'center' });
+          });
+          name.appendChild(link);
+        }
+        return cells([badge(status, flag?.cls || 'b-neutral'), test.lang, name, test.dur,
+          row.covered, row.unique, row.efficiency, test.asserts,
+          row.overlap == null ? '—' : `${row.overlap}%${row.contained ? ' · contained' : ''}`],
+        { id: `test-result-${row.index}`, 'data-runner': test.runner, 'data-lang': test.lang });
+      }));
+      const shownLabel = $('shown-count');
+      shownLabel.replaceChildren(doc.createTextNode(`${shown.length} of ${rows.length} matching tests `));
+      if (shown.length < rows.length) {
+        const more = el('button', { type: 'button', text: 'Show more' });
+        more.addEventListener('click', () => { state.maxRows += 80; renderAudit(); });
+        shownLabel.appendChild(more);
+      }
+    }
+
+    function historical(choice, view) {
+      if (state.baseline === 'baseline') return pinned;
+      if (state.baseline != null) return runs[Number(state.baseline)];
+      return [...runs].reverse().find(run => own(run.projection?.selections, choice)?.key === view.key) || runs.at(-1);
+    }
+
+    function renderLegacyRecorded(snapshot) {
+      legacyRecorded.hidden = !snapshot || Boolean(snapshot.projection);
+      if (legacyRecorded.hidden) return;
+      const native = Object.entries(snapshot.coverage_by_lang || {}).flatMap(([language, entry]) => {
+        if (!Number.isFinite(entry?.cov_pct)) return [];
+        const unit = { module: 'statement/branch coverage', symbol: 'covered production symbols' }[entry.kind];
+        return unit ? [`${LANG_NAME[language] || language} ${unit}: ${num(entry.cov_pct, 1)}%`] : [];
+      });
+      if (!native.length && Number.isFinite(snapshot.cov_pct)) {
+        native.push(`Recorded coverage: ${num(snapshot.cov_pct, 1)}% (unit not recorded)`);
+      }
+      if (Number.isFinite(snapshot.total_tests)) native.push(`Recorded tests: ${snapshot.total_tests}`);
+      if (Number.isFinite(snapshot.total_dur)) native.push(`Recorded duration: ${num(snapshot.total_dur, 2)}s`);
+      const scopes = Object.entries(snapshot.source_scope || {}).map(([language, value]) =>
+        `${LANG_NAME[language] || language}: ${value}`).join(' · ');
+      legacyRecorded.replaceChildren(el('h3', { text: 'Recorded legacy values' }),
+        native.length ? el('ul', {}, ...native.map(value => el('li', { text: value })))
+          : el('p', { class: 'meta', text: 'No legacy values were retained.' }),
+        el('p', { class: 'note', text: scopes ? `Recorded source scope: ${scopes}` : 'Legacy source scope not recorded.' }));
+    }
+
+    function renderComparison(choice, view) {
+      const previous = historical(choice, view);
+      const before = own(previous?.projection?.selections, choice);
+      const compatible = before?.key === view.key;
+      const beforeControl = $('history-baseline');
+      const selectedIndex = runs.indexOf(previous);
+      beforeControl.replaceChildren(...(pinned ? [option('baseline', 'Checked-in baseline')] : []),
+        ...runs.map((run, index) => option(String(index), run.recorded_at || `Retained run ${index + 1}`)));
+      if (previous) beforeControl.value = previous === pinned ? 'baseline' : String(selectedIndex);
+      const hasHistory = Boolean(pinned || runs.length);
+      $('history-controls').hidden = !hasHistory;
+      beforeControl.parentElement.hidden = !hasHistory;
+      text('history-after', `After: ${DATA.generated_at || 'Latest capture'}`);
+      text('history-caveat', 'Comparison uses the selected target kind, source scope, runners and metric policy.');
+      text('ba-meta', compatible ? 'Comparable scope' : previous
+        ? previous.projection ? 'Before unavailable for this selection or measurement policy' : 'Legacy baseline uses different coverage units'
+        : 'First capture for this selection');
+      renderLegacyRecorded(previous);
+      $('before-after-card').style.display = '';
+      const fields = [['Coverage (%)', before?.percentage, view.percentage], ['Covered targets', before?.covered, view.covered],
+        ['Eligible targets', before?.eligible, view.eligible], ['Tests', before?.totals?.tests, view.totals.tests],
+        ['Duration (s)', before?.totals?.duration, view.totals.duration]];
+      if (state.kind === 'symbols') fields.push(['Flagged', before?.totals?.flagged, view.totals.flagged]);
+      $('ba-metrics-tbody').replaceChildren(...fields.map(([label, oldValue, value]) => cells([
+        label, compatible ? oldValue : null, value,
+        compatible && Number.isFinite(oldValue) && Number.isFinite(value) ? signed(Number((value - oldValue).toFixed(2)), '') : null,
+      ])));
+      const trend = [...runs.map(run => ({ date: run.recorded_at, value: own(run.projection?.selections, choice) })),
+        { date: DATA.generated_at, value: view }].filter(row => row.value?.key === view.key);
+      $('history-trend').hidden = !trend.length;
+      text('history-trend-title', 'Duration across comparable captures');
+      $('history-trend-data').replaceChildren(...trend.map(row => cells([
+        row.date, row.value.totals?.duration, (row.value.scopes || []).map(scope => scope.roots.join(', ')).join(' / '),
+      ])));
+      const trendChart = svg('svg', { viewBox: '0 0 500 105', width: '100%', height: 105,
+        role: 'img', 'aria-label': 'Recorded duration across comparable captures' });
+      const maximum = Math.max(1, ...trend.map(row => row.value.totals?.duration || 0));
+      const series = trend.map((row, i) => [20 + 460 * i / Math.max(1, trend.length - 1),
+        90 - 74 * (row.value.totals?.duration || 0) / maximum]);
+      trendChart.appendChild(svg('polyline', { points: series.map(point => point.join(',')).join(' '),
+        fill: 'none', stroke: 'currentColor' }));
+      series.forEach(([cx, cy]) => trendChart.appendChild(svg('circle', { cx, cy, r: 4, fill: 'currentColor' })));
+      $('history-trend-chart').replaceChildren(trendChart);
+      $('ba-files-panel').hidden = state.kind !== 'symbols';
+      const immediate = own(runs.at(-1)?.projection?.selections, choice);
+      const beforeFiles = immediate?.key === view.key && immediate.files;
+      const fileDeltas = beforeFiles ? (view.files || []).filter(row => Object.hasOwn(beforeFiles, row.path)).map(row =>
+        [row.path, beforeFiles[row.path], row.dur, Number((row.dur - beforeFiles[row.path]).toFixed(2))]) : [];
+      fileDeltas.sort((a, b) => Math.abs(b[3]) - Math.abs(a[3]));
+      $('ba-files-tbody').replaceChildren(...(fileDeltas.length ? fileDeltas.slice(0, 12).map(row => cells(row))
+        : [cells([beforeFiles ? 'No shared test files' : 'Comparable per-file history unavailable'])]));
+      const inventory = targets[state.kind] || [];
+      const afterCovered = new Set(view.covered_targets.map(index => inventory[index].key));
+      const currentTargets = new Set(view.measured_targets.map(index => inventory[index].key));
+      const earlierCovered = new Set(Array.isArray(immediate?.covered_targets) ? immediate.covered_targets : []);
+      const earlierTargets = new Set(Array.isArray(immediate?.targets) ? immediate.targets : []);
+      const graph = immediate?.key === view.key && Array.isArray(immediate.targets) && Array.isArray(immediate.covered_targets)
+        && earlierTargets.size === immediate.measured && earlierCovered.size === immediate.covered
+        && earlierTargets.size === immediate.targets.length && earlierCovered.size === immediate.covered_targets.length
+        && [...earlierCovered].every(key => earlierTargets.has(key));
+      const regressions = graph ? view.measured_targets.map(index => inventory[index]).filter(row =>
+        earlierCovered.has(row.key) && !afterCovered.has(row.key)) : [];
+      const removed = graph ? [...earlierTargets].filter(key => !currentTargets.has(key)).length : 0;
+      const added = graph ? [...currentTargets].filter(key => !earlierTargets.has(key)).length : 0;
+      $('reg-banner').style.display = regressions.length || added || removed ? '' : 'none';
+      text('reg-title', `${regressions.length} newly uncovered · ${added} added · ${removed} removed`);
+      $('reg-list').replaceChildren(...regressions.slice(0, 20).map(row => el('li', { text: `${row.path}:${row.label}` })));
+      return compatible ? before : null;
+    }
+
+    function scatterHover(graph, box, tip, locations) {
+      const hitRadius = 10;
+      let inspected;
+      const hide = () => {
+        inspected = null;
+        tip.style.display = 'none';
+      };
+      hide();
+      graph.addEventListener('pointerleave', hide);
+      graph.addEventListener('pointermove', event => {
+        const matrix = graph.getScreenCTM();
+        if (!matrix) { hide(); return; }
+        let nearest;
+        let bestDistance = hitRadius * hitRadius;
+        for (const point of locations) {
+          const dx = matrix.a * point.x + matrix.c * point.y + matrix.e - event.clientX;
+          const dy = matrix.b * point.x + matrix.d * point.y + matrix.f - event.clientY;
+          const distance = dx * dx + dy * dy;
+          if (distance <= bestDistance) {
+            nearest = point;
+            bestDistance = distance;
+          }
+        }
+        if (!nearest) { hide(); return; }
+        if (nearest !== inspected) {
+          tip.replaceChildren(el('strong', { text: nearest.label }),
+            el('div', { text: `Duration: ${nearest.duration}s · Symbols covered: ${nearest.covered} · ${nearest.signal}` }));
+          inspected = nearest;
+          tip.style.display = 'block';
+        }
+        const rect = box.getBoundingClientRect();
+        const clamp = (coordinate, length, tipLength) => Math.max(0, Math.min(coordinate, length - tipLength));
+        tip.style.left = `${clamp(event.clientX - rect.left + 12, rect.width, tip.offsetWidth)}px`;
+        tip.style.top = `${clamp(event.clientY - rect.top + 12, rect.height, tip.offsetHeight)}px`;
+      });
+    }
+
+    function renderGraphs(view, earlier) {
+      const previous = state.graph === 'before';
+      const bands = previous && earlier?.breadth ? earlier.breadth : view.breadth;
+      const historyPoints = previous && earlier?.scatter;
+      const points = historyPoints || view.scatter;
+      const missing = bands.reduce((count, band) => count + band[2], 0);
+      const breadthStatus = previous && !earlier?.breadth ? 'Before breadth unavailable. Showing After.'
+        : view.scopes.map(scope => scope.roots.join(', ')).join(' / ');
+      text('spectrum-status', [breadthStatus, missing ? `${missing} ${missing === 1 ? 'test' : 'tests'} without recorded duration` : '']
+        .filter(Boolean).join(' · '));
+      text('scatter-baseline-status', previous && !historyPoints ? 'Before scatter unavailable. Showing After.'
+        : `${previous ? 'Before' : 'After'} · ${points.length} timed measured tests`);
+      const time = state.mode === 'time';
+      const values = bands.map(row => time ? row[1] || 0 : row[0]);
+      const peak = Math.max(0, ...[...view.breadth, ...(earlier?.breadth || [])].map(row => time ? row[1] || 0 : row[0]));
+      const step = time ? (peak || 1) / 4 : Math.max(1, Math.ceil(peak / 4));
+      const max = step * 4;
+      const center = 300, halfWidth = 226, axisY = 320;
+      const pyramid = svg('svg', { viewBox: '0 0 740 354', width: '100%', height: 354,
+        class: 'spectrum-histogram', role: 'img',
+        'aria-label': `Test Pyramid, breadth score and ${time ? 'recorded seconds' : 'test count'} per band` });
+      const rule = (x1, y1, x2, y2, color) =>
+        svg('line', { x1, y1, x2, y2, stroke: color });
+      const scaleText = (x, y, label) => svg('text', {
+        x, y, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor',
+      }, label);
+      pyramid.appendChild(rule(center - halfWidth, axisY, center + halfWidth, axisY, 'currentColor'));
+      for (let tick = -4; tick <= 4; tick++) {
+        const x = center + halfWidth * tick / 4;
+        const value = Math.abs(tick) * step;
+        pyramid.appendChild(rule(x, 17, x, axisY - 1, 'var(--border, #cbd5e1)'));
+        pyramid.appendChild(rule(x, axisY, x, axisY + 5, 'currentColor'));
+        pyramid.appendChild(scaleText(x, axisY + 17, time ? num(value, 2) : value));
+      }
+      pyramid.appendChild(scaleText(center, axisY + 31, time ? 'Recorded seconds per band' : 'Tests per band'));
+      pyramid.appendChild(scaleText(34, 11, 'Breadth'));
+      [...bands].reverse().forEach(([count, seconds, unrecorded], index) => {
+        const amount = values[values.length - 1 - index];
+        const width = 2 * halfWidth * amount / max;
+        const y = 17 + 15 * index;
+        const bandLabel = `${95 - 5 * index}–${100 - 5 * index}`;
+        const metric = time ? (seconds == null ? 'Duration unavailable' : `${num(amount, 3)}s`) : `${count} tests`;
+        const label = metric + (unrecorded ? ` · ${unrecorded} without duration` : '');
+        pyramid.appendChild(scaleText(34, y + 10, bandLabel));
+        const rectangle = svg('rect', { x: center - width / 2, y, width, height: 12, fill: '#3571b8' },
+          svg('title', {}, `${bandLabel}: ${label}`));
+        pyramid.appendChild(rectangle);
+        if (amount || unrecorded || time && seconds == null) pyramid.appendChild(svg('text', {
+          x: center + halfWidth + 12, y: y + 10, 'font-size': 10, fill: 'currentColor',
+        }, label));
+      });
+      $('spectrum-content').replaceChildren(pyramid);
+      const graph = svg('svg', { viewBox: '0 0 720 280', width: '100%', height: 280, role: 'img',
+        'aria-label': 'Duration versus distinct covered production symbols' });
+      const maxDuration = Math.log1p(1000 * Math.max(0.01, ...view.scatter.map(p => p.duration),
+        ...(earlier?.scatter || []).map(p => p[1])));
+      const maxCovered = Math.max(1, ...view.scatter.map(p => p.covered), ...(earlier?.scatter || []).map(p => p[2]));
+      graph.appendChild(svg('path', { d: 'M48 18V236H690', stroke: 'currentColor', fill: 'none' }));
+      graph.appendChild(svg('text', { x: 390, y: 261, 'text-anchor': 'middle', fill: 'currentColor' }, 'Recorded duration (log scale)'));
+      graph.appendChild(svg('text', { x: 14, y: 26, fill: 'currentColor' }, maxCovered));
+      graph.appendChild(svg('text', { x: 21, y: 236, fill: 'currentColor' }, '0'));
+      const locations = [];
+      for (const point of points) {
+        const duration = historyPoints ? point[1] : point.duration;
+        const covered = historyPoints ? point[2] : point.covered;
+        const flag = historyPoints ? point[3] : point.flag;
+        const label = historyPoints ? historicalName(point[0]) : caseLabel(tests[point.index]);
+        const style = own(FLAG_META, flag) || FLAG_META.ok;
+        const x = 48 + 624 * Math.log1p(1000 * duration) / maxDuration;
+        const y = 236 - 208 * covered / maxCovered;
+        locations.push({ x, y, label, duration, covered, signal: style.label });
+        const dot = svg('circle', { cx: x, cy: y, r: 2.6, fill: style.color,
+          stroke: flag === 'failed' ? '#111827' : null });
+        if (!historyPoints) dot.addEventListener('click', () => jump(point.index));
+        graph.appendChild(dot);
+      }
+      const box = $('scatter-box');
+      const tip = $('scatter-tip');
+      tip.setAttribute('role', 'tooltip');
+      box.replaceChildren(graph, tip);
+      scatterHover(graph, box, tip, locations);
+      const present = new Set(points.map(point => historyPoints ? point[3] : point.flag));
+      const legend = box.parentElement.querySelector('.legend');
+      legend.replaceChildren(...Object.entries(FLAG_META).filter(([flag]) => present.has(flag)).map(([flag, style]) =>
+        el('span', { class: 'legend-item' }, el('span', { class: 'dot', 'aria-hidden': 'true',
+          style: `background:${style.color}${flag === 'failed' ? ';box-shadow:0 0 0 1px #111827' : ''}` }), style.label)));
+    }
+
+    function renderToolFooter(view) {
+      const selected = new Set(view.tests.map(row => tests[row.index].runner));
+      view.scopes.forEach(scope => { if (scope.runner !== 'all') selected.add(scope.runner); });
+      const tools = [...selected].map(id => {
+        const recorded = (DATA.languages || []).find(entry => entry.runner === id
+          || entry.label?.toLowerCase().endsWith(`(${id.toLowerCase()})`));
+        return `${RUNNER_LABELS[id] || id} (${recorded?.tool_version || 'version not recorded'})`;
+      });
+      text('tool-footer', `Tools for this selection: ${tools.join(' · ') || 'none recorded'}`);
+    }
+
+    function renderAll() {
+      const { choice, view } = current();
+      if (!view) return;
+      const code = state.kind === 'symbols';
+      kind.value = state.kind;
+      runner.value = state.runner;
+      source.replaceChildren(...scopes().map(scope => option(scope.id, scope.label)));
+      source.value = state.source;
+      $('lang-filter-row').hidden = !code || model.languages.length < 2;
+      doc.querySelectorAll('#lang-filter [data-lang]').forEach(button => {
+        const id = button.dataset.lang;
+        const langView = selections[`symbols|${state.runner}|${id}|${state.source}`];
+        button.hidden = !langView;
+        button.setAttribute('aria-pressed', String(id === state.lang));
+        button.textContent = `${LANG_NAME[id] || (id === 'all' ? 'All' : id)} (${langView?.totals.tests || 0})`;
+      });
+      text('filter-live', `${view.totals.tests} tests in the selected cohort`);
+      text('runner-totals', `${view.totals.tests} outcomes · ${num(view.totals.duration, 3)}s recorded`);
+      const captureStates = (model.capture_notes || []).filter(note => state.runner === 'all' || note.runner === state.runner);
+      $('coverage-capture-status').hidden = !captureStates.length;
+      text('coverage-capture-status', captureStates.map(note => note.text).join(' · '));
+      text('coverage-measurement', selectedText(view));
+      const policies = new Set(view.scopes.map(scope => scope.threshold).filter(Number.isFinite));
+      text('coverage-scope', `${scopes().find(scope => scope.id === state.source)?.label || ''} · `
+        + view.scopes.map(scope => `${RUNNER_LABELS[scope.runner] || scope.runner}: ${scope.roots.join(', ')} (${scope.status})`).join(' · ')
+        + (code && policies.size === 1 ? ` · Slow threshold ${[...policies][0]}s` : ''));
+      doc.querySelectorAll('[data-code-coverage]').forEach(node => { node.hidden = !code; });
+      $('symbol-lookup-card').hidden = false;
+      $('coverage-safety-legacy').hidden = true;
+      $('overlap-note').hidden = code;
+      if (!code) text('overlap-note', 'Coverage, unique symbols, efficiency and overlap apply to Symbols.');
+      doc.querySelectorAll('#test-audit-card .chip').forEach(chip => {
+        chip.hidden = !code && !['flagged', 'all'].includes(chip.dataset.filter);
+      });
+      const previous = renderComparison(choice, view);
+      $('graph-view-controls').hidden = !code;
+      $('scatter-mode-toggle').style.display = code ? '' : 'none';
+      $('spectrum-controls').hidden = !code;
+      for (const [id, dimension, value] of [
+        ['scatter-mode-toggle', 'mode', state.graph], ['spectrum-controls', 'spectrumMode', state.mode],
+      ]) {
+        $(id).querySelectorAll('button').forEach(button => {
+          const selected = button.dataset[dimension] === value;
+          button.classList.toggle('active', selected);
+          button.setAttribute('aria-pressed', String(selected));
+        });
+      }
+      if (code) {
+        $('kpi-grid').replaceChildren(...[
+          ['Outcomes', view.totals.tests], ['Measured tests', view.totals.measured_tests],
+          ['Coverage', view.percentage == null ? '—' : `${view.percentage}%`],
+          ['Recorded time', `${num(view.totals.duration, 2)}s`], ['Flagged', view.totals.flagged],
+        ].map(([label, value]) => el('div', { class: 'kpi' }, el('div', { class: 'kpi-label', text: label }),
+          el('div', { class: 'kpi-value', text: value }))));
+        const diagnostics = (model.diagnostics || []).filter(diagnostic =>
+          (state.runner === 'all' || state.runner === diagnostic.runner)
+          && (state.lang === 'all' || state.lang === diagnostic.language));
+        if (state.source === 'captured' && diagnostics.length) {
+          $('overlap-note').hidden = false;
+          text('overlap-note', diagnostics.map(diagnostic => `${diagnostic.label}: ${diagnostic.statements} statements, ${diagnostic.branches} branches, ${diagnostic.percentage}% recorded.`).join(' '));
+        }
+        $('files-tbody').replaceChildren(...view.files.slice(0, 25).map(row => cells([
+          row.path, (row.languages || []).map(lang => LANG_NAME[lang] || lang).join(' / '), num(row.dur, 2),
+          row.tests, row.measured ? num(row.cover_sum / row.measured, 1) : null,
+          row.measured ? row.unique_sum : null, row.measured ? row.zero : null, row.flagged,
+        ])));
+        renderGraphs(view, previous);
+      }
+      renderTargets(view);
+      renderAudit();
+      renderToolFooter(view);
+    }
+
+    const coverageSection = $('coverage-section');
+    const auditCard = $('test-audit-card');
+    const lookup = $('symbol-lookup-card');
+    const historyControls = $('history-controls');
+    const graphControls = $('graph-view-controls');
+    $('report-scope-filters').append($('lang-filter-row'), $('runner-filter-row'),
+      coverageSection.querySelector('.controls'));
+    $('report-chart-filters').append(graphControls, historyControls.querySelector('.controls'));
+    graphControls.style.marginBottom = '';
+    historyControls.classList.remove('card');
+    $('before-after-card').querySelector('.section-head').after(historyControls);
+    $('report-filters').hidden = false;
+    coverageSection.hidden = false;
+    auditCard.after(coverageSection);
+    coverageSection.appendChild(lookup);
+    lookup.querySelector('h2').hidden = true;
+    $('runner-filter-row').hidden = false;
+    text('lang-filter-label', 'Source language');
+    const langFilter = $('lang-filter');
+    for (const language of model.languages) {
+      if (![...langFilter.querySelectorAll('[data-lang]')].some(button => button.dataset.lang === language)) {
+        langFilter.appendChild(el('button', { type: 'button', class: 'seg-btn', 'data-lang': language }));
+      }
+    }
+    text('gen-meta', DATA.generated_at || '');
+    const notes = model.notes || [];
+    $('parse-warnings').hidden = !notes.length;
+    text('parse-warnings', notes.join(' · '));
+    const scopeStatus = el('select', { id: 'coverage-target-status', 'aria-label': 'Filter targets by coverage status' },
+      option('all', 'All targets'), option('covered', 'Covered targets'), option('gaps', 'Uncovered targets'));
+    $('sym-search').after(scopeStatus);
+    const clearCase = el('button', { type: 'button', class: 'copy-btn', text: 'Clear test lookup' });
+    clearCase.addEventListener('click', () => {
+      state.targetCase = null;
+      renderTargets(current().view);
+      $('sym-search').focus();
+    });
+    $('sym-pills').before(el('div', { id: 'coverage-test-lookup', class: 'controls', hidden: true },
+      el('span', { id: 'coverage-test-label', class: 'meta', role: 'status' }), clearCase));
+    $('sym-search').placeholder = 'Find a target by name or source path';
+    const filesCard = $('files-tbody').closest('.card');
+    filesCard.querySelector('h2').textContent = 'Test files by recorded duration and coverage';
+    filesCard.querySelector('.section-head .meta').textContent = 'Top 25 files by summed per-test duration';
+    text('ba-title', 'Before vs. After');
+    $('ba-metrics-tbody').closest('.tbl-wrap').after(legacyRecorded);
+    $('coverage-spectrum').querySelector('h2').textContent = 'Test Pyramid · Coverage breadth distribution';
+    $('coverage-spectrum').querySelector('p.note').textContent = 'Passing measured tests in the selected cohort, grouped by breadth.';
+    $('scatter-box').nextElementSibling.textContent = 'Duration uses a logarithmic scale. Before and After share the same bounds. Hover a point to inspect it, or select an After point to open its audit row.';
+    const playbook = $('agent-instructions');
+    playbook.querySelector('[data-legacy-overlap]').replaceChildren(el('strong', { text: 'Contained coverage' }),
+      ' means the faster peer covered every selected symbol this test covered. The tests have comparable source inventories. Check their assertions before merging or deleting either test.');
+    playbook.querySelector('[data-legacy-lookup]').textContent = 'target lookup in Coverage';
+    playbook.querySelector('[data-legacy-duplicate]').textContent =
+      'Matching symbol coverage supports the review. Verify that the tests make equivalent assertions.';
+    const guidance = [...playbook.querySelectorAll('li')];
+    const containedPair = guidance.find(item => item.textContent.startsWith('Apply Merge Test Method to a SUB pair:'));
+    if (containedPair) containedPair.querySelector('strong').textContent = 'Apply Merge Test Method to a contained pair:';
+    const zeroCoverage = guidance.find(item => item.textContent.includes('Confirm whether production code runs'));
+    if (zeroCoverage) zeroCoverage.replaceChildren(el('strong', { text: 'SLOW + 0 COV' }),
+      ' — Confirm the case has a measurement for the selected scope. Check process boundaries, source eligibility, and awaited work before changing assertions.');
+    const verify = guidance.find(item => item.textContent.includes('At a verification checkpoint'));
+    if (verify) verify.replaceChildren('At a verification checkpoint, run ', el('code', { text: 'via coverage run' }),
+      ' for pytest and Vitest, or ', el('code', { text: 'via coverage run --playwright-js' }),
+      ' to also collect managed Chromium results and the browser JavaScript pilot. Compare equivalent report scopes.');
+    $('copy-playbook-btn').addEventListener('click', async event => {
+      try {
+        await win.navigator.clipboard.writeText(playbook.textContent);
+        event.target.textContent = 'Copied!';
+      } catch {
+        event.target.textContent = 'Copy unavailable';
+      }
+    });
+    kind.replaceChildren(...['symbols', ...Object.keys(facets)].map(id => option(id, kindNames[id] || id)));
+    runner.replaceChildren(option('all', 'All runners'), ...model.runners.map(id => option(id, RUNNER_LABELS[id] || id)));
+    if (pinned) state.baseline = 'baseline';
+    const choose = fn => { fn(); state.target = null; state.targetCase = null; state.maxRows = 80; writeSelection(); renderAll(); };
+    kind.addEventListener('change', () => choose(() => {
+      state.kind = kind.value;
+      state.source = scopes()[0]?.id;
+      state.flag = 'all';
+    }));
+    runner.addEventListener('change', () => choose(() => { state.runner = runner.value; }));
+    source.addEventListener('change', () => choose(() => { state.source = source.value; }));
+    win.addEventListener('hashchange', () => { readHash(); renderAll(); });
+    doc.querySelectorAll('#lang-filter [data-lang]').forEach(button => button.addEventListener('click', () =>
+      choose(() => { state.lang = button.dataset.lang; })));
+    $('sym-search').addEventListener('input', () => renderTargets(current().view));
+    scopeStatus.addEventListener('change', () => renderTargets(current().view));
+    $('search-input').addEventListener('input', event => { state.q = event.target.value; state.maxRows = 80; renderAudit(); });
+    $('history-baseline').addEventListener('change', event => { state.baseline = event.target.value; renderAll(); });
+    doc.querySelectorAll('#scatter-mode-toggle [data-mode]').forEach(button => button.addEventListener('click', () => {
+      state.graph = button.dataset.mode;
+      renderAll();
+    }));
+    doc.querySelectorAll('#spectrum-controls button').forEach(button => button.addEventListener('click', () => {
+      state.mode = button.dataset.spectrumMode;
+      renderAll();
+    }));
+    doc.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+      state.flag = chip.dataset.filter;
+      renderAll();
+    }));
+    doc.querySelectorAll('th[data-sort]').forEach(header => header.addEventListener('click', () => {
+      state.reverse = state.sort === header.dataset.sort ? !state.reverse : true;
+      state.sort = header.dataset.sort;
+      renderAudit();
+    }));
+    readHash();
+    if (!(opts && opts.deferRender === true)) renderAll();
+    return { state, renderAll, setLang: lang => choose(() => { state.lang = lang; }),
+      units: { renderTests: renderAudit, renderLookup: () => renderTargets(current().view) } };
+  }
+
   function initReport(DATA, doc, win, opts) {
+    if (DATA.coverage_projection?.version === 1) return initProjectedReport(DATA, doc, win, opts);
     const { el, svg, badge } = builders(doc);
     const $ = id => doc.getElementById(id);
     const clear = node => { while (node.firstChild) node.removeChild(node.firstChild); return node; };
@@ -288,6 +976,12 @@
 
     const k0 = DATA.kpis || {};
     const tests = (DATA.tests || []).map(t => ({ ...t, lang: safeLang(t.lang) }));
+    const testRowIds = new Map(tests.map((test, index) => [test.test_id, `test-result-${index}`]));
+    const codeTests = tests.filter(t => !resultOnly(t));
+    const codeAvailable = DATA.coverage_status !== 'not-collected';
+    const runnerSummary = DATA.runner_summary || null;
+    const browserCapture = runnerSummary && own(runnerSummary, 'playwright');
+    const runnerFilter = $('runner-filter');
     const files = (DATA.files || []).map(f => ({ ...f, lang: safeLang(f.lang) }));
     const kpisByLang = DATA.kpis_by_lang || { python: k0 };
     const cov = DATA.coverage || {};
@@ -304,7 +998,7 @@
       slow_threshold: k0.slow_threshold,
     }]).filter(l => LANGS.indexOf(l.id) >= 0);
     const entryOf = id => languages.find(l => l.id === id) || null;
-    const available = languages.map(l => l.id);
+    const available = [...new Set([...languages.map(l => l.id), ...tests.map(t => t.lang)])];
     const spectra = new Map(buildCoverageSpectrum(DATA).map(panel => [panel.lang, panel]));
     let spectrumMode = 'coverage';
     let comparisonView = 'after';
@@ -327,13 +1021,16 @@
     const regsFor = lang => regs.filter(r => regLang(r) === lang);
     const regsInView = () => regs.filter(r => state.lang === 'all' || regLang(r) === state.lang);
 
-    const state = { lang: 'all', flag: 'flagged', q: '', sort: { col: 'dur', dir: -1 }, focusEmpty: false };
+    const state = {
+      lang: 'all', runner: 'all', flag: runnerSummary ? 'all' : 'flagged',
+      q: '', sort: { col: 'dur', dir: -1 }, focusEmpty: false,
+    };
 
     const inView = lang => state.lang === 'all' || state.lang === lang;
-    const viewTests = () => tests.filter(t => inView(t.lang));
+    const viewTests = () => tests.filter(t => inView(t.lang) && (state.runner === 'all' || state.runner === t.runner));
     /** `13 tests`, or `13 tests (1 skipped)` when skipped tests are outside the total so it still adds up to the All filter count. */
     const testsLabel = () => {
-      const uncounted = tests.filter(t => t.skipped && SKIPPED_NOT_COUNTED.indexOf(t.lang) >= 0).length;
+      const uncounted = codeTests.filter(t => t.skipped && SKIPPED_NOT_COUNTED.indexOf(t.lang) >= 0).length;
       const total = `${Number(k0.total_tests || 0).toLocaleString()} tests`;
       return uncounted ? `${total} (${uncounted} skipped)` : total;
     };
@@ -352,7 +1049,9 @@
       const modes = DATA.overlap_modes && multi
         ? Object.entries(DATA.overlap_modes).map(([l, m]) => `${m} (${nameOf(safeLang(l))})`).join(', ')
         : DATA.overlap_mode;
-      $('gen-meta').textContent = `Generated ${DATA.generated_at} • ${testsLabel()} • ${k0.total_dur}s total • overlap: ${modes}`;
+      $('gen-meta').textContent = codeAvailable
+        ? `Generated ${DATA.generated_at} • ${testsLabel()}${runnerSummary ? ' with code metrics' : ''} • ${k0.total_dur}s total • overlap: ${modes}`
+        : `Generated ${DATA.generated_at} • Code coverage not collected`;
       const scope = DATA.source_scope && Object.keys(DATA.source_scope).length ? DATA.source_scope : null;
       let text = null;
       if (scope) {
@@ -394,13 +1093,18 @@
     // ---- language filter -----------------------------------------------------------------------
 
     function counts() {
-      const c = { all: tests.length, python: 0, javascript: 0 };
-      tests.forEach(t => { c[t.lang] += 1; });
+      const c = { all: 0, python: 0, javascript: 0 };
+      tests.forEach(t => {
+        if (state.runner === 'all' || state.runner === t.runner) {
+          c[t.lang] += 1;
+          c.all += 1;
+        }
+      });
       return c;
     }
 
     function renderFilterButtons() {
-      $('lang-filter-row').hidden = !multi;
+      $('lang-filter-row').hidden = available.length < 2;
       const c = counts();
       doc.querySelectorAll('#lang-filter [data-lang]').forEach(btn => {
         const lang = btn.getAttribute('data-lang');
@@ -413,7 +1117,128 @@
 
     function announce() {
       const n = viewTests().length;
-      $('filter-live').textContent = `Showing ${n} ${n === 1 ? 'test' : 'tests'}: ${FILTER_LABEL[state.lang]}`;
+      $('filter-live').textContent = `Showing ${n} ${n === 1 ? 'test' : 'tests'}: ${FILTER_LABEL[state.lang]}`
+        + (runnerSummary ? ` · ${RUNNER_LABELS[state.runner]}` : '');
+    }
+
+    function renderRunnerSummary() {
+      if (!runnerSummary) return;
+      const rows = viewTests();
+      const outcomes = new Map();
+      let seconds = 0;
+      rows.forEach(t => {
+        const outcome = t.runner === 'playwright' ? browserOutcome(t).toLowerCase() : ({ pass: 'passed', fail: 'failed', skip: 'skipped', error: 'error' })[t.status];
+        if (outcome) outcomes.set(outcome, (outcomes.get(outcome) || 0) + 1);
+        seconds += t.dur;
+      });
+      const counts = [...outcomes].map(([label, count]) => `${count} ${label}`);
+      $('runner-totals').textContent = [`${rows.length} tests`, `${num(seconds, 3)}s recorded`, ...counts].join(' · ');
+      const freshness = $('playwright-freshness');
+      const showBrowser = browserCapture && inView('javascript') && ['all', 'playwright'].includes(state.runner);
+      freshness.hidden = !showBrowser;
+      if (showBrowser) {
+        const { published, latest } = browserCapture;
+        const parts = [published
+          ? `Playwright last complete capture: ${published.tests} tests · ${published.started_at}`
+          : 'Playwright has no complete capture'];
+        if (latest && latest.status === 'partial') parts.push(`Latest partial capture: ${latest.selection} (${latest.tests} observed)`);
+        if (latest && latest.status === 'rejected') parts.push(`Latest attempt: ${own(PLAYWRIGHT_REASONS, latest.reason) || 'No valid results'}`);
+        freshness.textContent = parts.join('. ');
+      }
+      const comparison = cov.runner_comparison;
+      const note = $('runner-history-note');
+      note.hidden = !comparison || state.runner !== 'all' || state.lang !== 'all';
+      if (!note.hidden) {
+        note.textContent = comparison.status === 'comparable'
+          ? `Compared with the previous result set: ${signed(comparison.test_count.delta, '')} tests · ${signed(comparison.duration.delta, 's')} recorded`
+          : 'Result totals are not compared because the runner scope changed.';
+      }
+    }
+
+    function openEvidenceTest(testId) {
+      state.runner = 'all';
+      if (runnerSummary) runnerFilter.value = 'all';
+      state.q = testId;
+      state.flag = 'all';
+      $('search-input').value = testId;
+      setLang('all');
+      const row = $(testRowIds.get(testId));
+      if (row) {
+        row.tabIndex = -1;
+        row.focus();
+      }
+    }
+
+    function renderRequirements() {
+      const data = DATA.requirements;
+      if (!data || !Array.isArray(data.items) || !data.items.length) return;
+      $('requirements-card').hidden = false;
+      const body = clear($('requirements-tbody'));
+      $('requirements-summary').textContent = `${Number((data.counts || {}).verified || 0)} of ${data.items.length} verified`;
+      for (const requirement of data.items) {
+        const [label, cls] = own(REQUIREMENT_STATUS, requirement.status) || REQUIREMENT_STATUS['not-run'];
+        const evidence = (requirement.tests || []).map(test => {
+          const rowId = testRowIds.get(test.test_id);
+          const title = test.title || test.path;
+          const link = rowId ? el('a', { href: '#' + rowId, text: title }) : el('span', { text: title });
+          if (rowId) link.addEventListener('click', event => { event.preventDefault(); openEvidenceTest(test.test_id); });
+          const [status] = own(REQUIREMENT_STATUS, test.status) || REQUIREMENT_STATUS['not-run'];
+          const notes = [status, test.flaky ? 'Flaky' : null, test.stale ? 'Stale evidence' : null,
+            test.status === 'failed' && test.assertion_result === 'unverified' ? 'Assertion outcome unverified' : null];
+          return el('div', {},
+            link,
+            el('div', { class: 'peer-hint mono', text: `${test.path}:${test.line}` }),
+            el('div', { class: 'peer-hint', text: [...notes.filter(Boolean), test.assertion].join(' · ') }));
+        });
+        body.appendChild(el('tr', {}, el('td', { text: requirement.title }), el('td', {}, badge(label, cls)),
+          el('td', {}, ...(evidence.length ? evidence : [doc.createTextNode('No matching reviewed test')]))));
+      }
+    }
+
+    function renderDomCoverage() {
+      const pages = (DATA.dom_coverage || {}).pages;
+      if (!Array.isArray(pages) || !pages.length) return;
+      const select = $('dom-page');
+      const controls = $('dom-controls');
+      const statuses = { asserted: 'Asserted', interaction: 'Interaction', unmapped: 'Unmapped',
+        stale: 'Stale evidence', unverified: 'Unverified' };
+      $('dom-card').hidden = false;
+      select.replaceChildren(...pages.map((page, index) => el('option', { value: String(index), text: page.title })));
+
+      function update() {
+        const page = pages[Number(select.value)] || pages[0];
+        const filter = controls.checked;
+        const body = clear($('dom-tbody'));
+        const evidenceBody = clear($('dom-evidence-tbody'));
+        const elements = (page.elements || []).filter(row => !filter || row.control);
+        const keys = new Set(elements.map(row => row.target_key));
+        const evidence = (page.evidence || []).filter(item => !filter || keys.has(item.target));
+        const totals = filter ? page.controls : page;
+        const message = page.status === 'unavailable' ? 'Source inventory unavailable. Run via index to refresh.'
+          : !totals.eligible ? `No eligible ${filter ? 'controls' : 'elements'} in this source.`
+          : `${totals.asserted} of ${totals.eligible} ${filter ? 'controls' : 'elements'} asserted`;
+        $('dom-summary').textContent = message;
+        $('dom-elements').hidden = !elements.length;
+        $('dom-evidence').hidden = !evidence.length;
+        for (const row of elements) {
+          const tag = row.tag === row.name ? row.tag : `${row.tag} ${row.name}`;
+          body.appendChild(el('tr', {}, el('td', { class: 'mono', text: tag }),
+            el('td', { class: 'mono', text: `${page.path}:${row.line}` }),
+            el('td', { text: row.asserted ? 'Asserted' : 'Uncovered' })));
+        }
+        for (const item of evidence) {
+          const rowId = testRowIds.get(item.test_id);
+          const test = rowId ? el('a', { href: '#' + rowId, text: item.title }) : el('span', { text: item.title });
+          if (rowId) test.addEventListener('click', event => { event.preventDefault(); openEvidenceTest(item.test_id); });
+          evidenceBody.appendChild(el('tr', {}, el('td', { class: 'mono', text: item.selector }),
+            el('td', { text: own(statuses, item.status) || 'Unverified' }),
+            el('td', {}, test, el('div', { class: 'peer-hint mono', text: `${item.path}:${item.line}` }))));
+        }
+      }
+
+      select.addEventListener('change', update);
+      controls.addEventListener('change', update);
+      update();
     }
 
     function writeHash() {
@@ -451,7 +1276,7 @@
 
     function langCards(lang) {
       const k = kpisByLang[lang] || {};
-      const rows = tests.filter(t => t.lang === lang);
+      const rows = codeTests.filter(t => t.lang === lang);
       const entry = entryOf(lang) || {};
       const scope = scopeOf(lang);
       const by = cmp && cmp.by_lang && cmp.by_lang[lang];
@@ -547,7 +1372,7 @@
         grid.appendChild(el('section', { class: 'lang-kpis', 'data-lang': l.id, 'aria-label': `${l.name} summary` }, head, meta, body));
       });
       if (state.lang === 'all') {
-        const flagged = tests.filter(isFlagged).length;
+        const flagged = codeTests.filter(isFlagged).length;
         grid.appendChild(el('div', { class: 'kpi-blended', text: `All languages (blended): ${testsLabel()} • ${k0.total_dur}s total • ${flagged} flagged. Per-language cards above use each language's own slow threshold.` }));
       }
     }
@@ -699,7 +1524,8 @@
     function filteredRows() {
       const q = state.q.toLowerCase();
       const rows = viewTests().filter(t => {
-        if (q && !String(t.test_id).toLowerCase().includes(q) && !String(t.smell_detail || '').toLowerCase().includes(q)) return false;
+        if (q && ![t.title, t.file, t.test_id, t.smell_detail].some(value => String(value || '').toLowerCase().includes(q))) return false;
+        if (t.runner === 'playwright' || resultOnly(t)) return state.flag === 'all';
         const thr = (entryOf(t.lang) || {}).slow_threshold;
         if (state.flag === 'flagged') return isFlagged(t);
         if (state.flag === 'smelly') return (t.smells || []).length > 0;
@@ -713,7 +1539,8 @@
       rows.sort((a, b) => {
         if (state.flag === 'smelly' && s.col === 'dur') return (smellRank(a) - smellRank(b)) || (b.dur - a.dur);
         if (s.col === 'flag') return (rank(a) - rank(b)) * s.dir || (b.dur - a.dur);
-        const av = a[s.col], bv = b[s.col];
+        const av = s.col === 'test_id' ? a.title || a.test_id : a[s.col];
+        const bv = s.col === 'test_id' ? b.title || b.test_id : b[s.col];
         if (av == null && bv == null) return 0;
         if (av == null) return 1;
         if (bv == null) return -1;
@@ -744,6 +1571,26 @@
     }
 
     function testRow(t) {
+      const attrs = { 'data-lang': t.lang };
+      if (t.runner) attrs['data-runner'] = t.runner;
+      if (DATA.requirements || DATA.dom_coverage) attrs.id = testRowIds.get(t.test_id);
+      if (t.runner === 'playwright' || resultOnly(t)) {
+        const outcome = browserOutcome(t);
+        const attempts = t.attempts || [];
+        return el('tr', attrs,
+          el('td', {}, badge(outcome, 'b-neutral')),
+          el('td', {}, langBadge(t.lang)),
+          el('td', {}, el('div', { class: 'mono', text: t.title }),
+            el('div', { class: 'peer-hint', text: `Playwright · ${t.project} · ${t.file}` + (t.repeat_index ? ` · Repeat ${t.repeat_index + 1}` : '') }),
+            attempts.length ? el('details', {},
+              el('summary', { text: `${attempts.length} ${attempts.length === 1 ? 'attempt' : 'attempts'} · Expected: ${t.expected_status}` }),
+              el('ol', {}, ...attempts.map(a => el('li', { text: `${a.status} · ${num(a.duration_seconds, 3)}s` })))) : null),
+          el('td', { class: 'num' }, el('strong', { text: num(t.dur, 3) })),
+          ...(t.coverage_status === 'measured'
+            ? [el('td', { class: 'num', text: t.cov }), el('td', { colspan: '4', text: 'Chromium JavaScript' })]
+            : [el('td', { colspan: '5', text: t.coverage_status === 'unavailable'
+              ? 'Browser code coverage unavailable' : 'Code coverage not collected' })]));
+      }
       const ov = t.overlap_pct ? `${t.subsumed ? 'SUB ' : ''}${Math.round(t.overlap_pct)}%` : '—';
       const hints = [];
       if (t.failed || t.skipped) hints.push(el('div', { class: 'peer-hint', text: `status: ${t.status}` }));
@@ -752,7 +1599,7 @@
       if (t.peer) hints.push(el('div', { class: 'peer-hint', text: `≈ ${t.peer}` }));
       const entry = entryOf(t.lang);
       if (t.asserts == null && entry && entry.assertion_note) hints.push(el('div', { class: 'peer-hint', text: entry.assertion_note }));
-      return el('tr', { 'data-lang': t.lang },
+      return el('tr', attrs,
         el('td', {}, ...signalBadges(t)),
         el('td', {}, langBadge(t.lang)),
         el('td', {}, el('div', { class: 'mono', text: t.test_id }), ...hints),
@@ -783,6 +1630,8 @@
     function clearFilters() {
       state.q = '';
       state.flag = 'all';
+      state.runner = 'all';
+      if (runnerSummary) runnerFilter.value = 'all';
       $('search-input').value = '';
       setLang('all', { focus: false });
     }
@@ -796,7 +1645,7 @@
       set('c-sl', rowsAll.filter(t => t.flag === 'slow-low').length);
       set('c-so', rowsAll.filter(t => t.flag === 'slow-overlap').length);
       set('c-su', rowsAll.filter(t => t.flag === 'slow-0uniq').length);
-      set('c-sa', rowsAll.filter(t => t.dur >= thr(t)).length);
+      set('c-sa', rowsAll.filter(t => !resultOnly(t) && t.dur >= thr(t)).length);
       set('c-all', rowsAll.length);
       doc.querySelectorAll('.chip').forEach(b => b.classList.toggle('active', b.dataset.filter === state.flag));
     }
@@ -1154,13 +2003,18 @@
         const body = clear(tbodyEl);
         covering.forEach(t => {
           const meta = t.failed ? FLAG_META.failed : (own(FLAG_META, t.flag) || FLAG_META.ok);
+          const outcome = t.runner === 'playwright' ? badge(browserOutcome(t), 'b-neutral') : badge(meta.label, meta.cls);
           const tr = el('tr', { class: 'clickable-row' },
-            el('td', {}, badge(meta.label, meta.cls)),
-            el('td', { class: 'mono' }, langBadge(t.lang), ' ', t.test_id),
+            el('td', {}, outcome),
+            el('td', { class: 'mono' }, langBadge(t.lang), ' ', t.title || t.test_id),
             el('td', { class: 'num' }, el('strong', { text: num(t.dur, 3) })),
             el('td', { class: 'num', text: t.cov }),
             el('td', { class: 'num', text: t.asserts == null ? '—' : t.asserts }));
           tr.addEventListener('click', () => {
+            if (t.runner === 'playwright') {
+              openEvidenceTest(t.test_id);
+              return;
+            }
             state.q = String(t.test_id);
             state.flag = 'all';
             $('search-input').value = state.q;
@@ -1258,7 +2112,7 @@
         if (raf != null) { win.cancelAnimationFrame(raf); raf = null; }
         if (wrap) wrap.remove();
         tip.style.display = 'none';
-        const cur = viewTests();
+        const cur = codeTests.filter(t => inView(t.lang));
         const points = selectedPoints();
         baselineRecorded = points !== null;
         const prevAll = (points || []).map(p => ({ test_id: p[0], dur: p[1], cov: p[2], flag: p[3] }));
@@ -1425,6 +2279,11 @@
 
     function renderAll() {
       renderFilterButtons();
+      renderRunnerSummary();
+      if (!codeAvailable) {
+        renderTests();
+        return;
+      }
       renderKpis();
       renderSpectrum();
       renderTests();
@@ -1440,6 +2299,25 @@
     doc.querySelectorAll('#lang-filter [data-lang]').forEach(btn => {
       btn.addEventListener('click', () => setLang(btn.getAttribute('data-lang'), { focus: true }));
     });
+    if (runnerSummary) {
+      $('runner-filter-row').hidden = false;
+      Object.entries(RUNNER_LABELS).forEach(([id, label]) => {
+        if (id === 'all' || own(runnerSummary, id)) runnerFilter.appendChild(el('option', { value: id, text: label }));
+      });
+      runnerFilter.addEventListener('change', () => {
+        const id = runnerFilter.value;
+        state.runner = own(runnerSummary, id) ? id : 'all';
+        if (state.runner === 'playwright') state.flag = 'all';
+        renderFilterButtons();
+        renderRunnerSummary();
+        renderTests();
+        announce();
+      });
+    }
+    if (!codeAvailable) {
+      doc.querySelectorAll('[data-code-coverage]').forEach(section => { section.hidden = true; });
+      doc.querySelectorAll('.chip:not([data-filter="all"])').forEach(chip => { chip.hidden = true; });
+    }
     doc.querySelectorAll('#spectrum-controls [data-spectrum-mode]').forEach(btn => {
       btn.addEventListener('click', () => { spectrumMode = btn.dataset.spectrumMode; renderSpectrum(); });
     });
@@ -1488,13 +2366,16 @@
       renderHeader();
       renderBanners();
       renderFooter();
+      renderRequirements();
+      renderDomCoverage();
       renderAll();
     }
     return {
       state, setLang, renderAll,
       units: {
         renderHeader, renderBanners, renderFooter, renderFilterButtons, renderKpis, renderTests,
-        renderOverlapNotes, renderComparison, renderRegressions, renderFiles, renderSafetyNet,
+        renderOverlapNotes, renderComparison, renderRegressions, renderFiles, renderSafetyNet, renderRequirements,
+        renderDomCoverage,
         renderScatter: scatter.build, renderLookup: lookup.render, announce, testsLabel,
         emptyMessage, filteredRows, signalBadges, testRow, card, langCards, renderSpectrum,
       },

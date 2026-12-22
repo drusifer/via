@@ -286,6 +286,7 @@ class MatchRecordFactory:
         'header': HeaderMatchRecord,
         'string_constant': StringConstantMatchRecord,
         'link': LinkMatchRecord,
+        'element': GlobalMatchRecord,
         'test': GlobalMatchRecord,  # synthetic per-test symbol from coverage import-contexts
     }
 

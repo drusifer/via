@@ -288,13 +288,30 @@ def test_iife_nesting_stops_at_the_depth_cap():
     assert names(parse(source)) == {f"f{i}" for i in range(depth)}
 
 
-def test_many_sibling_iifes_stop_at_the_node_budget_with_a_result():
+def test_many_sibling_iifes_stop_at_the_node_budget_with_a_result(monkeypatch):
+    source = "".join(f"(function () {{ function f{i}() {{}} }})();\n" for i in range(5))
+
+    # Five sibling statements and their bodies cost ten nodes before any body statement is visited.
+    # Empty declarations add no extra node charge when the walker inspects them for nested symbols.
+    monkeypatch.setattr(_js_scopes, "MAX_SCOPE_NODES", 12)
+    result = parse(source)
+    assert result.parse_error is None
+    assert names(result) == {"f0", "f1"}
+
+    monkeypatch.setattr(_js_scopes, "MAX_SCOPE_NODES", 13)
+    result = parse(source)
+    assert result.parse_error is None
+    assert names(result) == {"f0", "f1", "f2"}
+
+
+def test_wide_sibling_iife_traversal_stays_bounded():
+    # Preserve the large queue of sibling bodies with the normal production caps.
     source = "".join("(function () { function f%d() { return 1; } })();\n" % i for i in range(40_000))
     started = time.monotonic()
 
     result = parse(source)
 
-    assert 0 < len(result.functions) < 40_000  # scopes found after the budget are not entered
+    assert 0 < len(result.functions) < 40_000
     assert result.parse_error is None
     assert time.monotonic() - started < 10
 

@@ -4,7 +4,10 @@ import io
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +17,7 @@ from tests.via_runner import run_via
 from via.commands import coverage_run, js_runner
 from via.commands.coverage_run import JS_SOURCE_HELP, SOURCE_HELP, run_pipeline
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.db.store import DatabaseStore
 
 needs_node = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
 
@@ -62,6 +66,109 @@ def _mixed(coverage_project, linked=True):
     if linked:
         link_vitest_modules(project / "web")
     return project
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="managed Playwright capture uses Linux procfs")
+def test_playwright_opt_in_uses_private_output_and_reports_completed_test_failures(
+    tmp_path, fake_runs, monkeypatch, capsys,
+):
+    spec = tmp_path / "browser.spec.js"
+    spec.write_text("// browser fixture")
+    child = {}
+    original = coverage_run._run_child
+
+    def launch(cmd, **kwargs):
+        if "index" in cmd:
+            return original(cmd, **kwargs)
+        child.update(command=cmd, **kwargs)
+        report = Path(kwargs["env"]["PLAYWRIGHT_JSON_OUTPUT_FILE"])
+        report.write_text(json.dumps({
+            "config": {"rootDir": str(tmp_path), "projects": [
+                {"id": "chromium", "name": "chromium", "repeatEach": 1},
+            ]},
+            "errors": [],
+            "stats": {"startTime": "2026-12-21T18:00:00Z", "expected": 0, "unexpected": 1, "flaky": 0, "skipped": 0},
+            "suites": [{"file": spec.name, "specs": [{"file": spec.name, "title": "fails", "tests": [
+                {"projectId": "chromium", "projectName": "chromium", "expectedStatus": "passed",
+                 "status": "unexpected", "results": [{"status": "failed", "retry": 0, "duration": 200}]},
+            ]}]}],
+        }))
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(coverage_run, "_playwright_command", lambda root: ["node", "local-cli", "test", "--reporter=json"])
+    monkeypatch.setattr(coverage_run, "_run_child", launch)
+    assert run_pipeline(str(tmp_path), no_python=True, no_js=True, playwright=True) == EXIT_SUCCESS
+    assert child["env"]["VIA_PYTHON"] == sys.executable
+    assert child["group_timeout"] == coverage_run.PLAYWRIGHT_TIMEOUT
+    private_dir = Path(child["env"]["PLAYWRIGHT_JSON_OUTPUT_FILE"]).parent
+    assert Path(child["env"]["TMPDIR"]) == private_dir
+    assert Path(child["env"]["VIA_PLAYWRIGHT_DB"]).parent == private_dir
+    assert Path(child["env"]["VIA_PLAYWRIGHT_ARTIFACTS"]).parent == private_dir
+    assert child["command"][-2:] == ["--output", str(private_dir / "artifacts")]
+    assert not private_dir.exists()
+    with DatabaseStore(str(tmp_path / ".via" / "index.db"), str(tmp_path)) as store:
+        assert store.get_runner_capture("playwright")["published"]["tests"] == 1
+        assert store.get_runner_test_runs("playwright")[0]["status"] == "fail"
+    assert "some Playwright tests failed" in capsys.readouterr().out
+
+
+def test_playwright_cli_must_resolve_inside_the_project_and_node_modules(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    external = tmp_path / "external" / "node_modules"
+    (external / "playwright").mkdir(parents=True)
+    (external / "playwright" / "cli.js").write_text("// external fixture")
+    modules = root / "node_modules"
+    modules.symlink_to(external, target_is_directory=True)
+    monkeypatch.setattr(coverage_run.shutil, "which", lambda _: "/usr/bin/node")
+    assert coverage_run._playwright_command(root) is None
+
+    modules.unlink()
+    (modules / "playwright").mkdir(parents=True)
+    intraproject = root / "cli.js"
+    intraproject.write_text("// outside node_modules fixture")
+    cli = modules / "playwright" / "cli.js"
+    cli.symlink_to(intraproject)
+    assert coverage_run._playwright_command(root) is None
+    cli.unlink()
+    cli.write_text("// installed fixture")
+    assert coverage_run._playwright_command(root) == ["/usr/bin/node", str(cli), "test", "--reporter=json"]
+def test_playwright_unsupported_platform_still_renders_capture_status(tmp_path, fake_runs, monkeypatch, capsys):
+    (tmp_path / "browser.spec.js").write_text("// browser fixture")
+    monkeypatch.setattr(coverage_run.sys, "platform", "darwin")
+    monkeypatch.setattr(coverage_run, "_playwright_command", lambda root: pytest.fail("unexpected execution"))
+    assert run_pipeline(str(tmp_path), no_python=True, no_js=True, playwright=True) == EXIT_ERROR
+    with DatabaseStore(str(tmp_path / ".via" / "index.db"), str(tmp_path)) as store:
+        assert store.get_runner_capture("playwright")["latest"]["reason"] == "unsupported-platform"
+    assert "Generating report..." in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="managed Playwright capture uses Linux procfs")
+@pytest.mark.parametrize("cancellation", [None, getattr(signal, "SIGHUP", None), signal.SIGTERM])
+def test_playwright_cleans_process_marker_and_restores_signal_handlers(tmp_path, monkeypatch, cancellation):
+    before_handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    swept = []
+    monkeypatch.setattr(coverage_run, "_playwright_command", lambda root: ["node", "local-cli"])
+    monkeypatch.setattr(coverage_run.js_runner, "sweep_descendants", lambda report, **kw: swept.append((report, kw)))
+
+    def stop(cmd, **kwargs):
+        if cancellation is not None:
+            signal.getsignal(cancellation)(cancellation, None)
+        raise subprocess.TimeoutExpired(cmd, kwargs["group_timeout"])
+
+    monkeypatch.setattr(coverage_run, "_run_child", stop)
+    with DatabaseStore(str(tmp_path / "index.db"), str(tmp_path)) as store:
+        store.initialize_schema()
+        if cancellation is not None:
+            with pytest.raises(SystemExit) as exc:
+                coverage_run._run_playwright_capture(store, tmp_path)
+            assert exc.value.code == 128 + cancellation
+        else:
+            event = coverage_run._run_playwright_capture(store, tmp_path)
+            assert event["reason"] == "run-timeout"
+    assert len(swept) == 1 and swept[0][1] == {"env_var": "PLAYWRIGHT_JSON_OUTPUT_FILE"}
+    assert not swept[0][0].parent.exists()
+    assert {sig: signal.getsignal(sig) for sig in before_handlers} == before_handlers
 
 
 # --- py_only: no regression (R8) ----------------------------------------------------------------

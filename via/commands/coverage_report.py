@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import coverage
+
+from .coverage_metrics import classify_test as _classify_test
 from coverage.results import Numbers
 
 from via.commands import coverage_history
@@ -31,7 +33,7 @@ from via.commands.source_roots import (
 )
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
-from via.db.store import DatabaseStore
+from via.db.store import DatabaseStore, test_runner_for_language
 from via.web.api.coverage import (
     _drop_redundant_class_rows,
     _parse_python_file,
@@ -43,9 +45,6 @@ DEFAULT_REPORT_PATH = 'coverage/via-test-quality-report.html'
 DEFAULT_SLOW_THRESHOLD = 0.5
 DEFAULT_SLOW_THRESHOLD_JS = 0.1
 _LOW_MODULE_COV_THRESHOLD = 85.0
-_LOW_COV_SYMBOL_FLOOR = 15
-_LOW_COV_SPS_FLOOR = 25.0
-_HIGH_OVERLAP_PCT = 85.0
 _ASSERT_CALL_NAMES = frozenset({'raises', 'warns', 'fail'})
 _MOCK_ASSERT_PREFIXES = (
     'assert_called',
@@ -467,38 +466,6 @@ def _nearest_faster_overlap(
     return best_other, round(best_j * 100.0, 1), best_sub
 
 
-def _classify_test(
-    dur: float,
-    cov: int,
-    sps: Optional[float],
-    uniq: int,
-    subsumed: bool,
-    overlap_pct: float,
-    mocks_only: bool,
-    slow_threshold: float,
-    has_smell: bool = False,
-    shared_fixture_cov: bool = False,
-) -> str:
-    """Assign a quality signal flag to one test row."""
-    if dur >= slow_threshold and cov == 0:
-        if shared_fixture_cov:
-            return 'smelly-assert' if has_smell else 'ok'
-        return 'slow-zero'
-    if dur >= slow_threshold and (
-        cov <= _LOW_COV_SYMBOL_FLOOR or (sps is not None and sps < _LOW_COV_SPS_FLOOR)
-    ):
-        return 'slow-low'
-    if dur >= slow_threshold and (subsumed or overlap_pct >= _HIGH_OVERLAP_PCT):
-        return 'slow-overlap'
-    if dur >= slow_threshold and uniq == 0:
-        return 'slow-0uniq'
-    if mocks_only:
-        return 'mocks-only'
-    if has_smell:
-        return 'smelly-assert'
-    return 'ok'
-
-
 def _compute_unique_counts(cov_sets: Dict[str, Set[int]]) -> Dict[str, int]:
     """Return `{test_id: count_of_symbols_covered_only_by_this_test}`."""
     fanin: Dict[int, int] = defaultdict(int)
@@ -637,27 +604,22 @@ def _is_python_production_path(path: str, roots: Optional[Sequence[str]]) -> boo
     )
 
 
-def _compute_symbol_safety_net(
-    store: DatabaseStore, language: str = 'python', roots: Optional[Sequence[str]] = None, explicit: bool = False
-) -> Dict[str, Any]:
-    """Summarize production symbol coverage and top 15 uncovered symbols by LOC (one language).
-
-    *roots* is the run's resolved source scope for that language; None means the whole project. Either way the
-    standard omits (the same ones the module table applies) are dropped. *explicit* (JavaScript only) says the
-    roots came from `--js-source`, which bypasses the auto exclusions (agent folders, harness, output dirs).
-    """
+def _production_symbol_rows(store, language, roots=None, explicit=False):
+    """Apply the source policy at the index-to-report boundary."""
     raw_rows = store.get_symbol_coverage_counts_for(language)
     if language == 'javascript':
-        prod_rows = [
+        return [
             r for r in _drop_redundant_class_rows(raw_rows)
             if _is_javascript_production_path(r['file_path'], roots, explicit)
         ]
-    else:
-        prod_rows = [
-            r
-            for r in _drop_redundant_class_rows(raw_rows)
-            if _is_python_production_path(r['file_path'], roots)
-        ]
+    return [r for r in _drop_redundant_class_rows(raw_rows) if _is_python_production_path(r['file_path'], roots)]
+
+
+def _compute_symbol_safety_net(
+    store: DatabaseStore, language: str = 'python', roots: Optional[Sequence[str]] = None, explicit: bool = False,
+) -> Dict[str, Any]:
+    """Summarize legacy production symbol coverage and top uncovered symbols by LOC."""
+    prod_rows = _production_symbol_rows(store, language, roots, explicit)
     all_keys: Set[str] = set()
     covered_keys: Set[str] = set()
     uncovered: List[Dict[str, Any]] = []
@@ -692,30 +654,33 @@ def _compute_symbol_safety_net(
     }
 
 
-def _build_symbol_test_index(
-    store: DatabaseStore,
-    prod_rows: List[Dict[str, Any]],
-    tests: List[Dict[str, Any]],
-) -> List[List[Any]]:
-    """Build compact `[symbol_key, symbol_type, [test_indices...], lang?]` lookup rows.
-
-    The 4th element is present only for non-Python symbols (absent means Python).
-    """
-    test_idx = {t['test_id']: i for i, t in enumerate(tests)}
-    edges_by_sym: Dict[int, List[int]] = defaultdict(list)
+def _read_symbol_edges(store: DatabaseStore, tests: List[Dict[str, Any]]) -> dict[int, list[int]]:
+    test_idx = {(t.get('runner') or test_runner_for_language(t.get('lang')), t['test_id']): i
+                for i, t in enumerate(tests)
+                if t.get('coverage_status') not in ('not-collected', 'unavailable')}
+    edges_by_sym: Dict[int, Set[int]] = defaultdict(set)
     rows = store.conn.execute(
         """
-        SELECT sr.from_symbol_id, t.qualified_name
+        SELECT sr.from_symbol_id, t.runner, t.qualified_name
         FROM symbol_references sr
-        JOIN symbols t ON t.id = sr.to_symbol_id
+        JOIN symbols t ON t.id = sr.to_symbol_id AND t.symbol_type = 'test'
+        JOIN test_runs tr ON tr.test_id = t.qualified_name AND tr.runner = t.runner
+                         AND tr.language = COALESCE(t.language, 'python')
         WHERE sr.reference_type = 'covered-by'
         """
     ).fetchall()
-    for sym_id, tname in rows:
-        idx = test_idx.get(tname)
+    for sym_id, runner, tname in rows:
+        idx = test_idx.get((runner, tname))
         if idx is not None:
-            edges_by_sym[sym_id].append(idx)
+            edges_by_sym[sym_id].add(idx)
+    return {key: sorted(value) for key, value in edges_by_sym.items()}
 
+
+def _build_symbol_test_index(
+    store: DatabaseStore, prod_rows: List[Dict[str, Any]], tests: List[Dict[str, Any]], *, edges=None,
+) -> List[List[Any]]:
+    """Build compact legacy symbol lookup rows with stable test indices."""
+    edges_by_sym = _read_symbol_edges(store, tests) if edges is None else edges
     entries: List[List[Any]] = []
     for r in prod_rows:
         sym_label = (
@@ -724,7 +689,7 @@ def _build_symbol_test_index(
             else r['symbol_name']
         )
         key = f"{r['file_path']}:{sym_label}"
-        tids = sorted(set(edges_by_sym.get(r['id'], ())))
+        tids = edges_by_sym.get(r['id'], [])
         entry: List[Any] = [key, r['symbol_type'], tids]
         if r.get('lang') and r['lang'] != 'python':
             entry.append(r['lang'])  # Python rows keep the 3-element shape of the pre-language payload
@@ -831,6 +796,7 @@ def generate_coverage_report(
                 slow_threshold_js=slow_threshold_js,
                 run_info=run_info,
                 _current_summary_out=current_summary,
+                legacy_metrics=False,
             )
     except ValueError as exc:
         print(f"Error: {safe_display(exc)}", file=sys.stderr)
@@ -838,7 +804,7 @@ def generate_coverage_report(
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_test_quality_html(payload), encoding='utf-8')
-    if not coverage_history.write_baseline_candidate(root, current_summary):
+    if current_summary and not coverage_history.write_baseline_candidate(root, current_summary):
         print('Note: baseline refresh candidate could not be written safely.', file=sys.stderr)
     notice = payload['coverage'].get('baseline_notice')
     if notice:
@@ -846,8 +812,12 @@ def generate_coverage_report(
 
     k = payload['kpis']
     flagged = int(k.get('flagged_count', 0))
+    tests_reported = (
+        sum(runner['tests'] for runner in payload['runner_summary'].values())
+        if payload.get('runner_summary') else k['total_tests']
+    )
     print(
         f"Wrote test quality report: {safe_display(out)} "
-        f"({k['total_tests']} tests, {flagged} flagged, overlap={payload['overlap_mode']})"
+        f"({tests_reported} tests, {flagged} flagged, overlap={payload['overlap_mode'] or 'unavailable'})"
     )
     return EXIT_SUCCESS

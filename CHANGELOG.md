@@ -6,9 +6,13 @@ All notable changes to **via** are documented here.
 
 ---
 
-## [Unreleased]
+## [0.3.0] — 2026-12-22
 
 ### Added
+
+- **Playwright in the test-quality report.** `via coverage run --playwright` adds browser outcomes to the shared test table. `--playwright-js` also measures the Chromium JavaScript pilot and attributes verified app coverage to the individual test.
+- **Shared coverage model.** One scoped set of targets and test evidence drives coverage counts, the Test Pyramid, Duration vs. Symbols Covered, Before vs. After, and the audit. Language and runner filters apply to that shared data. DOM elements and requirements have their own denominators and link to the same test rows.
+- **Report navigation.** Shared filters stay available while scrolling. Coverage follows the audit, the Test Pyramid shows a scale and numeric labels, and Before and After scatter points show test details on hover.
 
 - **Coverage breadth histogram in the test-quality report.** Compare the breadth distribution of the selected baseline and latest run with the report's Before/After control. Filter by language or combine languages. Switch between test counts and recorded time across the same breadth bands.
 

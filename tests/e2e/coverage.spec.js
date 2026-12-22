@@ -13,7 +13,8 @@ import { test, expect } from '@playwright/test';
 
 // Tracked baselines in tests/e2e/screenshots are refreshed only on request (UX_SNAPSHOTS=1, `make ux-screenshots`);
 // normal runs write to the gitignored test-results dir so the repo stays clean (fonts/data make PNGs non-deterministic).
-const UX_DIR = process.env.UX_SNAPSHOTS ? 'tests/e2e/screenshots' : 'tests/e2e/test-results/ux';
+const UX_DIR = process.env.VIA_PLAYWRIGHT_ARTIFACTS
+  || (process.env.UX_SNAPSHOTS ? 'tests/e2e/screenshots' : 'tests/e2e/test-results/ux');
 
 async function loadApp(page) {
   await page.goto('/');

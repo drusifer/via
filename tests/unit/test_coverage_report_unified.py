@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 
 import coverage
 import pytest
@@ -17,6 +18,7 @@ from via.commands.coverage_unified import (
     build_unified_quality_data,
     normalize_run_info,
 )
+from via.commands.requirement_evidence import capture_requirement_revisions, record_pytest_requirements
 from via.db.store import DatabaseStore
 
 PY = "tests/test_app.py::"
@@ -89,6 +91,99 @@ def _by_title(payload, lang):
     return {t["test_id"].split("::", 1)[1]: t for t in payload["tests"] if t["lang"] == lang}
 
 
+def _record_browser_result(root, digest, duration=3.0, latest=None):
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        store.upsert_test_run(
+            "playwright:result", "pass", duration, "2026-12-21T22:00:00+00:00",
+            language="javascript", runner="playwright",
+            details={
+                "project": "chromium", "spec_path": "tests/e2e/results.spec.js",
+                "title_path": ["Results", "handles <search>"], "repeat_index": 0,
+                "outcome": "flaky", "expected_status": "passed", "final_status": "passed",
+                "attempts": [{"retry": 0, "status": "failed", "duration_seconds": 1.0},
+                             {"retry": 1, "status": "passed", "duration_seconds": duration - 1}],
+            },
+        )
+        published = {"status": "complete", "scope": "complete", "digest": digest,
+                     "tests": 1, "started_at": "2026-12-21T22:00:00+00:00"}
+        store.set_runner_capture("playwright", {"published": published, "latest": latest or published})
+
+
+def test_browser_rows_keep_code_metrics_and_symbol_positions_unchanged(mixed):
+    root, data = mixed
+    before = _build(root, data)
+    _record_browser_result(root, "a" * 64, latest={
+        "status": "rejected", "scope": "complete", "reason": "browser-unavailable",
+    })
+    payload = _build(root, data)
+    browser = payload["tests"][-1]
+
+    assert browser["runner"] == "playwright"
+    assert browser["title"] == "Results › handles <search>"
+    assert browser["file"] == "tests/e2e/results.spec.js"
+    assert (browser["coverage_status"], browser["cov"], browser["overlap_pct"]) == ("not-collected", None, None)
+    assert (browser["outcome"], len(browser["attempts"])) == ("flaky", 2)
+    assert {row["runner"] for row in payload["tests"][:-1]} == {"pytest", "vitest"}
+    for key in ("kpis", "symbols", "files", "breadth_by_lang", "coverage_by_lang"):
+        assert payload[key] == before[key]
+    assert payload["runner_summary"]["playwright"]["latest"]["reason"] == "browser-unavailable"
+    assert payload["runner_summary"]["playwright"]["duration"] == 3
+
+
+def test_browser_only_report_has_results_without_measured_code(root):
+    _record_browser_result(root, "a" * 64)
+    payload = _build(root, root / "missing.coverage")
+
+    assert payload["overlap_mode"] is None
+    assert payload["coverage_status"] == "not-collected"
+    assert payload["coverage_by_lang"] == {}
+    assert payload["symbols"] == []
+    assert [row["runner"] for row in payload["tests"]] == ["playwright"]
+
+
+def test_default_projection_combines_source_inventory_and_outcomes(mixed):
+    root, data = mixed
+    _record_browser_result(root, 'a' * 64)
+    payload = _build(root, data)
+    model = payload['coverage_projection']
+    combined = model['selections']['symbols|all|all|captured']
+    assert (combined['covered'], combined['eligible'], combined['percentage']) == (3, 4, 75.0)
+    assert len(combined['tests']) == 8
+    test = next(row for row in combined['tests'] if payload['tests'][row['index']]['runner'] == 'playwright')
+    assert test['covered'] is None
+    assert sum(band[0] for band in combined['breadth']) == 4
+    assert {payload['tests'][row['index']]['runner'] for row in combined['scatter']} == {'pytest', 'vitest'}
+    js = model['selections']['symbols|all|javascript|captured']
+    assert (js['covered'], js['eligible']) == (2, 2)
+    assert {payload['tests'][row['index']]['runner'] for row in js['tests']} == {'vitest', 'playwright'}
+    pw = model['selections']['symbols|playwright|all|captured']
+    assert pw['availability'] == 'unavailable' and pw['percentage'] is None
+
+
+def test_history_uses_published_browser_digest_and_rejects_incompatible_runner_scope(mixed):
+    root, data = mixed
+    _build(root, data, update_history=True)
+    _record_browser_result(root, "a" * 64)
+    added = _build(root, data, update_history=True)
+    assert added["coverage"]["runner_comparison"]["status"] == "incompatible-scope"
+    _record_browser_result(root, "b" * 64, duration=4.0)
+    changed = _build(root, data, update_history=True)
+    assert changed["coverage"]["runner_comparison"] == {
+        "status": "comparable", "test_count": {"before": 8, "after": 8, "delta": 0},
+        "duration": {"before": 3.43, "after": 4.43, "delta": 1.0},
+    }
+    runs = changed['coverage']['history']['runs']
+    before, after = [run['projection']['selections']['symbols|all|all|captured'] for run in runs[-2:]]
+    assert before['key'] == after['key']
+    assert (before['totals']['duration'], after['totals']['duration']) == (3.43, 4.43)
+    assert json.loads(after['scatter'][0][0])[0] in {'pytest', 'vitest'}
+    _record_browser_result(root, "b" * 64, duration=4.0, latest={
+        "status": "partial", "scope": "partial", "selection": "focused", "digest": "c" * 64, "tests": 1,
+    })
+    partial = _build(root, data, update_history=True)
+    assert partial["coverage"]["history"]["runs"] == changed["coverage"]["history"]["runs"]
+
+
 # --- language tagging, thresholds, overlap pools -------------------------------------------------
 
 def test_python_only_data_yields_one_language_and_matches_the_python_wrapper(root):
@@ -103,6 +198,30 @@ def test_python_only_data_yields_one_language_and_matches_the_python_wrapper(roo
     for key in ("kpis", "tests", "files", "symbols", "overlap_mode"):
         assert unified[key] == legacy[key]
     assert all(len(entry) == 3 for entry in unified["symbols"])  # Python rows keep the pre-language shape
+
+
+def test_requirements_are_optional_and_link_an_attested_pytest_row(root):
+    data = _write_python(root)
+    assert "requirements" not in _build(root, data)
+    for path in ("via/web/template.py", "tests/unit/test_web_template.py"):
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((Path(__file__).resolve().parents[2] / path).read_bytes())
+    test_id = "tests/unit/test_web_template.py::TestHTMLTemplate::test_has_run_btn"
+    revision = capture_requirement_revisions(str(root), "pytest")
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
+        store.upsert_test_run(test_id, "pass", 0.1, "2026-12-21T20:20:00",
+                              details={"requirements_attested": True})
+        record_pytest_requirements(store, {
+            test_id: {"status": "pass", "last_run_at": "2026-12-21T20:20:00",
+                      "evidence_complete": True, "expected_failure": False,
+                      "evidence_revisions": revision},
+        })
+    payload = _build(root, data)
+    requirements = payload["requirements"]
+    assert requirements["counts"] == {"verified": 1, "failed": 0, "not-run": 0, "missing-test": 3}
+    assert requirements["items"][0]["tests"][0]["test_id"] == test_id
+    assert test_id in {row["test_id"] for row in payload["tests"]}
 
 
 def test_every_row_and_symbol_is_tagged_with_its_language(mixed):

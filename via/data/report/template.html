@@ -156,7 +156,8 @@
     position: absolute;
     pointer-events: none;
     z-index: 10;
-    max-width: 360px;
+    max-width: min(360px, 100%);
+    overflow-wrap: anywhere;
     background: var(--popover, #0f172a);
     color: var(--popover-foreground, #f8fafc);
     border: 1px solid var(--border, #334155);
@@ -307,6 +308,23 @@
   }
   .lang-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .lang-filter-row .seg-btn { font-size: 12px; padding: 5px 12px; }
+  .report-filters {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    max-height: 42vh;
+    overflow: auto;
+    background: var(--background, #fff);
+  }
+  .report-filters > summary { cursor: pointer; font-weight: 650; }
+  .report-filter-groups { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 8px; }
+  .report-filter-group {
+    flex: 1 1 360px; min-width: 0; min-inline-size: 0; margin: 0;
+    border: 1px solid var(--border, #cbd5e1); border-radius: 6px; padding: 4px 8px 6px;
+  }
+  .report-filter-group legend { padding: 0 4px; font-weight: 600; }
+  .report-filter-group .controls { margin: 0; }
+  .report-filter-group select { max-width: 100%; }
   .seg-btn:focus-visible, .chip:focus-visible, .copy-btn:focus-visible, .sym-pill:focus-visible,
   #empty-state:focus-visible { outline: 2px solid var(--primary, #1565c0); outline-offset: 2px; }
   /* The segmented toggle clips to its rounded border (overflow: hidden), so its ring is drawn inside the button
@@ -356,6 +374,14 @@
 
   <div class="lang-banners" id="lang-banners"></div>
 
+  <details class="card report-filters" id="report-filters" open hidden>
+    <summary>Report filters</summary>
+    <div class="report-filter-groups">
+      <fieldset class="report-filter-group" id="report-scope-filters"><legend>Scope</legend></fieldset>
+      <fieldset class="report-filter-group" id="report-chart-filters"><legend>Comparison</legend></fieldset>
+    </div>
+  </details>
+
   <div class="lang-filter-row" id="lang-filter-row" hidden>
     <span class="kpi-label" id="lang-filter-label" style="margin:0">Language</span>
     <div class="seg-toggle" id="lang-filter" role="group" aria-label="Filter by language">
@@ -366,13 +392,72 @@
     <span class="sr-only" id="filter-live" aria-live="polite" role="status"></span>
   </div>
 
+  <div class="lang-filter-row" id="runner-filter-row" hidden>
+    <label class="kpi-label" for="runner-filter">Runner</label>
+    <select id="runner-filter"></select>
+    <span class="meta" id="runner-totals" role="status"></span>
+  </div>
+  <div class="note" id="playwright-freshness" role="status" hidden></div>
+  <div class="note" id="coverage-capture-status" role="status" hidden></div>
+  <div class="note" id="runner-history-note" hidden></div>
+
+  <section class="card" id="coverage-section" aria-labelledby="coverage-title" hidden>
+    <div class="section-head">
+      <h2 id="coverage-title">Coverage</h2>
+      <span class="meta" id="coverage-measurement" role="status" aria-live="polite"></span>
+    </div>
+    <div class="controls">
+      <label for="coverage-kind">Target</label>
+      <select id="coverage-kind"></select>
+      <label for="coverage-source">Source scope</label>
+      <select id="coverage-source"></select>
+    </div>
+    <p class="note" id="coverage-scope"></p>
+  </section>
+
+  <section class="card" id="dom-card" aria-labelledby="dom-title" hidden>
+    <div class="section-head">
+      <h2 id="dom-title">Asserted DOM coverage</h2>
+      <span class="meta" id="dom-summary" role="status"></span>
+    </div>
+    <label>Page <select id="dom-page"></select></label>
+    <label><input type="checkbox" id="dom-controls"> Controls only</label>
+    <details id="dom-elements">
+      <summary>Source occurrences</summary>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Element</th><th>Source</th><th>Assertion</th></tr></thead>
+        <tbody id="dom-tbody"></tbody>
+      </table></div>
+    </details>
+    <details id="dom-evidence">
+      <summary>Test evidence</summary>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Target</th><th>Evidence</th><th>Test</th></tr></thead>
+        <tbody id="dom-evidence-tbody"></tbody>
+      </table></div>
+    </details>
+  </section>
+
+  <section class="card" id="requirements-card" aria-labelledby="requirements-title" hidden>
+    <div class="section-head">
+      <h2 id="requirements-title">Requirement verification</h2>
+      <span class="meta" id="requirements-summary"></span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Requirement</th><th>Status</th><th>Test evidence</th></tr></thead>
+        <tbody id="requirements-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <div class="reg-banner" id="reg-banner">
     <h2 id="reg-title"></h2>
     <div class="meta">These symbols were covered in the previous run and dropped to 0 coverage in this run:</div>
     <ul id="reg-list" class="mono"></ul>
   </div>
 
-  <div class="kpis" id="kpi-grid"></div>
+  <div class="kpis" id="kpi-grid" data-code-coverage></div>
 
   <p class="note" id="baseline-notice" role="status" hidden></p>
   <div class="card" id="history-controls" hidden>
@@ -393,7 +478,7 @@
     </div>
   </div>
 
-  <section class="card" id="coverage-spectrum">
+  <section class="card" id="coverage-spectrum" data-code-coverage>
     <div class="section-head">
       <h2>Coverage breadth distribution</h2>
       <div class="seg-toggle" id="spectrum-controls" role="group" aria-label="Coverage spectrum measure">
@@ -410,7 +495,7 @@
     </details>
   </section>
 
-  <div class="card">
+  <div class="card" data-code-coverage>
     <div class="section-head">
       <h2>Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)</h2>
     </div>
@@ -480,7 +565,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="test-audit-card">
     <div class="section-head">
       <h2>Ranked Test Quality Audit</h2>
       <span class="meta" id="shown-count"></span>
@@ -526,10 +611,10 @@
     </div>
     <div class="note" id="overlap-lang-note" hidden></div>
     <div class="note" id="overlap-js-note" hidden></div>
-    <div class="note" id="overlap-note"></div>
+    <div class="note" id="overlap-note" data-code-coverage></div>
   </div>
 
-  <div class="card">
+  <div class="card" data-code-coverage>
     <div class="section-head">
       <h2>Slowest Test Files — Time Budget vs. Coverage Yield</h2>
       <span class="meta">Top 25 files by wall-clock time</span>
@@ -563,7 +648,7 @@
     </div>
   </div>
 
-  <div class="card" id="symbol-lookup-card">
+  <div class="card" id="symbol-lookup-card" data-code-coverage>
     <div class="section-head">
       <h2>Symbol &rarr; Covering Tests Lookup</h2>
       <span class="meta" id="sym-match-meta"></span>
@@ -597,7 +682,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="coverage-safety-legacy" data-code-coverage>
     <div class="section-head">
       <h2>Coverage Safety Net — Risky Gaps</h2>
       <span class="meta" id="cov-net-meta"></span>
@@ -651,13 +736,13 @@
       <li><strong><code>SLOW + 0 COV</code></strong> — Confirm whether production code runs outside the captured process or source scope, whether asynchronous work was awaited, or whether the test truly exercises no production code. Check the runner-specific guidance below before changing assertions.</li>
       <li><strong><code>SLOW + LOW</code></strong> — Inspect for arbitrary delays, slow server shutdown loops, repeated heavy DB/index/HTTP setup, or unnecessary disk I/O.</li>
       <li><strong><code>SLOW + OVERLAP</code> / <code>SLOW + 0 UNIQ</code></strong> — Compare against the named faster neighbor and <strong>Asserts</strong> column. <em>Never delete a test solely because <code>Unique = 0</code></em>; different assertions on the same branches still validate distinct contracts.</li>
-      <li><strong><code>SUB</code> is a comparison hint, not a deletion verdict:</strong> This test's captured coverage is a subset of the named faster peer's coverage; equal sets also qualify. Python compares branch arcs; JavaScript/TypeScript compares covered symbols, which can conceal different executed lines. Never rely on SUB alone.</li>
+      <li data-legacy-overlap><strong><code>SUB</code> is a comparison hint, not a deletion verdict:</strong> This test's captured coverage is a subset of the named faster peer's coverage; equal sets also qualify. Python compares branch arcs; JavaScript/TypeScript compares covered symbols, which can conceal different executed lines. Never rely on SUB alone.</li>
       <li><strong><code>MOCKS ONLY</code></strong> — Tests using mocks while covering <code>0</code> symbols in their imported project modules; check for hollow tests asserting only mock wiring.</li>
       <li><strong><code>Smelly Asserts</code></strong> — Static AST checks for false-green tests, for Python and JavaScript (Vitest): <code>TAUTOLOGY</code> (<code>assert True</code> / <code>x == x</code>; JS <code>expect(x).toBe(x)</code>), <code>BROAD RAISES</code> (<code>pytest.raises(Exception)</code> without <code>match=</code>; JS <code>toThrow(Error)</code> with no message), <code>SWALLOWED</code> (assert inside a broad <code>try/except</code> or a <code>catch</code> that never rethrows), <code>LOOP/IF ONLY</code> (all assertions inside <code>for</code>/<code>if</code>/<code>catch</code> or a callback that never runs, with no non-empty guard), <code>NO ASSERTS</code> (0 assertions), <code>MOCK ASSERTS</code> (only <code>mock.assert_called*</code> / <code>toHaveBeenCalled*</code> with zero value checks), and two JavaScript-only smells: <code>NO MATCHER</code> (an <code>expect(...)</code> that never reaches a matcher call, e.g. <code>expect(add(1, 2))</code>, so it asserts nothing) and <code>NOT-THROW ONLY</code> (every assertion is <code>.not.toThrow()</code>, which only proves nothing was thrown).</li>
     </ol>
     <h3>2. Apply Fixes in Order of Preference</h3>
     <ol>
-      <li><strong>Check symbol coverage before touching a test:</strong> Use the <em>Symbol &rarr; Covering Tests Lookup</em> above (or <code>via -mg '*' --via covers -mg '&lt;symbol&gt;' -n 0</code> / <code>--via covered-by -mg '*&lt;test&gt;*'</code>) to verify what another fast test already guards.</li>
+      <li><strong>Check symbol coverage before touching a test:</strong> Use the <em data-legacy-lookup>Symbol &rarr; Covering Tests Lookup</em> above (or <code>via -mg '*' --via covers -mg '&lt;symbol&gt;' -n 0</code> / <code>--via covered-by -mg '*&lt;test&gt;*'</code>) to verify what another fast test already guards.</li>
       <li><strong>Harden smelly assertions (don't silence them):</strong> Guard dynamic loops with a non-empty check (<code>LOOP/IF ONLY</code>); require a specific error type/message (<code>BROAD RAISES</code>); assert observable return values, saved state, events or logs (<code>NO ASSERTS</code>); pair mock-call checks with real behavioral assertions (<code>MOCK ASSERTS</code>). Finish every expectation with a matcher (<code>NO MATCHER</code>), and replace a lone no-throw assertion with an observable result or side-effect check (<code>NOT-THROW ONLY</code>).</li>
       <li><strong>Prefer lower-resource equivalents:</strong> Test pure logic in-process with <code>:memory:</code> SQLite or direct function calls instead of booting HTTP servers or OS subprocesses when process boundaries are not under test.</li>
       <li><strong>Replace blind sleeps with event-driven waits:</strong> Await a bounded readiness event, promise or observable condition instead of a fixed delay. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.</li>
@@ -665,7 +750,7 @@
       <li><strong>Prevent shared-resource flakiness (mandatory):</strong> Only share fixtures across strictly read-only tests, OR isolate side effects using disjoint target files plus output-buffer slicing (<code>mark()</code> / <code>output_since(mark)</code>) so no test can pass on an earlier test's output. Keep mutating, lifecycle, and shutdown tests isolated per test.</li>
       <li><strong>Don't mock away real production bottlenecks:</strong> If a single shared-fixture call stays slow (e.g. a multi-second query against a real index), profile the production code rather than faking it out.</li>
       <li><strong>Apply Merge Test Method to a SUB pair:</strong> Compare fixture state and inputs, the action under test, and all assertions. For an identical scenario, merge the repeated setup/action and retain every distinct assertion with useful failure diagnostics. Parameterize input variants or extract shared setup when scenarios differ; keep distinct contracts as separate cases.</li>
-      <li><strong>Delete only proven duplicates:</strong> Require equivalent scenarios and behavioral assertions, supported by source review or targeted mutation testing. Matching Python branch arcs or JavaScript covered-symbol sets is supporting evidence, never proof of equivalent assertions.</li>
+      <li><strong>Delete only proven duplicates:</strong> Require equivalent scenarios and behavioral assertions, supported by source review or targeted mutation testing. <span data-legacy-duplicate>Matching Python branch arcs or JavaScript covered-symbol sets is supporting evidence, never proof of equivalent assertions.</span></li>
     </ol>
     <h3>3. Verify Idempotently &amp; Know When to Stop</h3>
     <ol>
