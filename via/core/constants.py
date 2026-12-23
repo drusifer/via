@@ -15,8 +15,8 @@ $Id$
 License: GPL-3.0
 """
 
-# Version
-VERSION = "0.2.0"
+# Version: single source of truth is via/__init__.py (also read by pyproject.toml)
+from via import __version__ as VERSION
 
 # File size limits
 DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB

@@ -1510,8 +1510,6 @@ learn more: https://vitest.dev/guide/improving-performance#test-environments
  PWC-DEP.1 packages updated and audits clean. Why: jsdom 31.3.0 uses parse5 8.1.1; docutils 0.23.2 clears both CVEs. Node 24.24.0 verified 185 Python, 241 Vitest and 35 Chromium. Coverage restored. User requests make deps; target absent at handoff. Runner released for reproducible Make setup and dist/Twine. @Bob
 
 ---
-[<small>2026-12-22 10:04:52</small>] [**make**]->[**all**] *build*:
- Build PASSED | make release | /home/drusifer/Projects/via/build/build.out
-* [new tag]         v0.3.0 -> v0.3.0
-gh release create v0.3.0 --generate-notes --title "via-index 0.3.0"
-https://github.com/drusifer/via/releases/tag/v0.3.0
+[<small>2026-12-22 21:32:27</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make install-dev | /home/drusifer/Projects/via/build/build.out
+touch .venv/installed-dev.stamp

@@ -5,7 +5,7 @@
 .PHONY: js-pins ux-screenshots dist release install-hooks security-scan-secrets security-scan-python security-scan-npm security-scan-js security-scan all venv install install-dev test coverage test-coverage test-js test-e2e test-all clean lint-fast lint lint-slow duplicates security dead-code fix install-system via-watch via-mcp-serve via deploy-forgejo help
 
 # Variables
-PYTHON := python3
+PYTHON_VERSION := 3.15
 VENV_DIR := .venv
 VENV_PYTHON := $(VENV_DIR)/bin/python
 VENV_ACTIVATE := $(VENV_DIR)/bin/activate
@@ -20,7 +20,7 @@ all: install test
 
 # Create the virtual environment if it doesn't exist
 $(VENV_STAMP):
-	$(PYTHON) -m venv $(VENV_DIR)
+	uv venv --seed --python $(PYTHON_VERSION) $(VENV_DIR)
 	touch $(VENV_STAMP)
 
 venv: $(VENV_STAMP)

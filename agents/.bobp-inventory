@@ -1,4 +1,4 @@
-version: 0.7.1
+version: 0.8.1
 .agents/skills/bloop
 .agents/skills/bob-init
 .agents/skills/bob-protocol
@@ -43,6 +43,40 @@ version: 0.7.1
 .claude/agents/switch.md
 .claude/agents/tank.md
 .claude/agents/trin.md
+.claude/skills/bloop
+.claude/skills/bob-init
+.claude/skills/bob-protocol
+.claude/skills/bob-tools
+.claude/skills/build-env
+.claude/skills/chat
+.claude/skills/deploy
+.claude/skills/devops
+.claude/skills/doc
+.claude/skills/epic
+.claude/skills/fix
+.claude/skills/impl
+.claude/skills/judge
+.claude/skills/lead
+.claude/skills/linter
+.claude/skills/make
+.claude/skills/make-discover
+.claude/skills/pack
+.claude/skills/personas
+.claude/skills/pm
+.claude/skills/prompt
+.claude/skills/qa
+.claude/skills/refactor
+.claude/skills/render
+.claude/skills/sec
+.claude/skills/sm
+.claude/skills/spike
+.claude/skills/sprint
+.claude/skills/story
+.claude/skills/swe
+.claude/skills/test-runner
+.claude/skills/uat
+.claude/skills/unpack
+.claude/skills/user
 .codex/agents/bob.toml
 .codex/agents/cypher.toml
 .codex/agents/morpheus.toml

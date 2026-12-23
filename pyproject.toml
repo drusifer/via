@@ -7,7 +7,7 @@ name = "via-index"
 dynamic = ["version"]
 description = "Codebase indexing and querying CLI tool (Python, JavaScript, TypeScript, Dart, Markdown)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.15"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 authors = [{ name = "Drew Gutstein", email = "drew@gs.works" }]
@@ -18,10 +18,9 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development",
     "Topic :: Software Development :: Code Generators",
 ]
@@ -58,6 +57,7 @@ dev = [
     "twine>=5.0.0",
     "docutils>=0.23.2",  # Patched transitive dependency used by Twine's README renderer.
     "pip-audit>=2.7.0",
+    "bobp>=0.8.1"
 ]
 
 [project.urls]
@@ -104,7 +104,7 @@ patch = ["subprocess"]
 # RUFF - Fast Python linter (complexity, dead code, unused imports)
 # =============================================================================
 [tool.ruff]
-target-version = "py38"
+target-version = "py315"
 line-length = 100
 src = ["via"]
 
