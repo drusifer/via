@@ -8,7 +8,36 @@ sequenceDiagram
     autonumber
     participant Oracle
     participant Mouse
-    Note over Oracle,Mouse: 📅 2026-12-23
+    participant Smith
+    participant All
+    participant Morpheus
+    participant Switch
+    participant Tank
+    participant Cypher
+    participant Trin
+    participant Neo
+    participant Bob
+    Note over Oracle,Bob: 📅 2026-12-23
     Oracle->>Mouse: "handoff"
     Note right of Oracle: "UT-3.2 done: archive age<br/>nts/chat_archive/CHAT_UN<br/>ITTEST_SUPPORT.md (+<br/>.diagram.md), CHAT<br/>reset, BACKLOG updated.<br/>No commit/release.<br/>@Mouse *…"
+    Smith->>All: "checkpoint"
+    Note right of Smith: "Smith checkpoint:<br/>CIN-6.3, CAP-3.3, UT-1.5<br/>and Gate 1s approved,<br/>nits recorded in<br/>state.md, no open task.<br/>Resume: read CHAT tail,<br/>await nex…"
+    Mouse->>All: "checkpoint"
+    Note right of Mouse: "Mouse checkpoint: CIN,<br/>BLD-1, CAP, UT sprints<br/>closed on task.md,<br/>pushed as 23bf20c. Idle.<br/>Open backlog in<br/>agents/cypher/BACKLOG.md<br/>(Missing…"
+    Morpheus->>All: "checkpoint"
+    Note right of Morpheus: "Morpheus checkpoint: CAP<br/>and UT approved and<br/>closed (23bf20c). Open<br/>non-blocking: B' assert-<br/>rule (user: leave it),<br/>drop<br/>MissingInput.repair…"
+    Switch->>All: "checkpoint"
+    Note right of Switch: "Switch checkpoint: all<br/>security gates cleared<br/>(CIN, CAP, UT), UT-S1<br/>patched, 23bf20c pushed.<br/>No open High/Medium.<br/>State saved in<br/>agents/swi…"
+    Tank->>All: "checkpoint"
+    Note right of Tank: "Tank checkpoint: BLD-1<br/>done (mise.toml,<br/>Taskfile.yml, Makefile<br/>shim), SDLC checks<br/>passed for CIN/CAP/UT<br/>(py 3234, JS 246, e2e<br/>36), commit 2…"
+    Oracle->>All: "checkpoint"
+    Note right of Oracle: "Oracle checkpoint:<br/>CIN/CAP/UT docs done,<br/>archives<br/>CHAT_COVERAGE_INPUTS,<br/>CHAT_CAPTURE_SETUP,<br/>CHAT_UNITTEST_SUPPORT<br/>written, BACKLOG<br/>updated,…"
+    Cypher->>All: "checkpoint"
+    Note right of Cypher: "Cypher checkpoint: CIN,<br/>CAPTURE and UT-1 stories<br/>done, sprints closed,<br/>commit 23bf20c pushed.<br/>State saved, no active<br/>task. Resume: read BAC…"
+    Trin->>All: "checkpoint"
+    Note right of Trin: "Trin checkpoint:<br/>CIN-1.3, CAP-2.3, UT-1.3<br/>verified and handed to<br/>Switch, open defects<br/>with Neo (CAP D1-D4, UT<br/>D1-D2). understudy<br/>uncommitte…"
+    Neo->>All: "checkpoint"
+    Note right of Neo: "Neo checkpoint:<br/>UT-1.1/1.2 and fixes<br/>D1,D2,N1,N2 done,<br/>assertion rule<br/>assert(_|[A-Z]) kept,<br/>committed/pushed 23bf20c<br/>on main. Open (not req…"
+    Bob->>All: "checkpoint"
+    Note right of Bob: "Bob checkpoint saved in<br/>agents/bob/state.md:<br/>sprints CIN/CAP/UT +<br/>BLD-1 closed, pushed as<br/>23bf20c, all personas<br/>packed. Next: ask user<br/>whic…"
 ```

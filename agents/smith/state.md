@@ -74,3 +74,9 @@ Next: Neo applies W1-W6 (CIN wording), Mouse/Morpheus CIN-0.3.
 - Ran 9 probes in scratchpad throwaway projects (u3, u3b), project-owned pytest, no VIA-run tests. All Missing:/Note: blocks carry Why and Fix; web missing_inputs equals CLI text.
 - Non-blocking nits (not new features): N1 `via coverage report` on an empty index prints `Error: ... Run via coverage run first ... --cov-branch` AND then `Missing:`; two headlines for one fact, and the Error line points to VIA-run tests with a different command than the Fix line. N2 corrupt data file Missing text is cut mid-path with `...` (reason unreadable). N3 partial import (1 of 3) warns at import but `report`/web stay silent below the 50% threshold (by design, but unannounced).
 - Next: Mouse marks CIN-6.3 done; CIN-6.4 retrospective.
+
+## PACK checkpoint (2026-12-23)
+- Context: Approved CIN-6.3 (coverage inputs), BKL-CAPTURE-1 Gate 1 (after 1 reject) and CAP-3.3 live owner test, UT-1 Gate 1 (after 2 rejects) and UT-1.5 live test on understudy. Sprints closed; commit 23bf20c pushed.
+- Open non-blocking nits: CIN N1-N3; CAP N1 (Playwright invalid-project raw code), N2 (Python-only owner sees JS Notes), N3 (install doesn't name task via:*); UT N1 ('+1 more' hides class), N2 (unmatched Note 'links no code' vs 1 relation), N3 (flagged 619->30 needs CHANGELOG line, Oracle UT-2.1).
+- Current Task: none; 100% complete.
+- Next Steps: on unpack, read CHAT tail; wait for next *user gate. Live tests: use scratchpad throwaway projects, repo venv, no code edits.

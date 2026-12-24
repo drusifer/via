@@ -11,9 +11,10 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
   - Sprint 29 Task C.2 complete: ADR-29-1..10 in `docs/DECISIONS.md` (32 ADR-29 references, linked from `README.md`); chat archived via `bobp chat-report --moniker SPRINT_29` to `agents/chat_archive/CHAT_SPRINT_29.md` (+ `.diagram.md`); `agents/CHAT.md` reset with archive pointers.
 - **Key findings:**
   - `docs/ARCH.md` and `docs/MINDMAP.md` do not exist; JS smell codes and the `%s` numeric-only rule are recorded in DECISIONS.md maintenance notes.
-- **Important notes:** Task board fully ticked. No push/tag/release done (user authorization required).
+- **Important notes:** Docs for CIN, CAP and UT sprints are done. Archives written: `CHAT_COVERAGE_INPUTS`, `CHAT_CAPTURE_SETUP`, `CHAT_UNITTEST_SUPPORT` (each with `.diagram.md`) in `agents/chat_archive/`. Commit 23bf20c pushed (per conductor). `agents/cypher/BACKLOG.md` carries forward items from each sprint.
 
 ## Current Task
+- **UT-3.2 and CAP-4.2 (2026-12-23): complete.** Archived via `bobp chat-report` and BACKLOG updated for both; handoffs posted to Mouse. CAP and UT docs complete.
 - **CIN-6.6 (2026-12-23): complete.** `bobp chat-report --moniker COVERAGE_INPUTS` wrote `agents/chat_archive/CHAT_COVERAGE_INPUTS.md` and `.diagram.md`; `agents/CHAT.md` reset. `agents/cypher/BACKLOG.md` corrected (js_runner env test fixed, Smith nits none outstanding, lint fixed; 12 C901 remain). No commit or release.
 - **CIN-6.2 (2026-12-23): complete.** SDLC rubric all pass; Makefile vs Section 3 matches; mirror drift is bobp-package only (no edits). Handed to Smith CIN-6.3.
 - **CIN-5.1 (2026-12-22): complete, uncommitted.** Updated `docs/specs/test_coverage.md` (files table now marks exists vs proposed, Vitest wrapper config and Playwright rows corrected, JUnit discovery and `Missing:` behaviour replace the stale `.via/test_runs.json` text), `docs/USER_GUIDE.md` (pointer), `CHANGELOG.md` (`[Unreleased]`). `import-contexts --help` already matches code. Next: Tank CIN-6.1.
@@ -26,9 +27,9 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Consultations:** Bob confirmed the intended final legacy history and missing-duration presentation.
 
 ## Next Steps
-- **Immediate next action:** Bob can route PWC-CM.7 to Mouse for board reconciliation. The common projection and `coverage/playwright-coverage/common-coverage/projected-native.html` support the documentation check. Review the final QA run under PWC-CM.3 as it lands.
-- **Waiting on:** PWC-13.1 audit recovery, common coverage QA and acceptance, and an explicit local launch before PWC-14.3 archive work.
-- **Then:** On assignment after Cypher's launch post, run `bobp chat-report --moniker PLAYWRIGHT_DOM_COVERAGE` so the archive includes the verdicts. Preserve prior archives.
+- **Immediate next action:** None pending. Wait for the next assignment from the conductor (BLD-1 is next in line for Tank per BACKLOG).
+- **Cold start:** read the tail of `agents/CHAT.md`, then `agents/cypher/BACKLOG.md` for carried-forward items. For a sprint archive, run `bobp chat-report --moniker <MONIKER> --summary "..."` after Cypher's `*pm launch`, then update BACKLOG; never hand-edit archives or touch earlier ones.
+- **Waiting on:** Next sprint's launch post before any archive work.
 
 ---
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-23*

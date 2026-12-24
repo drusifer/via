@@ -4,6 +4,7 @@ Keep this working-memory file current. Preserve exactly these three top-level se
 State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry and exit steps.
 
 ## Context
+- **Packed 2026-12-23:** CIN-1.3, CAP-2.3 (defects D1-D4 to Neo) and UT-1.3 (minor D1 KPI total_tests counts group rows, D2 no-measurable-run Note lists absent classes) all verified/handed to Switch. Commit 23bf20c is pushed in via. understudy (/home/drusifer/Projects/understudy) has uncommitted user changes (pyproject pins, uv.lock, test-coverage Makefile target); do not touch; its .via index holds the pytest import. Scratch e2e projects live in the session scratchpad.
 - **CIN-4.1 PASS with 1 finding (2026-12-22):** pytest 125 (inputs/web_coverage/report) + 117 (golden/unified/html/run_pipeline) pass, Vitest pass, Chromium coverage.spec 7 pass incl. empty-state guidance. Real py3.15 scratch (e2e/a complete, b edges-only, d empty): report prints guidance only when missing (complete = none), API key `missing_inputs` absent on complete and equal to plain build_coverage_hierarchy. lint-fast 2nd error is via/core/constants.py:19 (untouched, not in diff); coverage_report.py:24 pre-existing. F1: `python -I -c "import via.web.api.coverage"` first-import fails with circular ImportError (new top-level import of via.commands.coverage_inputs); HEAD imports fine; real serve path OK because handler imports lazily. Fix: import inside get_coverage_hierarchy.
 - **CIN-1.3 PASS (2026-12-22):** 269 unit tests pass (coverage_inputs, run_pipeline, import_js, playwright_evidence). Real py3.15 in scratchpad e2e/: default core -> partial Note (2 of 4), 2 covered-by; ctrace -> 4/4, no Note; `via coverage run` pins ctrace with Note, 4 covered-by/4 runs; rerun w/o JUnit prints removal Note. Next: Switch review, CIN-4.2 recheck of S5/S6.
 - **CIN-2.1 PASS with findings (2026-12-22):** Throwaway pytest project in scratchpad, Python 3.15 / coverage 7.18 / pytest-cov 7.1. With `COVERAGE_CORE=ctrace` (or `[run] core = ctrace`) all 4 per-test contexts recorded; import gave 4 covered-by, 4 test_runs. DEFAULT sysmon core silently recorded only 2 of 4 contexts (test_fail, TestK::test_m lost); importer imported 2 with no warning (unmatched check only fires when ALL JUnit ids unmatched). All missing-input cases verified; blocking cases leave DB counts unchanged. test_js_runner failure is environmental (mise shim env in the spawned node), file untouched since 0.3.0. lint-fast failures are in untouched coverage_report.py/constants.py.
@@ -29,15 +30,15 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Do not add .mjs scripts to the repo. Earlier Dec17 tmpfs pressure is historical. Keep future capture temporary fixtures outside the checkout: nested build TMPDIR changes database/pytest-root discovery and absolute-path assertions. Preserved dated HTML copies and capture/targeted logs are listed in FRESH_REPORT_ORACLE_GUARDS.md.
 
 ## Current Task
-- **Status:** CIN-2.1 PASS with findings; handed to Switch (CIN-2.2).
+- **Status:** Idle after UT-1.3 PASS; Switch owns UT-1.4 (and CAP-2.4). No open Trin task.
 - **Assigned to:** Trin
 - **Description:** Verify the shared scoped measurements and integrated three-runner report.
 - **Progress:** Two native captures archived. The clean canonical report, scoped metrics, fresh typed evidence, actual browser navigation, and recovered default Before/After history independently checked.
 - **Blockers:** None for PWC-CM.3.
 
 ## Next Steps
-- **Immediate next action:** Hand PWC-CM.3 to Switch for security review and wait for the next assignment.
-- **Then:** Keep the canonical integrated report and paired native archives available to the downstream reviewers.
+- **Immediate next action:** Wait for the next brief (`bobp handoff trin <ID>`); likely re-verification of Neo's CAP D1-D3 fixes or CIN-4.2.
+- **Then:** Run only targeted `bobp make test FILE=...` plus real scratchpad e2e; never edit understudy or install there; defects only, no feature ideas.
 
 ---
 *Last updated: 2026-12-21*

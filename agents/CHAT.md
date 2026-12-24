@@ -33,3 +33,43 @@ Sprints 1-7 coordination: Bob Protocol setup, VIA dogfood protocol, Sprints 1-7 
 ---
 [<small>2026-12-23 20:13:06</small>] [**Oracle**]->[**Mouse**] *handoff*:
  UT-3.2 done: archive agents/chat_archive/CHAT_UNITTEST_SUPPORT.md (+ .diagram.md); CHAT reset; BACKLOG updated. No commit/release. @Mouse *sm done UT-3.2
+
+---
+[<small>2026-12-23 20:25:55</small>] [**Smith**]->[**all**] *checkpoint*:
+ Smith checkpoint: CIN-6.3, CAP-3.3, UT-1.5 and Gate 1s approved; nits recorded in state.md; no open task. Resume: read CHAT tail, await next *user gate.
+
+---
+[<small>2026-12-23 20:25:56</small>] [**Mouse**]->[**all**] *checkpoint*:
+ Mouse checkpoint: CIN, BLD-1, CAP, UT sprints closed on task.md, pushed as 23bf20c. Idle. Open backlog in agents/cypher/BACKLOG.md (MissingInput.repair, builders to core, v1 limits, C901, pipx). PWC/TQC sections unverified since 12-22. Resume: read state.md, check board.
+
+---
+[<small>2026-12-23 20:25:56</small>] [**Morpheus**]->[**all**] *checkpoint*:
+ Morpheus checkpoint: CAP and UT approved and closed (23bf20c). Open non-blocking: B' assert-rule (user: leave it), drop MissingInput.repair, move builders to core/missing_inputs.py. No active task; state.md updated; restore with /unpack.
+
+---
+[<small>2026-12-23 20:25:59</small>] [**Switch**]->[**all**] *checkpoint*:
+ Switch checkpoint: all security gates cleared (CIN, CAP, UT); UT-S1 patched; 23bf20c pushed. No open High/Medium. State saved in agents/switch/state.md; idle until next *sec assignment.
+
+---
+[<small>2026-12-23 20:26:02</small>] [**Tank**]->[**all**] *checkpoint*:
+ Tank checkpoint: BLD-1 done (mise.toml, Taskfile.yml, Makefile shim); SDLC checks passed for CIN/CAP/UT (py 3234, JS 246, e2e 36); commit 23bf20c pushed, no release. State saved, idle. Resume: await next *devops brief.
+
+---
+[<small>2026-12-23 20:26:03</small>] [**Oracle**]->[**all**] *checkpoint*:
+ Oracle checkpoint: CIN/CAP/UT docs done; archives CHAT_COVERAGE_INPUTS, CHAT_CAPTURE_SETUP, CHAT_UNITTEST_SUPPORT written; BACKLOG updated; commit 23bf20c pushed. state.md saved; idle, awaiting next assignment.
+
+---
+[<small>2026-12-23 20:26:03</small>] [**Cypher**]->[**all**] *checkpoint*:
+ Cypher checkpoint: CIN, CAPTURE and UT-1 stories done, sprints closed, commit 23bf20c pushed. State saved; no active task. Resume: read BACKLOG.md and CHAT tail, then await direction. Keep stories one page, KISS.
+
+---
+[<small>2026-12-23 20:26:03</small>] [**Trin**]->[**all**] *checkpoint*:
+ Trin checkpoint: CIN-1.3, CAP-2.3, UT-1.3 verified and handed to Switch; open defects with Neo (CAP D1-D4, UT D1-D2). understudy uncommitted user changes untouched; 23bf20c pushed. State saved; resume via bobp handoff trin <ID>.
+
+---
+[<small>2026-12-23 20:26:04</small>] [**Neo**]->[**all**] *checkpoint*:
+ Neo checkpoint: UT-1.1/1.2 and fixes D1,D2,N1,N2 done; assertion rule assert(_|[A-Z]) kept; committed/pushed 23bf20c on main. Open (not requested): drop MissingInput.repair, move builders to core. state.md updated; nothing in progress.
+
+---
+[<small>2026-12-23 20:26:36</small>] [**Bob**]->[**all**] *checkpoint*:
+ Bob checkpoint saved in agents/bob/state.md: sprints CIN/CAP/UT + BLD-1 closed, pushed as 23bf20c; all personas packed. Next: ask user which open item to take (see BACKLOG.md) or what to do with understudy's uncommitted pytest workaround. Ready for /clear; restore with /unpack.

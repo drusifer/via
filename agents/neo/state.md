@@ -19,6 +19,7 @@
 - Root owns docs/specs, task.md, CHANGELOG, saved-data preview, real baseline JSON and conductor records. Trin owns the concurrent watcher test refactor/proof. Stage only Neo's explicit app/test/notes/state paths.
 
 ## Current Task
+- PACK checkpoint: UT-1.1, UT-1.2 and their fixes (D1, D2, N1, N2) done; assertion rule narrowed to `assert(_|[A-Z])` (user: leave it). All committed and pushed as 23bf20c on main. Open, not requested by the user: drop `MissingInput.repair`, move the message builders into core. Nothing in progress.
 - UT-1.2 done, uncommitted. `coverage_inputs.context_test_id(context, groups)` + `SHARED_RUN='[shared run]'` + `no_measurable_run`; groups (`file::Class` / `file`) read from symbols setUpClass/setUpModule in import_contexts; `_add_shared_run_rows` in coverage.py; `_covered_lines_by_test(data_file, groups)`; report: member/group markers in `_analyze_test_file_ast`, attribution text 'shared run: ...', rollup skip in coverage_unified, report.js label; `_record_call_check` now counts `assertXxx`. MissingInput gained `repair` flag. Next: Trin UT-1.3.
 - UT-1.1 done, uncommitted. coverage_inputs.py: `dotted_to_test_id(container, name, index, unmatched)` (index = path-suffix -> paths, built inline in `import_contexts` from `store.get_all_files()`, read BEFORE the JUnit parse), `_resolve_classname(classname, name, file_attr, index, unmatched)` (disk probe deleted, `root` param removed from `parse_junit(path, index, unmatched)`), `unmatched_names()` Note. coverage.py: mapping of dotted contexts lives in `_read_coverage_input` (so `_covered_lines_by_test(data_file)` keeps its signature; UT-1.2 adds `|setup` routing there). Tests: tests/unit/test_coverage_unittest.py (new), test_coverage_inputs.py updated. Next: UT-1.2 group row.
 - CAP-2.2 done, uncommitted. coverage.py: `import_everything(root, path, junit_path, sources)` + `_import_playwright`; CLI import-contexts has `--source`, no `--language`. capture_install: missing_source(), missing_playwright(). Tests: tests/unit/test_coverage_import_single.py (11) plus updated import_js tests. `via coverage run` still calls import_contexts/import_js_contexts directly (it needs run context: evidence, roots). Next: Trin re-runs CAP-2.3 import parts; CAP-3.1 gates/docs/CHANGELOG.
@@ -50,6 +51,7 @@
 - Blockers: none in scoped source. No full suite, dogfood or browser run by Neo.
 
 ## Next Steps
+0. Cold start: nothing pending for Neo. Await the conductor. If asked, the two open cleanups are dropping `MissingInput.repair` (4 Notes assert "To add them:") and moving the builders in coverage_inputs.py into core. Use Edit/Write only, `bobp make test FILE=...` plus `bobp make lint-fast`.
 1. Trin owns PWC-CM.3 integrated native verification. Rebuild once with the current report template, reconcile the projection against the three captured runners, and test both directions of coverage drill-down, threshold/scoped history, Query vs Status Bar, and DOM/requirement outcomes under shared filters.
 
 Earlier Chromium verification work:
