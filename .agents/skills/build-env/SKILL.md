@@ -4,13 +4,13 @@ description: Set up a project's build environment with mise (mise.toml), Task (T
 compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
-One-line summary: Tank bootstraps a build environment using `mise.toml` for pinned tools, `Taskfile.yml` (go-task v3) for build instructions, a thin `Makefile` forwarding shim, and the language's own manifest isolated inside the project.
+One-line summary: Tank bootstraps a build environment using `mise.toml` for project tools (defaulting to `latest`), `Taskfile.yml` (go-task v3) for build instructions, a thin `Makefile` forwarding shim, and the language's own manifest isolated inside the project.
 
 TLDR:
     Detect what exists first; never replace a package manager, manifest, or traditional Makefile the project already chose unless migration is requested.
-    For new projects: pin runtimes and CLI tools in `mise.toml`, put build/test/ops tasks in `Taskfile.yml` (go-task v3), and keep `Makefile` as a thin forwarding shim (`bobp make <target>` -> `task <target>`).
+    For new projects: declare runtimes and CLI tools in `mise.toml` (prefer `latest` by default), put build/test/ops tasks in `Taskfile.yml` (go-task v3), and keep `Makefile` as a thin forwarding shim (`bobp make <target>` -> `task <target>`).
     For new Python projects, use uv by default.
-    The language's manifest is the source of truth (pyproject.toml, package.json, go.mod, Cargo.toml); `Taskfile.yml` invokes the native tool.
+    The language's manifest is the source of truth (pyproject.toml, package.json, go.mod, Cargo.toml); commit it (and generated lockfile if used) to git for reproducibility.
     Everything installs inside the project (.venv, node_modules) or via `mise install` — never system-wide, never with sudo.
     Done means: from a clean checkout, `mise install` (when present) and `bobp make install && bobp make test` work, and docs/SDLC.md describes it.
     Tank owns docs/SDLC.md. No sprint starts without it; Tank checks the project against it at every sprint close.
@@ -37,7 +37,7 @@ Any persona who hits one of these hands off rather than improvising:
 
 After the initial setup the manifest belongs to the people changing the code: Neo adds and bumps
 dependencies in it. Tank is called back only when the *mechanism* changes — a new language, a
-different package manager, a new tool-version pin, or a new standard target.
+different package manager, a new runtime/tool entry, or a new standard target.
 
 ## Principles
 
@@ -53,23 +53,23 @@ These explain the choices below, so apply them to languages this skill doesn't l
    gitignored. Never install into the system or user interpreter, never use `sudo`, never pass
    override flags such as `--break-system-packages` or `npm install -g`. System installs collide
    with the OS package manager and make the project unreproducible.
-4. **`Taskfile.yml` holds the build instructions; `Makefile` is a thin forwarding shim; the native tool does the work.** Every routine task has the same name in every project, so people and agents never need to know which language they are in. For new setups, pin runtimes and CLI tools (`task = "3"`, `gitleaks = "8"`, etc.) in `mise.toml`, declare recipes in `Taskfile.yml` calling the native tool, and forward `make <target>` / `bobp make <target>` through a thin `Makefile` shim. Preserve an existing traditional `Makefile` unless migration is requested.
-5. **Reproducible by default.** Commit `mise.toml` and the language lockfile when the ecosystem has one. Pin runtime and CLI versions cleanly. `install` must be safe to run twice.
+4. **`Taskfile.yml` holds the build instructions; `Makefile` is a thin forwarding shim; the native tool does the work.** Every routine task has the same name in every project, so people and agents never need to know which language they are in. For new setups, declare runtimes and CLI tools (preferring `latest`, e.g. `task = "latest"`, `gitleaks = "latest"`) in `mise.toml`, declare recipes in `Taskfile.yml` calling the native tool, and forward `make <target>` / `bobp make <target>` through a thin `Makefile` shim. Preserve an existing traditional `Makefile` unless migration is requested.
+5. **Latest by default; package list in git.** Prefer `latest` dependencies, runtimes, and CLI tools by default. Commit `mise.toml` and the language manifest/package list (and generated lockfile if used) to git for reproducibility. Do not enforce exact runtime pins or lockfile byte-matches during normal runs, and add no backward-compatibility shims unless explicitly requested. `install` must be safe to run twice.
 6. **Prove it from clean.** Setup is not done until it has been deleted and rebuilt once.
 
 ## Procedure
 
-1. **Survey.** List manifests, lockfiles, `mise.toml`, `Taskfile.yml`, version pins, existing Makefile targets, CI config and
+1. **Survey.** List manifests, lockfiles, `mise.toml`, `Taskfile.yml`, existing version constraints, existing Makefile targets, CI config and
    any install instructions in docs. Check which tools are actually on the machine
    (`command -v mise task uv npm pnpm go cargo ...`) and whether the system interpreter is managed by the OS.
 2. **Decide and say why.** Pick the manifest, package manager and environment location. Prefer, in
    order: what the repo already uses → what a present lockfile implies → the ecosystem default in
    the tables below. For new build automation, default to `mise.toml` + `Taskfile.yml` + thin `Makefile` shim. Post the choice and the reason to CHAT.md before writing files.
-3. **Write `mise.toml` and the manifest.** Pin `task = "3"`, `gitleaks = "8"`, and project runtimes/CLIs in `mise.toml`. In the language manifest, declare project metadata, runtime dependencies, a separate dev/test dependency
+3. **Write `mise.toml` and the manifest.** Declare `task = "latest"`, `gitleaks = "latest"`, and latest project runtimes/CLIs in `mise.toml`. In the language manifest, declare project metadata, runtime dependencies, a separate dev/test dependency
    group, tool configuration, and entry points for any CLI. Migrate existing dependency lists
    into it without changing versions.
 4. **Write `Taskfile.yml` and wire the thin `Makefile` shim.** Define the standard tasks in `Taskfile.yml` (`version: '3'`, `env: PATH` including `{{.HOME}}/.local/share/mise/shims`, `default` / `help` running `task --list`) and front them with a thin `Makefile` forwarding shim (next section). If an existing repo already has a traditional `Makefile`, keep its targets working and add to it unless migrating.
-5. **Ignore and pin.** Add the environment directory and `.task/` (Task checksum cache) to `.gitignore`. Add the runtime version pin.
+5. **Ignore and commit the package list.** Add the environment directory and `.task/` (Task checksum cache) to `.gitignore`. Commit `mise.toml` and the language manifest/package list (and generated lockfile if used).
 6. **Verify from clean.** Remove the environment directory, then run `mise install` (when applicable) and `bobp make install` followed by
    `bobp make test`. Run `bobp make install` a second time to confirm it is idempotent.
 7. **Write `docs/SDLC.md`** (see below) so the choices outlive this session.
@@ -106,7 +106,7 @@ Use these names in `Taskfile.yml` (forwarded by the thin `Makefile` shim). Omit 
 
 Rules for `mise.toml`, `Taskfile.yml`, and the thin `Makefile` shim:
 
-- Pin `task = "3"`, `gitleaks = "8"`, and project runtimes/CLIs in `mise.toml`.
+- Declare `task = "latest"`, `gitleaks = "latest"`, and latest project runtimes/CLIs in `mise.toml` (pin an exact version only when explicitly requested).
 - Prepend `{{.HOME}}/.local/share/mise/shims` to `PATH` in `Taskfile.yml` (`env:`) and `Makefile` (`export PATH := ...`) so tools resolve without `mise activate`.
 - Run language tools via the local environment (`uv run pytest`, `npm run test`).
 - Fail fast with a one-line hint when `task` or the local env is missing (`_check-task` in `Makefile`, `preconditions:` in `Taskfile.yml`).
@@ -120,9 +120,9 @@ Read [language conventions](references/language-conventions.md) when creating or
 
 ## Done when
 
-- [ ] `mise.toml` pins `task`, `gitleaks`, and runtimes/CLIs; the manifest declares all imports and dev tools.
+- [ ] `mise.toml` declares `task`, `gitleaks`, and project runtimes/CLIs (defaulting to `latest`); the manifest declares all imports and dev tools.
 - [ ] `Taskfile.yml` defines `install`, `test`, `help` (and `lint`/`format`/`build`/`run`/`clean`/`distclean` where meaningful), fronted by a thin `Makefile` shim (or preserved `Makefile`).
-- [ ] Local environment dir and `.task/` are gitignored; `mise.toml` and lockfile (if any) are committed.
+- [ ] Local environment dir and `.task/` are gitignored; `mise.toml`, the manifest/package list, and any generated lockfile are committed.
 - [ ] Clean rebuild works (`bobp make install` twice + `bobp make test`) with nothing installed system-wide.
 - [ ] `docs/SDLC.md` covers every section above with a Last verified line; README uses `mise install` + `make`/`task`.
 - [ ] CHAT.md handoff posted: choices and reasons, how to add a dependency, anything unverified.
@@ -138,4 +138,4 @@ Read [language conventions](references/language-conventions.md) when creating or
 
 - **`bobp make distclean` wrapper caveat (SDLC §9):** `distclean` deletes `build/`, where `bobp make` keeps `build/build.out`, so the wrapper exits with `FileNotFoundError` after `distclean` succeeds. Run `distclean` and `install` as separate commands.
 - **Never overwrite an existing toolchain unasked:** Detect existing manifests, lockfiles, and traditional `Makefile`s before generating `mise.toml` / `Taskfile.yml`; switching package managers requires explicit user approval.
-- **No system-wide installs:** Never use `sudo`, `--break-system-packages`, or unpinned global installs; isolate dependencies inside `.venv/` / `node_modules/` or `mise.toml`.
+- **No system-wide installs:** Never use `sudo`, `--break-system-packages`, or global installs; isolate dependencies inside `.venv/` / `node_modules/` or `mise.toml`.

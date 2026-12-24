@@ -14,7 +14,10 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Important notes:** Task board fully ticked. No push/tag/release done (user authorization required).
 
 ## Current Task
-- **Status:** PWC-CM.7 complete. Documentation reflects the common model and its history policy.
+- **CIN-6.6 (2026-12-23): complete.** `bobp chat-report --moniker COVERAGE_INPUTS` wrote `agents/chat_archive/CHAT_COVERAGE_INPUTS.md` and `.diagram.md`; `agents/CHAT.md` reset. `agents/cypher/BACKLOG.md` corrected (js_runner env test fixed, Smith nits none outstanding, lint fixed; 12 C901 remain). No commit or release.
+- **CIN-6.2 (2026-12-23): complete.** SDLC rubric all pass; Makefile vs Section 3 matches; mirror drift is bobp-package only (no edits). Handed to Smith CIN-6.3.
+- **CIN-5.1 (2026-12-22): complete, uncommitted.** Updated `docs/specs/test_coverage.md` (files table now marks exists vs proposed, Vitest wrapper config and Playwright rows corrected, JUnit discovery and `Missing:` behaviour replace the stale `.via/test_runs.json` text), `docs/USER_GUIDE.md` (pointer), `CHANGELOG.md` (`[Unreleased]`). `import-contexts --help` already matches code. Next: Tank CIN-6.1.
+- **Previous status:** PWC-CM.7 complete. Documentation reflects the common model and its history policy.
 - **Assigned to:** Oracle
 - **Started:** 2026-12-21
 - **Description:** Align the coverage specification and applicable mirrors with the common coverage projection and shared report interactions.

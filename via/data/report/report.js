@@ -1595,7 +1595,7 @@
       const hints = [];
       if (t.failed || t.skipped) hints.push(el('div', { class: 'peer-hint', text: `status: ${t.status}` }));
       if (t.smell_detail) hints.push(el('div', { class: 'peer-hint', text: `smell: ${t.smell_detail}` }));
-      if (t.shared_fixture) hints.push(el('div', { class: 'peer-hint', text: `cov via shared fixture: ${t.shared_fixture}` }));
+      if (t.shared_fixture) hints.push(el('div', { class: 'peer-hint', text: `${t.shared_fixture.startsWith('shared run') ? 'asserts on a' : 'cov via shared fixture:'} ${t.shared_fixture}` }));
       if (t.peer) hints.push(el('div', { class: 'peer-hint', text: `≈ ${t.peer}` }));
       const entry = entryOf(t.lang);
       if (t.asserts == null && entry && entry.assertion_note) hints.push(el('div', { class: 'peer-hint', text: entry.assertion_note }));

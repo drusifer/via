@@ -28,6 +28,7 @@ from tests.via_runner import run_via
 from via import pytest_plugin
 from via.commands import coverage as cov
 from via.commands import coverage_js_import as jsimp
+from via.commands.capture_install import generate_files
 from via.commands.coverage_js_import import import_js_contexts
 from via.commands.coverage_run import run_pipeline
 from via.commands.js_body_ranges import SAFETY_NET_NOTE, js_body_ranges
@@ -472,7 +473,10 @@ def test_real_run_links_expression_bodied_arrows(tmp_path):
     (root / "src").mkdir(parents=True)
     (root / "tests").mkdir()
     (root / "package.json").write_text(json.dumps({"type": "module", "devDependencies": {"vitest": "^5"}}))
-    (root / "vitest.config.js").write_text("export default { test: { include: ['tests/**/*.test.js'] } };\n")
+    (root / "vitest.config.js").write_text(
+        "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./.via/js/via_vitest_setup.mjs'] } };\n"
+    )
+    generate_files(str(root))
     (root / "src" / "lib.js").write_text(
         "export const $ = (id) => id + 1;\n"
         "export const multi = (n) =>\n"
@@ -509,7 +513,10 @@ def test_real_run_links_an_iife_module_that_used_to_have_no_symbols(tmp_path):
     (root / "src").mkdir(parents=True)
     (root / "tests").mkdir()
     (root / "package.json").write_text(json.dumps({"type": "module", "devDependencies": {"vitest": "^5"}}))
-    (root / "vitest.config.js").write_text("export default { test: { include: ['tests/**/*.test.js'] } };\n")
+    (root / "vitest.config.js").write_text(
+        "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./.via/js/via_vitest_setup.mjs'] } };\n"
+    )
+    generate_files(str(root))
     (root / "src" / "mod.js").write_text(
         "(function (root) {\n"
         "  function used() {\n"
@@ -541,13 +548,12 @@ def test_real_run_links_an_iife_module_that_used_to_have_no_symbols(tmp_path):
 
 # --- D4 and roots fail closed -------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("value", ['["../x"]', '["src/math.js"]', '["nope"]', '"src"', "not json", '[5]'])
-def test_a_bad_via_js_roots_exits_nonzero_and_keeps_existing_edges(project, monkeypatch, capsys, value):
+@pytest.mark.parametrize("roots", [["../x"], ["src/math.js"], ["nope"], [5]])
+def test_bad_context_roots_exit_nonzero_and_keep_existing_edges(project, capsys, roots):
     before = _seed(project)
     put(project, [rec("t.test.js::new", {"src/math.js": [2]})], name="1-aa.json")
-    monkeypatch.setenv("VIA_JS_ROOTS", value)
 
-    assert import_js_contexts(str(project)) == EXIT_ERROR
+    assert import_js_contexts(str(project), explicit_roots=roots) == EXIT_ERROR
 
     out = capsys.readouterr().out
     assert "the index is unchanged" in out
@@ -555,39 +561,11 @@ def test_a_bad_via_js_roots_exits_nonzero_and_keeps_existing_edges(project, monk
     assert snapshot(project) == before
 
 
-def test_a_partly_valid_via_js_roots_is_dropped_and_counted_but_runs(project, monkeypatch, capsys):
+def test_a_partly_valid_set_of_context_roots_is_dropped_and_counted_but_runs(project, capsys):
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-    monkeypatch.setenv("VIA_JS_ROOTS", '["src", "../x"]')
 
-    assert import_js_contexts(str(project)) == EXIT_SUCCESS
+    assert import_js_contexts(str(project), explicit_roots=["src", "../x"]) == EXIT_SUCCESS
     assert "1 source root(s) ignored: invalid" in capsys.readouterr().out
-
-
-def test_all_invalid_context_roots_are_rejected(project):
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-    assert import_js_contexts(str(project), explicit_roots=["../x"]) == EXIT_ERROR
-
-
-@pytest.mark.parametrize("patterns", [["../**"], ["/etc/**"], ["{a,b}/**"], ["!src/**"], ["nope/**"]])
-def test_roots_json_with_no_valid_root_fails_closed(project, capsys, patterns):
-    before = _seed(project)
-    (project / ".via" / "js" / "roots.json").write_text(json.dumps({"coverage_include": patterns}))
-    put(project, [rec("t.test.js::new", {"src/math.js": [2]})], name="1-aa.json")
-
-    assert import_js_contexts(str(project)) == EXIT_ERROR
-
-    out = capsys.readouterr().out
-    assert "no usable source root" in out
-    assert out.count("source root(s) ignored") <= 1
-    assert snapshot(project) == before
-
-
-def test_a_garbage_roots_json_is_ignored_with_a_note(project, capsys):
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-    (project / ".via" / "js" / "roots.json").write_text("garbage")
-
-    assert import_js_contexts(str(project)) == EXIT_SUCCESS
-    assert "roots.json ignored" in capsys.readouterr().out
 
 
 # --- nits ------------------------------------------------------------------------------------------------------------
@@ -625,22 +603,13 @@ def test_the_wrapper_has_an_explicit_signature():
     import inspect
 
     params = inspect.signature(cov.import_js_contexts).parameters
-    assert list(params) == ["project_root", "explicit_roots", "whole_project", "rel_dir"]
-
-
-def test_cli_notes_an_ignored_path_for_javascript(project):
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-
-    result = run_via(project, "coverage", "import-contexts", "--language", "javascript", "some.coverage")
-
-    assert result.returncode == 0, result.stderr
-    assert "Note: the path argument is ignored for --language javascript" in result.stdout
+    assert list(params) == ["project_root", "explicit_roots", "whole_project"]
 
 
 def test_cli_help_says_where_the_javascript_scope_comes_from(project):
     result = run_via(project, "coverage", "import-contexts", "--help")
 
-    assert "roots.json" in " ".join(result.stdout.split())
+    assert "via:vitest" in " ".join(result.stdout.split())
 
 
 
@@ -657,7 +626,6 @@ def _write(root, rel):
     ("agents/lib/x.js", "excluded directory"),
     ("agents/x.js", "excluded directory"),
     ("via/data/js/via_vitest_setup.mjs", "excluded directory"),
-    ("vendored/vitest.via.config.mjs", "excluded directory"),
     ("htmlcov/c.js", "excluded directory"),
     ("playwright-report/a.js", "excluded directory"),
     ("test-results/a.js", "excluded directory"),

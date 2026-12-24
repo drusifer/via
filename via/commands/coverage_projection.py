@@ -6,6 +6,7 @@ import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
+from .coverage_inputs import SHARED_RUN
 from .coverage_metrics import classify_test
 
 VERSION = 1
@@ -121,7 +122,7 @@ def symbol_selection(
     files = defaultdict(lambda: {'tests': 0, 'measured': 0, 'dur': 0.0, 'cover_sum': 0,
                                  'unique_sum': 0, 'zero': 0, 'flagged': 0, 'languages': set()})
     test_metrics, scatter = [], []
-    totals = Counter()
+    totals, grouped = Counter(), 0
     for i in cohort:
         case = cases[i]
         capture = captures[case['runner']]
@@ -160,6 +161,9 @@ def symbol_selection(
         elif case.get('skipped'):
             metrics.update(flag='skipped', coverage_status='not-collected')
         test_metrics.append(metrics)
+        if case['test_id'].endswith(f'::{SHARED_RUN}'):
+            grouped += 1
+            continue  # a shared-run row is not a test: it joins no file row or total
         file = files[case['file']]
         if case.get('lang'):
             file['languages'].add(case['lang'])
@@ -184,7 +188,7 @@ def symbol_selection(
         'files': sorted(({'path': path, **row, 'dur': round(row['dur'], 4), 'languages': sorted(row['languages'])}
                          for path, row in files.items()),
                         key=lambda row: (-row['dur'], row['path'])),
-        'totals': {'tests': len(cohort), 'duration': round(totals['duration'], 4), 'measured_tests': len(sets),
+        'totals': {'tests': len(cohort) - grouped, 'duration': round(totals['duration'], 4), 'measured_tests': len(sets),
                    'flagged': totals['flagged'], 'slow': totals['slow']},
     }
 

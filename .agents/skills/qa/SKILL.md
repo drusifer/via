@@ -44,7 +44,7 @@ Read `.agents/skills/test-runner/SKILL.md` and `.agents/skills/make/SKILL.md` wh
   1. Run `bobp make test-q ARGS="-k <scope>"` (or `bobp make test` for `all`).
   2. Inspect failures in `build/build.out` (never pipe `bobp make`).
   3. For Claude Code phases before signing off a pass, run `bobp trace-annotate --date <today> --format md` and skim confirmed anti-pattern flags (note: `trace-annotate` does not cover Codex sessions — state that explicitly instead of issuing a numeric TES for Codex).
-  4. When persona/skill text changed, check if a matching `bobp persona-eval <suite>` applies per `docs/SDLC.md` §5 (live paid runs require explicit owner approval).
+  4. When persona/skill text changed, check if a `bobp eval` workspace run (`prepare` -> `run --harness claude|codex|gemini` or offline `--cmd` / `--dry-run` -> `score` -> `report` under `build/eval/`) applies per `docs/SDLC.md` §5 (real subscription CLI runs require owner approval).
 - **Output & Handoff:** Record exact test/subtest counts in `agents/trin/state.md`; PASS → `@Switch *sec review <phase>`; FAIL → `@Neo *swe fix` with failing test name, command, and observed error.
 - **When Preconditions Are Missing / Recovery:** Missing test target or broken env → check `bobp make help` or escalate to `@Tank *devops`.
 

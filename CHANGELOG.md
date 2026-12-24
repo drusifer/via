@@ -6,6 +6,25 @@ All notable changes to **via** are documented here.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **`via coverage import-contexts` validates its inputs and says how to fix them.** When something is absent or unusable it prints `Missing: <what>` with `Why:` and `Fix:` lines naming the command that produces it, for example no coverage file or a coverage file with no per-test contexts. A missing JUnit report is a `Note:` (status and duration stay empty); a `--junit` path that does not exist stops the import. VIA reports what is missing; it does not judge how much code is covered, and prints no coverage percentage here.
+- **unittest support.** `import-contexts` reads `coverage run -m unittest discover` data (`dynamic_context = "test_function"`) and optional `unittest-xml-reporting` JUnit, mapping dotted names to file-based test ids (unmatched or ambiguous names are reported, never guessed). A class with `setUpClass`/`setUpModule` is reported as one `[shared run]` row when run under pytest with `--cov-context=test`; its members are labelled `asserts on a shared run` and never credited with lines they did not run. Native unittest gets `no measurable run` with the fix. See "Files the project must produce" for the limits.
+- **`via install` (coverage is the default target) sets up capture once.** It writes `[tool.via.coverage] source` in `pyproject.toml` only when absent, generates `.via/js/via_vitest_setup.mjs`, `.via/js/via_v8_ranges.mjs` and `.via/js/Taskfile.via.yml` (tasks `via:pytest`, `via:vitest`, `via:playwright`), and adds one `includes:` line to an existing `Taskfile.yml`. It prints the one `setupFiles` line to add to your Vitest config. `via uninstall coverage` removes nothing and tells you what to delete.
+- **Report and web guidance.** `via coverage report` and the web Coverage view show the same guidance when the index has no per-test coverage or no test results; it is absent when both are present.
+
+### Changed
+
+- **BREAKING: `via coverage run` no longer wraps your Vitest config.** JavaScript users must run `via install` once and add `setupFiles: ['./.via/js/via_vitest_setup.mjs']` to their Vitest config. Removed: the wrapper config (`vitest.via.config.mjs`), the `via/data/js/SHA256SUMS` pins and `make js-pins`, `.via/js/config.json`, the `roots.json` hint, `VIA_JS_ROOTS`, and the `--language` option of `import-contexts`. One `import-contexts` now imports Python, JavaScript and Playwright; use `--source PKG` or `[tool.via.coverage] source` for JavaScript roots.
+- **Assertion counting recognizes `self.assertEqual`-style calls** (any call starting with `assert`), so unittest tests are no longer all flagged no-asserts; on a real unittest project the flagged count fell from 619 to 30.
+- **`via coverage run` always uses `COVERAGE_CORE=ctrace` for pytest** (the default core can silently drop some tests' contexts) and prints a Note saying so. A `COVERAGE_CORE` you already set is kept. When you run pytest yourself, set it too.
+- Re-running `import-contexts` without a JUnit report prints a Note with how many earlier status/duration rows it removed; pass `--junit PATH` to restore them.
+- Documented the files a project must produce for VIA (`docs/specs/test_coverage.md`, "Files the project must produce").
+
+---
+
 ## [0.3.0] — 2026-12-22
 
 ### Added

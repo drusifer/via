@@ -1,20 +1,25 @@
 """Per-test JS capture against real Vitest (Task 2.1; C5, C9b, C12, C13, C14 data side).
 
-Runs the generated wrapper config + packaged setup file on the named fixture projects
-and on small tmp projects. Requires node and the repo's vitest (skipped otherwise).
+Runs the setup file `via install` generated (listed in each project's own Vitest config) on the named
+fixture projects and on small tmp projects. Requires node and the repo's vitest (skipped otherwise).
 """
 
-import hashlib
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+import via
 from tests.coverage_projects import NODE_AVAILABLE, copy_project, link_vitest_modules
 from via.commands import js_runner
+from via.commands.capture_install import GENERATED_FILES, generate_files
 from via.commands.js_runner import plan_javascript, run_vitest
+
+DATA_DIR = Path(via.__file__).resolve().parent / "data" / "js"
+SETUP_LINE = "./.via/js/via_vitest_setup.mjs"
 
 pytestmark = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
 
@@ -179,7 +184,9 @@ def _tiny_project(tmp_path, config=None, extra_files=None):
         "import { it, expect } from 'vitest';\nimport { ax } from '../src/a/x.js';\nimport { by } from '../src/b/y.js';\n"
         "it('uses both', () => { expect(ax() + by()).toBe(3); });\n"
     )
-    (root / "vitest.config.js").write_text(config or "export default { test: { include: ['tests/**/*.test.js'] } };\n")
+    default = f"export default {{ test: {{ include: ['tests/**/*.test.js'], setupFiles: ['{SETUP_LINE}'] }} }};\n"
+    (root / "vitest.config.js").write_text(config or default)
+    generate_files(str(root))
     for name, text in (extra_files or {}).items():
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -204,35 +211,49 @@ def test_files_outside_the_project_root_are_dropped(tmp_path):
     assert recorded == {"src/a/x.js", "src/b/y.js"}
 
 
-def test_explicit_roots_prune_recorded_files(tmp_path):
-    root = _tiny_project(tmp_path)
-
-    result = capture(root, explicit_roots=["src/a"])
-
-    assert result.ok
-    assert {p for rec in read_records(root).values() for p in rec["lines"]} == {"src/a/x.js"}
-
-
 def test_function_style_config_with_its_own_setup_files_still_captures(tmp_path):
     config = (
-        "export default () => ({ test: { include: ['tests/**/*.test.js'], setupFiles: ['./user-setup.js'],"
-        " coverage: { enabled: true, include: ['src/**'] } } });\n"
+        "export default () => ({ test: { include: ['tests/**/*.test.js'],"
+        f" setupFiles: ['./user-setup.js', '{SETUP_LINE}'], coverage: {{ enabled: true, include: ['src/**'] }} }} }});\n"
     )
     root = _tiny_project(tmp_path, config=config, extra_files={"user-setup.js": "globalThis.__userSetupRan = true;\n"})
 
     result = capture(root)
 
     assert result.ok and len(read_records(root)) == 1
-    hint = json.loads((root / ".via" / "js" / "roots.json").read_text())
-    assert hint == {"coverage_include": ["src/**"]}
-
-
-def test_without_coverage_include_no_roots_hint_is_written(tmp_path):
-    root = _tiny_project(tmp_path)
-
-    capture(root)
-
     assert not (root / ".via" / "js" / "roots.json").exists()
+
+
+def test_setup_file_listed_but_capture_switch_unset_records_nothing(tmp_path):
+    root = _tiny_project(tmp_path)
+    plan = plan_javascript(root)
+
+    done = subprocess.run([plan.tooling.node, plan.tooling.vitest_bin, "run"], cwd=root, capture_output=True)
+
+    assert done.returncode == 0
+    assert not (root / ".via" / "js" / "cov").exists()
+
+
+def test_a_run_without_the_installed_setup_file_is_reported(tmp_path):
+    root = _tiny_project(tmp_path)
+    (root / ".via" / "js" / "via_vitest_setup.mjs").unlink()
+
+    assert not js_runner.setup_installed(root)
+
+
+def test_symlinks_in_cov_are_unlinked_not_followed(tmp_path):
+    root = _tiny_project(tmp_path)
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "keep.txt").write_text("keep")
+    cov = root / ".via" / "js" / "cov"
+    cov.mkdir()
+    (cov / "link").symlink_to(victim)
+    (cov / "stale.json").write_text("{}")
+
+    js_runner.prepare_workspace(root)
+
+    assert list(cov.iterdir()) == [] and (victim / "keep.txt").read_text() == "keep"
 
 
 def test_vitest_found_no_tests_is_a_run_failure_not_empty_success(tmp_path):
@@ -246,26 +267,10 @@ def test_vitest_found_no_tests_is_a_run_failure_not_empty_success(tmp_path):
 # --- packaged-file integrity (C13) ---------------------------------------------------------------
 
 def _data(name):
-    return (js_runner.DATA_DIR / name).read_bytes()
+    return (DATA_DIR / name).read_bytes()
 
 
-def _pinned():
-    lines = (js_runner.DATA_DIR / "SHA256SUMS").read_text().splitlines()
-    return {name: digest for digest, name in (line.split("  ", 1) for line in lines)}
-
-
-def test_packaged_js_matches_the_pinned_digests():
-    """The packaged JS runs with project privileges, so any change must show up as a reviewed digest change."""
-    pinned = _pinned()
-    actual = {n: hashlib.sha256(_data(n)).hexdigest() for n in js_runner.PACKAGED_JS}
-
-    assert actual == pinned, (
-        "packaged .mjs changed; after review run `make js-pins` (new digests: "
-        + ", ".join(f"{d}  {n}" for n, d in sorted(actual.items())) + ")"
-    )
-
-
-@pytest.mark.parametrize("name", js_runner.PACKAGED_JS)
+@pytest.mark.parametrize("name", GENERATED_FILES)
 def test_packaged_js_has_no_process_network_or_eval_capability(name):
     text = _data(name).decode()
 
@@ -274,8 +279,8 @@ def test_packaged_js_has_no_process_network_or_eval_capability(name):
     assert not re.search(r"from\s+['\"](net|http|https|child_process)['\"]", text)
 
 
-def test_wrapper_and_setup_contain_no_generated_content():
-    for name in js_runner.PACKAGED_JS:
+def test_packaged_js_contains_no_generated_content():
+    for name in GENERATED_FILES:
         assert not re.search(r"\{\{.*\}\}|%\(|\$\{VIA_", _data(name).decode())
     assert shutil.which("node")
 
@@ -287,7 +292,7 @@ def test_harness_modules_are_declared_as_package_data():
     patterns = pyproject["tool"]["setuptools"]["package-data"]["via"]
 
     assert "data/js/*.mjs" in patterns
-    assert {p.name for p in js_runner.DATA_DIR.glob("*.mjs")} == set(js_runner.PACKAGED_JS)
+    assert {p.name for p in DATA_DIR.glob("*.mjs")} == set(GENERATED_FILES)
 
 
 # --- behavioural write-surface and exclusion checks ----------------------------------------------
@@ -296,49 +301,39 @@ def test_a_run_leaves_only_the_expected_files_under_via_js(js_only):
     project, _, _ = js_only
 
     names = sorted(p.name for p in (project / ".via" / "js").iterdir())
-    assert names == sorted(["cov", "config.json", "results.json", *js_runner.PACKAGED_JS])
+    assert names == sorted(["cov", "results.json", "Taskfile.via.yml", *GENERATED_FILES])
     assert sorted(p.name for p in (project / ".via").iterdir() if p.name != "js") == []
     assert not (project / "pwn").exists()
 
 
-def test_config_json_carries_the_single_exclusion_list(js_only):
-    from via.commands.source_roots import JS_NON_SOURCE_DIRS
+def test_the_run_passes_the_via_vitest_task_flags_and_the_capture_switch(js_only):
+    from via.commands.capture_install import vitest_flags
 
     project, _, _ = js_only
+    plan = plan_javascript(project)
 
-    config = json.loads((project / ".via" / "js" / "config.json").read_text())
-    assert config == {"excluded_segments": sorted(JS_NON_SOURCE_DIRS)}
-    assert js_runner._SKIP_DIRS >= JS_NON_SOURCE_DIRS
+    argv = js_runner.build_argv(plan.tooling, project / ".via" / "js", ["-t", "x"])
+    env = js_runner.build_env(project / ".via" / "js")
+
+    assert argv[2:] == ["run", *vitest_flags(str(project / ".via" / "js" / "results.json")), "-t", "x"]
+    assert "--config" not in argv
+    assert env["VIA_CAPTURE"] == "1"
 
 
-def test_explicit_roots_override_the_excluded_directory_rule(tmp_path):
+def test_build_and_exclusion_dirs_are_recorded_and_left_to_the_importer(tmp_path):
     root = _tiny_project(tmp_path)
-    dirnames = ("build", "dist", "coverage")
-    for value, dirname in enumerate(dirnames, start=1):
-        source_dir = root / "src" / dirname
-        source_dir.mkdir()
-        (source_dir / "z.js").write_text(f"export function z() {{\n  return {value};\n}}\n")
+    (root / "src" / "build").mkdir()
+    (root / "src" / "build" / "z.js").write_text("export function z() {\n  return 1;\n}\n")
     (root / "tests" / "t.test.js").write_text(
-        "import { it, expect } from 'vitest';\n"
-        "import { z as fromBuild } from '../src/build/z.js';\n"
-        "import { z as fromDist } from '../src/dist/z.js';\n"
-        "import { z as fromCoverage } from '../src/coverage/z.js';\n"
-        "it('uses each excluded root', () => {\n"
-        "  expect([fromBuild(), fromDist(), fromCoverage()]).toEqual([1, 2, 3]);\n"
-        "});\n"
+        "import { it, expect } from 'vitest';\nimport { z } from '../src/build/z.js';\n"
+        "it('uses z', () => { expect(z()).toBe(1); });\n"
     )
 
-    auto = capture(root)
-    auto_files = {p for rec in read_records(root).values() for p in rec["lines"]}
-    explicit = capture(root, explicit_roots=[f"src/{dirname}" for dirname in dirnames])
-    explicit_files = {p for rec in read_records(root).values() for p in rec["lines"]}
-
-    assert auto.ok and explicit.ok
-    assert auto_files == set()  # auto mode keeps the soft rule
-    assert explicit_files == {"src/build/z.js", "src/dist/z.js", "src/coverage/z.js"}
+    assert capture(root).ok
+    assert {p for rec in read_records(root).values() for p in rec["lines"]} == {"src/build/z.js"}
 
 
-def test_node_modules_stay_excluded_even_under_an_explicit_root(tmp_path):
+def test_node_modules_stay_excluded(tmp_path):
     root = _tiny_project(tmp_path)
     (root / "src" / "node_modules" / "pkg").mkdir(parents=True)
     (root / "src" / "node_modules" / "pkg" / "i.js").write_text("export const i = () => {\n  return 1;\n};\n")
@@ -347,7 +342,7 @@ def test_node_modules_stay_excluded_even_under_an_explicit_root(tmp_path):
         "it('uses i', () => { expect(i()).toBe(1); });\n"
     )
 
-    result = capture(root, explicit_roots=["src"])
+    result = capture(root)
 
     assert result.ok
     assert {p for rec in read_records(root).values() for p in rec["lines"]} == set()
@@ -360,7 +355,7 @@ def test_failed_source_map_lookup_is_counted_and_warned(tmp_path):
         "const em = globalThis.__vitest_worker__.evaluatedModules;\n"
         "em.getModuleSourceMapById = () => undefined;\n"
     )
-    config = "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./break-maps.js'] } };\n"
+    config = f"export default {{ test: {{ include: ['tests/**/*.test.js'], setupFiles: ['./break-maps.js', '{SETUP_LINE}'] }} }};\n"
     root = _tiny_project(tmp_path, config=config, extra_files={"break-maps.js": breaker})
 
     result = capture(root)
@@ -383,7 +378,7 @@ def test_records_read_through_the_inspector_fallback_equal_the_fast_path(tmp_pat
     assert capture(root).ok
     fast = {tid: rec["lines"] for tid, rec in read_records(root).items()}
     hide_vitest_records = "globalThis.__vitest_worker__.moduleExecutionInfo.get = () => undefined;\n"
-    config = "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./hide.js'] } };\n"
+    config = f"export default {{ test: {{ include: ['tests/**/*.test.js'], setupFiles: ['./hide.js', '{SETUP_LINE}'] }} }};\n"
     slow_root = _tiny_project(tmp_path / "slow", config=config, extra_files={"hide.js": hide_vitest_records})
 
     assert capture(slow_root).ok

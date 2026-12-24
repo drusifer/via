@@ -15,7 +15,7 @@ import os
 import sqlite3
 from bisect import bisect_left
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Collection, Dict, Iterable, Set
+from typing import TYPE_CHECKING, Any, Callable, Collection, Dict, Iterable, List, Set
 import argparse
 import sys
 
@@ -23,14 +23,16 @@ import coverage
 
 from .base import CommandHandlerABC
 from .js_body_ranges import js_body_ranges
-from .source_roots import JS_SOURCE_SUFFIXES
+from .source_roots import JS_SOURCE_SUFFIXES, InvalidSourceRoot, validate_source_root
 from .coverage_report import (
     DEFAULT_REPORT_PATH,
     DEFAULT_SLOW_THRESHOLD,
     generate_coverage_report,
 )
+from . import coverage_inputs as inputs
 from via.commands.test_languages import ADAPTERS
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.core.missing_inputs import CORE_NOTE
 from via.core.safe_display import safe_display
 from via.core.untrusted_json import (
     UntrustedJsonError,
@@ -64,13 +66,10 @@ def _iter_symbol_ranges(parse_result) -> Iterable[tuple[str, str, str | None, in
         yield (func.name, 'function', getattr(func, 'parent_name', None), func.line_start, func.line_end)
 
 
-def _test_id_from_context(context: str) -> str:
-    """Strip coverage.py's dynamic-context phase suffix (e.g. '|run') from a context label."""
-    return context.rsplit('|', 1)[0]
-
-
-def _covered_lines_by_test(data_file: str) -> Dict[str, Dict[str, Set[int]]]:
+def _covered_lines_by_test(data_file: str, groups: Set[str] = frozenset()) -> Dict[str, Dict[str, Set[int]]]:
     """Read a coverage.py data file and return test_id -> {rel_path: covered line numbers}.
+
+    *groups*: see `inputs.context_test_id`.
 
     Lines recorded under the empty context (module-level execution outside any
     test, e.g. import time) are not attributable to a specific test and are
@@ -86,7 +85,7 @@ def _covered_lines_by_test(data_file: str) -> Dict[str, Dict[str, Set[int]]]:
             for context in contexts:
                 if not context:
                     continue
-                test_id = _test_id_from_context(context)
+                test_id = inputs.context_test_id(context, groups)
                 file_lines = by_test.setdefault(test_id, {})
                 file_lines.setdefault(measured_file, set()).add(line_number)
     return by_test
@@ -414,11 +413,93 @@ def warn_if_shrunk(
         )
 
 
+def _read_coverage_input(
+    data_file: Path, require_contexts: bool = True,
+    index: 'Dict[str, List[str]] | None' = None, unmatched: 'Set[str] | None' = None, groups: Set[str] = frozenset(),
+) -> 'Dict[str, Dict[str, Set[int]]] | None':
+    """Per-test covered lines from a coverage file, or None after printing one Missing block.
+
+    A file that exists but cannot be used is reported with its own reason, never as "not found".
+    With *require_contexts* False, a readable file with no per-test contexts yields `{}` silently
+    (the managed `coverage run` still imports outcomes). Dotted unittest contexts are mapped to
+    file ids (`inputs.dotted_to_test_id`); pytest ids pass through, and a mapped id never replaces one already present.
+    """
+    try:
+        kind = inputs.coverage_file_kind(data_file)
+        if kind == 'json':
+            covered = inputs.covered_lines_from_json(data_file, groups)
+        else:
+            covered = _covered_lines_by_test(str(data_file), groups)
+    except (inputs.InputError, coverage.CoverageException) as exc:
+        detail = str(exc) if isinstance(exc, inputs.InputError) else f"{exc} ({data_file})"  # reason first: long paths get cut
+        print(inputs.missing_coverage(detail).render())
+        return None
+    if not covered and require_contexts:
+        print(inputs.missing_contexts(data_file, is_json=kind == 'json').render())
+        return None
+    mapped: Dict[str, Dict[str, Set[int]]] = {}
+    for test_id, lines in covered.items():
+        container, _, name = test_id.rpartition('.')
+        new = test_id if not index or not container or '::' in test_id or '/' in test_id else \
+            inputs.dotted_to_test_id(container, name, index, unmatched)
+        mapped[test_id if new in mapped or (new != test_id and new in covered) else new] = lines
+    return mapped
+
+
+def _read_results_input(
+    root: Path, junit_path: 'str | None',
+    index: 'Dict[str, List[str]] | None' = None, unmatched: 'Set[str] | None' = None,
+) -> 'Dict[str, dict] | None':
+    """Per-test runs from an explicit or discovered JUnit report (else legacy `.via/test_runs.json`).
+
+    Returns None after printing the reason when the import must stop (a named report that is
+    missing, unsafe or unreadable); prints a Note and returns what it has for non-blocking gaps.
+    """
+    junit_file = Path(os.path.abspath(junit_path)) if junit_path else inputs.find_input(root, inputs.JUNIT_CANDIDATES)
+    if junit_path and not os.path.lexists(junit_file):
+        print(inputs.missing_results(junit_file).render())
+        return None
+    try:
+        runs = inputs.parse_junit(junit_file, index, unmatched) if junit_file else _load_test_runs(root)
+    except inputs.InputError as exc:
+        print(f"Error: {safe_display(exc)}")
+        return None
+    if not runs:
+        note = inputs.missing_test_cases(junit_file) if junit_file else inputs.missing_results()
+        print(note.render())
+    return runs
+
+
+def _add_shared_run_rows(covered: Dict[str, Any], test_runs: Dict[str, dict], groups: Set[str]) -> List[str]:
+    """Give each group that has recorded setup lines one synthetic passing-or-failing run (duration 0).
+
+    Returns the names of groups that have members but no recorded setup lines (native unittest). Only
+    unittest `setUpClass`/`setUpModule` groups exist; pytest scoped fixtures and JS `beforeAll` keep
+    today's behavior, and a group id is built only from an index-listed `file::Class`, never from a coverage name.
+    """
+    latest = max((run['last_run_at'] for run in test_runs.values()), default='')
+    unmeasured = []
+    for key in sorted(groups):
+        prefix, group_id = key + '::', f'{key}::{inputs.SHARED_RUN}'
+        if group_id in covered and test_runs and group_id not in test_runs:  # never overwrite an existing id (UT-S1)
+            failed = any(run['status'] in ('fail', 'error') for test_id, run in test_runs.items() if test_id.startswith(prefix))
+            test_runs[group_id] = {'status': 'fail' if failed else 'pass', 'duration_seconds': 0.0, 'last_run_at': latest}
+        elif group_id not in covered and any(test_id.startswith(prefix) for test_id in covered):
+            unmeasured.append(key.rpartition('::')[2])
+    return unmeasured
+
+
 def import_contexts(
     project_root: str, data_path: str, language: str = 'python',
-    *, _pytest_evidence: 'PytestEvidenceCapture | None' = None,
+    *, _pytest_evidence: 'PytestEvidenceCapture | None' = None, junit_path: str | None = None,
+    require_contexts: bool = True,
 ) -> int:
     """Import per-test coverage from a coverage.py context data file as `covered-by`.
+
+    Inputs are standard files: a coverage.py `.coverage` file or `coverage json
+    --show-contexts` output, plus an optional JUnit XML report (`junit_path`, or
+    auto-discovered) for status/duration. Anything missing is reported with how
+    to produce it (see `coverage_inputs`).
 
     Breaking change from the earlier `coverage import <coverage.xml>` command:
     `covered-by` now links to one synthetic symbol per test id instead of one
@@ -433,18 +514,52 @@ def import_contexts(
     Standalone imports record outcomes without attesting requirements.
     """
     root = Path(project_root).resolve()
-    data_file = Path(data_path).resolve()
+    # Explicit paths are made absolute but never resolved: resolving would follow a symlink
+    # before the regular-file gate in `coverage_inputs` could refuse it.
+    data_file = Path(os.path.abspath(data_path))
     db_path = root / ".via" / "index.db"
 
-    if not data_file.exists():
-        print(f"Error: Coverage data file not found: {safe_display(data_file)}")
+    if not os.path.lexists(data_file):
+        print(inputs.missing_coverage(f"{data_file} not found").render())
         return EXIT_ERROR
     if not db_path.exists():
         print(f"Error: Database not found: {safe_display(db_path)}")
         return EXIT_ERROR
 
-    covered_lines_by_test = _covered_lines_by_test(str(data_file))
-    test_runs = _load_test_runs(root) if language == 'python' else {}  # validated before any DB write
+    index: Dict[str, List[str]] = {}  # path-segment suffix of each indexed .py file (no extension) -> paths, built once
+    try:
+        with DatabaseStore(str(db_path), str(root)) as store:
+            store.initialize_schema()
+            for file in store.get_all_files():
+                parts = file['path'][:-3].split('/') if file['path'].endswith('.py') else []
+                for start in range(len(parts)):
+                    index.setdefault('/'.join(parts[start:]), []).append(file['path'])
+            # unittest shared runs: `file::Class` per setUpClass, `file` per setUpModule (symbols hold absolute or relative paths)
+            groups = {
+                (os.path.relpath(path, root) if os.path.isabs(path) else path) + (f'::{parent}' if parent else '')
+                for path, parent in store.conn.execute(
+                    "SELECT file_path, parent_name FROM symbols WHERE (symbol_name = 'setUpClass' AND parent_name IS NOT NULL) "
+                    "OR (symbol_name = 'setUpModule' AND parent_name IS NULL)"
+                )
+            }
+    except sqlite3.Error as exc:
+        return report_import_failure('', exc)
+
+    unmatched: Set[str] = set()
+    covered_lines_by_test = _read_coverage_input(data_file, require_contexts, index, unmatched, groups)
+    if covered_lines_by_test is None:
+        return EXIT_ERROR
+
+    test_runs: Dict[str, dict] = {}
+    if language == 'python':
+        loaded = _read_results_input(root, junit_path, index, unmatched)
+        if loaded is None:
+            return EXIT_ERROR
+        test_runs = loaded
+    if unmatched:
+        print(inputs.unmatched_names(unmatched).render())
+    if unmeasured := _add_shared_run_rows(covered_lines_by_test, test_runs, groups):
+        print(inputs.no_measurable_run(unmeasured).render())
     attested = {
         test_id: outcome for test_id, outcome in test_runs.items()
         if _pytest_evidence is not None and _pytest_evidence.matches(outcome)
@@ -460,6 +575,7 @@ def import_contexts(
             # Replace this collector's measured edges and results while keeping durable test evidence.
             try:
                 store.begin_transaction()
+                earlier_results = store.count_test_runs(runner=runner)
                 if language == 'python':
                     store.delete_symbols_by_file(COVERAGE_ARTIFACT_FILE_PATH)
                 store.clear_runner_covered_by(runner)
@@ -483,19 +599,104 @@ def import_contexts(
 
     print(f"Imported per-test covered-by relationships: {imported} across {len(covered_lines_by_test)} tests")
     print(f"Imported test run metadata: {runs_imported} tests")
+    _note_removed_results(language, earlier_results, test_runs)
     return EXIT_SUCCESS
+
+
+def _note_removed_results(language: str, earlier_results: int, test_runs: Dict[str, dict]) -> None:
+    """A Python import with no results replaces (so removes) earlier ones; say so, since JUnit may have been forgotten."""
+    if language == 'python' and earlier_results and not test_runs:
+        print(
+            f"Note: removed {earlier_results} earlier test results (status/duration); this import had none. "
+            "Add --junit PATH to restore them."
+        )
 
 
 def import_js_contexts(
     project_root: str,
     explicit_roots: list[str] | None = None,
     whole_project: bool = False,
-    rel_dir: str = '',
 ) -> int:
     """Import the JavaScript per-test capture (`.via/js/cov`); see `coverage_js_import.import_js_contexts`."""
     from .coverage_js_import import import_js_contexts as _import  # lazy: that module imports this one
 
-    return _import(project_root, explicit_roots=explicit_roots, whole_project=whole_project, rel_dir=rel_dir)
+    return _import(project_root, explicit_roots=explicit_roots, whole_project=whole_project)
+
+
+def _import_playwright(root: Path, report: Path) -> int:
+    """Import a Playwright JSON report as outcomes only (no assertion evidence); an unusable report is a Note."""
+    from via.core.missing_inputs import playwright_not_imported
+
+    from .playwright_results import import_playwright_results  # lazy: keeps the Python import light
+
+    with DatabaseStore(str(root / '.via' / 'index.db'), str(root)) as store:
+        store.initialize_schema()
+        event = import_playwright_results(store, report, scope='complete')
+    if event['status'] == 'complete':
+        print(f"Imported Playwright results: {event['tests']} tests")
+    else:
+        print(playwright_not_imported(str(event.get('reason') or '')).render())
+    return EXIT_SUCCESS
+
+
+def _has_javascript(root: Path) -> bool:
+    """True when the project shows any JavaScript or Playwright intent, so its Notes are worth printing."""
+    from .js_runner import detect_javascript
+
+    # `.via/js` alone is not evidence: `via install` creates it. A results file is, since only a run writes it.
+    return (detect_javascript(root).vitest_intent or (root / '.via' / 'js' / 'results.json').exists()
+            or any(root.glob('playwright.config.*')))
+
+
+def run_sources(project_root: str, flag: list[str] | None) -> list[str] | None:
+    """The Python source: the `--source` flag as given, else the validated `[tool.via.coverage] source` (None if unset)."""
+    from .capture_install import load_capture_config  # lazy: raises InvalidSourceRoot for an untrusted value
+
+    return flag or load_capture_config(project_root)
+
+
+def import_everything(
+    project_root: str, path: str | None = None, junit_path: str | None = None, sources: list[str] | None = None,
+) -> int:
+    """Import every language's data it finds, then print every Missing/Note item in one block.
+
+    Python: *path* or `.coverage`/`coverage.json` plus JUnit. JavaScript: `.via/js/cov` plus results.json.
+    Playwright: `.via/js/playwright.json`. The Python source (*sources*, the CLI flag, else
+    `[tool.via.coverage] source`) is validated before anything is imported; it never narrows the JavaScript
+    import, which keeps its own scope. VIA validates inputs; it never judges coverage.
+    """
+    from via.core.missing_inputs import missing_js_setup, missing_playwright, missing_source
+
+    from .capture_install import how_to_run
+    from .js_runner import count_worker_files
+
+    root = Path(project_root)
+    try:
+        source = [validate_source_root(v, project_root) for v in sources] if sources else run_sources(project_root, None)
+    except InvalidSourceRoot as exc:
+        print(f"Error: source is not usable: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    guidance, results = [], []
+    if not source:
+        guidance.append(missing_source())
+    python_file = path or inputs.find_input(root, inputs.COVERAGE_CANDIDATES)
+    if python_file:
+        results.append(import_contexts(project_root, str(python_file), junit_path=junit_path))
+    else:
+        guidance.append(inputs.missing_coverage())
+    has_js = _has_javascript(root)
+    if count_worker_files(root / '.via' / 'js'):
+        results.append(import_js_contexts(project_root))
+    elif has_js:
+        guidance.append(missing_js_setup(how_to_run(project_root, 1)))
+    playwright = root / '.via' / 'js' / 'playwright.json'
+    if playwright.is_file():
+        results.append(_import_playwright(root, playwright))
+    elif has_js:
+        guidance.append(missing_playwright(how_to_run(project_root, 2)))
+    if guidance:
+        print('\n\n'.join(item.render() for item in guidance))
+    return EXIT_SUCCESS if results and not any(results) else EXIT_ERROR
 
 
 def _timeout_argument(text: str) -> float:
@@ -577,20 +778,28 @@ class CoverageCommandHandler(CommandHandlerABC):
             "pytest_args", nargs=argparse.REMAINDER,
             help="Arguments after `--` are passed to pytest only, verbatim (e.g. -- tests/ -x)",
         )
-        coverage_import = coverage_sub.add_parser(
-            "import-contexts",
-            help="Import per-test coverage from a coverage.py context data file (e.g. .coverage from pytest --cov-context=test)",
+        import_help = (
+            "Import every language's per-test data it finds and say what is missing: a coverage.py data "
+            "file or `coverage json --show-contexts` output (pytest --cov-context=test) plus an optional "
+            "JUnit XML report; Vitest data from .via/js (the `via:vitest` task); Playwright results from "
+            ".via/js/playwright.json. " + CORE_NOTE
         )
+        coverage_import = coverage_sub.add_parser("import-contexts", help=import_help, description=import_help)
         coverage_import.add_argument(
             "path", nargs="?", default=None,
-            help="Path to coverage.py data file (default: .coverage); not used with --language javascript",
+            help="coverage.py data file (.coverage, written by pytest --cov-context=test) or `coverage json "
+                 "--show-contexts` output (default: .coverage, then coverage.json). "
+                 + CORE_NOTE,
         )
         coverage_import.add_argument(
-            "--language", choices=("python", "javascript"), default="python",
-            help="Which language's capture to import: python reads the coverage.py file, javascript reads "
-                 ".via/js (written by `via coverage run`) and takes its source scope from VIA_JS_ROOTS or "
-                 ".via/js/roots.json, which can differ from the run that wrote it; only that language's data "
-                 "is replaced (default: python)",
+            "--junit", default=None,
+            help="JUnit XML test report (e.g. from `pytest --junitxml=junit.xml`) for per-test status and "
+                 "duration (default: auto-detect junit.xml, report.xml, test-results/junit.xml, ...)",
+        )
+        coverage_import.add_argument(
+            "--source", action="append", default=None, metavar="PKG",
+            help="Source root for the JavaScript import (repeatable; default: [tool.via.coverage] source "
+                 "in pyproject.toml, written by `via install`)",
         )
         coverage_report = coverage_sub.add_parser(
             "report",
@@ -623,10 +832,15 @@ class CoverageCommandHandler(CommandHandlerABC):
             from .coverage_run import run_pipeline  # lazy: coverage_run imports this module
 
             extra = [a for a in args.pytest_args if a != '--']
+            try:
+                sources = run_sources(str(Path('.').resolve()), args.source)
+            except InvalidSourceRoot as exc:
+                print(f"Error: source is not usable: {exc}", file=sys.stderr)
+                return EXIT_ERROR
             return run_pipeline(
                 str(Path('.').resolve()),
                 output_path=args.output,
-                sources=args.source,
+                sources=sources,
                 slow_threshold=args.slow_threshold,
                 pytest_args=extra,
                 no_js=args.no_js,
@@ -639,11 +853,7 @@ class CoverageCommandHandler(CommandHandlerABC):
                 playwright_js=args.playwright_js,
             )
         if cmd == 'import-contexts':
-            if args.language == 'javascript':
-                if args.path:
-                    print("Note: the path argument is ignored for --language javascript (it reads .via/js)")
-                return import_js_contexts(str(Path('.').resolve()))
-            return import_contexts(str(Path('.').resolve()), args.path or ".coverage")
+            return import_everything(str(Path('.').resolve()), args.path, args.junit, args.source)
         if cmd == 'report':
             return generate_coverage_report(
                 str(Path('.').resolve()),

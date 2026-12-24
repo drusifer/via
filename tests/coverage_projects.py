@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from via.commands.capture_install import generate_files
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PROJECTS_DIR = REPO_ROOT / "tests" / "fixtures" / "coverage_projects"
 REPO_NODE_MODULES = REPO_ROOT / "node_modules"
@@ -31,6 +33,8 @@ def copy_project(name, dest, link_node_modules=False):
         raise ValueError(f"unknown coverage fixture project: {name}")
     dest = Path(dest) / name
     shutil.copytree(PROJECTS_DIR / name, dest)
+    if any(dest.rglob("vitest.config.ts")):  # the owner's one-time `via install`; their configs list the setup file
+        generate_files(str(dest))
     if link_node_modules:
         link_vitest_modules(dest)
     return dest

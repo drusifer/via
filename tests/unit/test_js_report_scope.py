@@ -15,7 +15,7 @@ PATHS = [
     "agents/trin/shots/a.js",
     "src/agents/planner.js",
     "via/data/js/via_vitest_setup.mjs",
-    "via/data/js/vitest.via.config.mjs",
+    "via/data/js/via_v8_ranges.mjs",
     "src/build/y.js",
     "src/ui/z.js",
     "tests/t.js",
@@ -67,7 +67,7 @@ def test_explicit_roots_bypass_the_auto_exclusions(store):
     net = _compute_symbol_safety_net(store, 'javascript', roots=['agents/x', 'via/data/js', 'htmlcov'], explicit=True)
 
     assert _files(net) == {
-        "agents/x/lib.js", "via/data/js/via_vitest_setup.mjs", "via/data/js/vitest.via.config.mjs", "htmlcov/c.js",
+        "agents/x/lib.js", "via/data/js/via_vitest_setup.mjs", "via/data/js/via_v8_ranges.mjs", "htmlcov/c.js",
     }
 
 

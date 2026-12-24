@@ -150,6 +150,49 @@ describe('renderCoverageHeatmap (no-D3 fallback)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// renderCoverageGuidance — server-rendered text shown with textContent only (CIN-3.2)
+// ---------------------------------------------------------------------------
+describe('renderCoverageGuidance', () => {
+  beforeEach(() => {
+    createFixture();
+    document.getElementById('coverage-heatmap-wrap')
+      .insertAdjacentHTML('afterbegin', '<pre id="coverage-guidance" style="display:none"></pre>');
+  });
+
+  it('shows each item text verbatim, separated by a blank line', async () => {
+    const { renderCoverageGuidance } = await getModule();
+    renderCoverageGuidance([{ text: 'Missing: a\n  Fix: x' }, { text: 'Note: b' }]);
+    const el = document.getElementById('coverage-guidance');
+    expect(el.style.display).toBe('block');
+    expect(el.textContent).toBe('Missing: a\n  Fix: x\n\nNote: b');
+  });
+
+  it('renders markup in the text as literal characters, never as elements', async () => {
+    const { renderCoverageGuidance } = await getModule();
+    renderCoverageGuidance([{ text: '<img src=x onerror=alert(1)> <b>bold</b>' }]);
+    const el = document.getElementById('coverage-guidance');
+    expect(el.children.length).toBe(0);
+    expect(el.textContent).toBe('<img src=x onerror=alert(1)> <b>bold</b>');
+  });
+
+  it('hides and clears the panel when nothing is missing', async () => {
+    const { renderCoverageGuidance } = await getModule();
+    renderCoverageGuidance([{ text: 'Missing: a' }]);
+    renderCoverageGuidance(undefined);
+    const el = document.getElementById('coverage-guidance');
+    expect(el.style.display).toBe('none');
+    expect(el.textContent).toBe('');
+  });
+
+  it('is a no-op when the panel is absent', async () => {
+    document.getElementById('coverage-guidance').remove();
+    const { renderCoverageGuidance } = await getModule();
+    expect(renderCoverageGuidance([{ text: 'x' }])).toBeUndefined();
+    expect(document.getElementById('coverage-guidance')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // renderEfficiencyTable / renderEfficiencyTableBody
 // ---------------------------------------------------------------------------
 describe('renderEfficiencyTable', () => {

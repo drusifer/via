@@ -8,15 +8,17 @@ ask `@Tank *devops sdlc <what and why>` — the mechanism and this document chan
 
 | | Python | JavaScript (Web UI tests) |
 |---|---|---|
-| Runtime version | `>=3.10` (developed on Python 3.13.5; CI builds on 3.12) | Node.js `^22.22.2`, `^24.15.0`, or `>=26.0.0`. Use Node.js 24.24.0 with npm 11.21.3 for verification. |
+| Runtime version | `>=3.10` supported; project pinned to Python 3.15 (`mise.toml`, `.python-version`, venv created with `uv venv --python 3.15`; CI builds on 3.12) | Node.js `^22.22.2`, `^24.15.0`, or `>=26.0.0`; `mise.toml` pins Node.js 24.24.0 (npm 11.21.3 verification baseline) |
 | Manifest | `pyproject.toml` | `package.json` |
 | Lockfile | None — dependencies use minimum version pins in `pyproject.toml` | `package-lock.json` (committed) |
-| Package manager | `pip` inside `python3 -m venv` | `npm` |
+| Package manager | `pip` inside the uv-created `.venv` | `npm` |
 | Local environment | `.venv/` (gitignored) | `node_modules/` (gitignored) |
 
+Build mechanism: `mise.toml` declares the toolchain, `Taskfile.yml` holds every build task, and the `Makefile` is a thin shim that forwards `make <target>` and `bobp make <target>` to `task <target>`. Optional inputs (`FILE`, `ARGS`, `E2E_ARGS`, `DIR`, `PORT`, `PI_PATCH`) reach the tasks as environment variables set on the make command line. `mise.toml` pins `python = "3.15"`, `node = "24.24.0"` and tracks `task`, `uv` and `gitleaks` at `latest`. Python packages still install with `pip` (not `uv pip`) so installs behave as before; `uv` only creates the venv.
+
 Other required tools:
-- `gitleaks` — secret scanning for `.githooks/pre-commit` and `make security-scan-secrets` (https://github.com/gitleaks/gitleaks#installing)
-- `gh` — GitHub CLI, required by `make release` to create GitHub Releases
+- `mise` — installs the toolchain above (https://mise.jdx.dev); the shim puts its shims on `PATH`, so no `mise activate` is needed
+- `gh` — GitHub CLI, required by `make release` to create GitHub Releases (not managed by mise)
 - `bobp` — Bob Protocol CLI wrapper (`bobp make <target>`, `bobp chat`)
 
 ## 2. Setup
@@ -24,6 +26,7 @@ Other required tools:
 From a clean checkout:
 
 ```sh
+make setup        # mise install: python, uv, node, task, gitleaks
 make install-dev
 make install-hooks
 npm ci
@@ -31,16 +34,17 @@ make test
 make test-js
 ```
 
-Prerequisites outside `make install-dev` include Python 3.10+, compatible Node.js and npm for JS unit and Playwright E2E tests, `gitleaks`, and `gh` for releases. To select the recommended Node.js version for a command, use `mise exec node@24.24.0 -- <command>`. For `make test-e2e`, install Chromium with `npx playwright install chromium`.
+Prerequisites outside `make setup` are `mise` itself and `gh` for releases. All installs go through make/Task targets. For `make test-e2e`, install Chromium with `npx playwright install chromium`, and run it with `VIA_PYTHON="$PWD/.venv/bin/python"` set: the report specs shell out to `python` and fail with `No module named 'via'` when the default interpreter is not the project venv.
 
 ## 3. Make targets
 
-The [Makefile](../Makefile) is the contributor entry point; recipes call native tools. Agents run these targets through `bobp make <target>`.
+The [Makefile](../Makefile) is a thin shim: every target below is a task in [Taskfile.yml](../Taskfile.yml), reached by `make <target>`, `bobp make <target>` or `task <target>`. Agents run these targets through `bobp make <target>`. `make` with no target runs `help`, which prints `task --list`. A task that fails exits non-zero through the shim (make exit 2). `run: once` keeps shared prerequisites (for example `install-dev`) from running twice per invocation.
 
 | Target | Runs | Notes |
 |---|---|---|
+| `setup` | `mise install` | installs the `mise.toml` toolchain (python 3.15, uv, node 24.24.0, task, gitleaks) |
 | `all` | `install` + `test` | installs runtime package and runs full pytest suite |
-| `venv` | `python3 -m venv .venv` | creates `.venv/` via `.venv/venv.stamp` |
+| `venv` | `uv venv --seed --python 3.15 .venv` | creates `.venv/` via `.venv/venv.stamp` |
 | `install` | `.venv/bin/python -m pip install -e .` | idempotent; installs runtime package |
 | `install-dev` | `pip install -e ".[dev]"` | installs runtime + dev/build/lint/test/audit extras (including `pip-audit`) |
 | `install-hooks` | `git config core.hooksPath .githooks` | enables gitleaks pre-commit hook |
@@ -50,10 +54,11 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `test-coverage` | `python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/` (in `.venv`) | self-contained pipeline: index, pytest per-test coverage (branch-aware `covered-by` + `test_runs`), optional Vitest, import, and `coverage/via-test-quality-report.html`. Passes `--source via`, so JavaScript stays on `--source auto` and Vitest runs here when Node and local Vitest 4+ are present (otherwise it is skipped with a note; `--no-js` opts out). Executes project test code: see the trust-model note below |
 | `test-js` | `npm test` | Vitest + jsdom unit tests for `via/web/static/` |
 | `test-e2e` | `npx playwright test $(E2E_ARGS)` | Playwright browser E2E suite for the web UI; optional selection, e.g. `bobp make test-e2e E2E_ARGS=tests/e2e/report.spec.js`. Omitted `E2E_ARGS` runs the full suite as before |
+| `ux-screenshots` | `UX_SNAPSHOTS=1 npx playwright test` | Playwright run that also writes UX review screenshots; Smith review aid, not a gate |
 | `test-all` | `test` + `test-js` + `test-e2e` | runs all three suites sequentially |
 | `lint-fast` | `ruff check via/ --select F401,F841,ERA` | fast hygiene check (~1s) |
 | `lint` | `fix` + `ruff check` + `bandit -r via/` | medium hygiene + security check |
-| `lint-slow` | `duplicates` + `security` + `vulture` + `ruff` + `pylint` + `bandit` | full static analysis |
+| `lint-slow` | `duplicates` + `security` + `dead-code` + `ruff` + `pylint` + `bandit` | full static analysis (the old Makefile named a nonexistent `vulture` prerequisite; it now runs `dead-code`) |
 | `fix` | `ruff check --fix via/` | auto-fix ruff findings |
 | `duplicates` | `pylint via/ --disable=all --enable=duplicate-code` | duplicate code check |
 | `security` | `bandit -r via/ -c pyproject.toml` | Python Bandit static security scan |
@@ -70,7 +75,7 @@ The [Makefile](../Makefile) is the contributor entry point; recipes call native 
 | `release` | `dist` + tag `v<version>` + `git push` + `gh release create` | triggers GitHub Actions OIDC PyPI publish (`via-index` on `drew.gs.works`) |
 | `deploy-forgejo` | `$(PI_PATCH)/cluster/scripts/forgejo-publish.sh pypi dist` | publishes wheel/sdist to private pi-patch Forgejo PyPI |
 | `clean` | removes `.via/`, `.venv/`, `__pycache__`, `.pytest_cache`, `.coverage`, `htmlcov`, `coverage` | destructive clean (also removes `.venv/`) |
-| `help` | prints targets annotated with `##` | default goal |
+| `help` | `task --list` | default goal; lists each task with its `desc` |
 
 **`test-coverage` trust model.** The Make target runs pytest and includes Vitest when Node.js and local Vitest 4+ are available. Managed Playwright is opt-in through `via coverage run` and also launches the configured web server. Run these commands only with trusted project tests, configuration and setup code, which execute unsandboxed with the inherited environment. VIA treats runner output, `.via/` and `.coverage*` as untrusted input. The generated HTML is a data artifact. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never execute project code. See [Running the Full Analysis](specs/test_coverage.md#running-the-full-analysis-via-coverage-run) for runner options and prerequisites.
 
@@ -153,7 +158,7 @@ is reported to Tank so one of them gets fixed.
 - **No Python lockfile:** `pyproject.toml` declares minimum version bounds without a committed `uv.lock` or `requirements.lock`; `make install-dev` resolves latest compatible versions with `pip`, and `make security-scan-python` (`pip-audit`) audits the installed `.venv` rather than an exported lockfile.
 - **JS/TS SAST (`security-scan-js`):** security rules only (no style). Tool: ESLint 10 flat config + `eslint-plugin-security` + `eslint-plugin-no-unsanitized` (project sanitiser `esc()` registered as an accepted escape method) + `typescript-eslint` parser, so `.ts`/`.tsx`/`.jsx` are scanned too. Chosen over Semgrep because it is a pinned npm devDependency (lockfile-reproducible, no Python/binary install, no network at scan time). Output line: `SAST: JS/TS: eslint-plugin-security, <N> files, <M> findings`; `N = 0` is a gap and fails. `detect-object-injection` is warn-level (noisy, reported not gating); everything else is error. Inline suppressions are counted in the report and must carry a justification comment. Known limits: no taint tracking, and React `dangerouslySetInnerHTML` is not covered by these plugins (revisit when Sprint 29 adds TSX; consider `eslint-plugin-react` `react/no-danger`). Baseline at Sprint 29 close (2026-12-17): green, 17 files, 56 warnings (all `detect-object-injection`), 0 errors; the 4 `innerHTML` findings in `via/web/static/app.js` were fixed in Task 0.2b.
 - **Accepted gitleaks history finding:** `.gitleaksignore` holds exactly one fingerprint, the `generic-api-key` that commit `9817f24` (2026-02-07) added at `.continue/agents/config.yaml:10`. The key was invalid and has since been rotated, and the `.continue/` folder was removed in `0454698`; history was deliberately not rewritten. `make security-scan-secrets` is green with it. This is the only suppression: no inline `gitleaks:allow`, no `.gitleaks.toml` and no CI bypass. A new finding must be fixed, not added to `.gitleaksignore`.
-- **Accepted packaging validation (Sprint 29 C13):** the packaged `via/data/js/*.mjs` are pinned by `via/data/js/SHA256SUMS`, enforced by `tests/unit/test_js_capture.py::test_packaged_js_matches_the_pinned_digests` (repo copy vs pin). `SHA256SUMS` itself is not packaged, and `dist`/`release` do not compare the built wheel against the repo copy. At Sprint 29 close the wheel and sdist copies were checked manually (`agents/tank/SPRINT29_C1_GATES.md`). The user explicitly declined adding scripted wheel-equals-repo enforcement on 2026-12-17; this is an accepted decision, with no pending script or audit task.
+- **Accepted packaging validation:** the packaged `via/data/js/*.mjs` (`via_vitest_setup.mjs`, `via_v8_ranges.mjs`) are no longer digest-pinned (`SHA256SUMS` and `js-pins` were removed in the Capture Setup sprint). `dist`/`release` do not compare the built wheel against the repo copy; the user declined scripted wheel-equals-repo enforcement on 2026-12-17, and that decision stands.
 - **`make clean` removes `.venv/`:** there is no separate `distclean` target; `make clean` performs a full environment clean.
 
 ## 10. Conformance check
@@ -163,10 +168,10 @@ Run by Tank at sprint close (`*devops sdlc-check`):
 1. Verify `bobp make test` (Python), `bobp make test-js` (JS), and `bobp make test-e2e` (Playwright) pass against current code.
 2. Verify `bobp make dist` builds sdist + wheel cleanly and passes `twine check dist/*` with zero unintended files in `dist/`.
 3. Inspect `pyproject.toml` `[project].dependencies` vs. runtime imports in `via/` — confirm every third-party import is declared.
-4. Confirm every target listed in Section 3 exists in `Makefile` (`grep -E '^[a-zA-Z_][a-zA-Z0-9_-]*:' Makefile`) and matches its documented behavior.
+4. Confirm every target listed in Section 3 exists in `Taskfile.yml` (`task --list-all`), that `Makefile` is still only the forwarding shim, and that `mise.toml` pins match Section 1.
 5. Confirm `.githooks/pre-commit` is executable and `git config core.hooksPath` returns `.githooks`.
 6. Confirm `.venv/`, `node_modules/`, `.mcp.json`, `.via/`, `dist/`, and `build/` remain ignored in `.gitignore`.
 7. Confirm Sprint changes followed Section 6 (proper gates, recorded in `task.md`, `agents/CHAT.md`, and docs).
 
 ---
-*Last verified: 2026-12-17 by Tank. Sprint 29 C.1 full gates remain recorded in `agents/tank/SPRINT29_C1_GATES.md`. JS follow-up static conformance checked through `cfe8e2e`, then the user-approved optional `E2E_ARGS` forwarding was added to `test-e2e`; manifests, hook, ignores and release workflow remain unchanged. Final follow-up validation, including the selected E2E run, and reviews remain pending; see `agents/tank/SPRINT30_CONFORMANCE.md`.*
+*Last verified: 2026-12-23 by Tank (UT-2.2). `lint-fast`, Python 3234 passed, Vitest 246, Playwright 36 (with `VIA_PYTHON`), `dist` + Twine, `security-scan` all green; no new third-party import, manifests unchanged; wheel carries `via_vitest_setup.mjs`, `via_v8_ranges.mjs`, `capture_install.py`, `missing_inputs.py`. Build mechanism: mise + Task + Makefile shim (BLD-1).*

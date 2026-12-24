@@ -287,6 +287,23 @@ def test_rcfile_env_outside_root_is_ignored_and_not_passed_to_pytest(tmp_path, t
     assert "COVERAGE_RCFILE" not in _pytest_call(fake_pipeline).env
 
 
+def test_c_run_pins_the_ctrace_core(tmp_path, fake_pipeline, capsys, monkeypatch):
+    _make_pkg(tmp_path)
+    _write_index(tmp_path, ["mypkg/__init__.py"])
+    monkeypatch.delenv("COVERAGE_CORE", raising=False)
+    assert run_pipeline(str(tmp_path)) == 0
+    assert _pytest_call(fake_pipeline).env["COVERAGE_CORE"] == "ctrace"
+    assert "COVERAGE_CORE=ctrace" in capsys.readouterr().out
+
+
+def test_c_run_keeps_a_core_the_user_chose(tmp_path, fake_pipeline, monkeypatch):
+    _make_pkg(tmp_path)
+    _write_index(tmp_path, ["mypkg/__init__.py"])
+    monkeypatch.setenv("COVERAGE_CORE", "pytrace")
+    assert run_pipeline(str(tmp_path)) == 0
+    assert _pytest_call(fake_pipeline).env["COVERAGE_CORE"] == "pytrace"
+
+
 
 
 # ---------------------------------------------------------------------------

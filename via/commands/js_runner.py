@@ -4,12 +4,12 @@ TLDR:
     Two separate questions (R1): does this project *intend* to use Vitest
     (package.json lists it, or a vitest.config.* exists) and *can it run* here
     (node on PATH, `node_modules/.bin/vitest` inside the project)? A single
-    `vitest run` executes with a generated wrapper config and a setup file that
-    snapshot V8 precise coverage after every test. Safety rules (Switch C1-C7,
-    C12-C14): never `npx`/`npm`, argv lists with `shell=False`, always
-    `vitest run`, bounded run time with process-group kill, the child
-    environment is the parent's plus via's own variables, and every generated
-    file is written through `via.core.safe_write`.
+    `vitest run` executes with the flags of the generated `via:vitest` task and the setup
+    file that `via install` wrote into `.via/js` (the owner lists it once in `setupFiles`);
+    the setup file snapshots V8 precise coverage after every test when VIA_CAPTURE=1.
+    Safety rules (Switch C1-C7, C12-C14): never `npx`/`npm`, argv lists with `shell=False`,
+    always `vitest run`, bounded run time with process-group kill, and the child
+    environment is the parent's plus via's own variables.
 """
 
 import errno
@@ -27,24 +27,18 @@ from pathlib import Path
 from typing import Iterable
 
 from via.core.safe_display import safe_display
+from .capture_install import vitest_flags
 from .source_roots import (
     AGENT_TOOL_DIRS,
-    HARNESS_RANGES_NAME,
     HARNESS_SETUP_NAME,
-    HARNESS_WRAPPER_NAME,
     JS_NON_SOURCE_DIRS,
     NON_SOURCE_DIRS,
 )
-from via.core.safe_write import UnsafePathError, ensure_via_subdir, write_via_file
+from via.core.safe_write import UnsafePathError, ensure_via_subdir
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data" / "js"
 SETUP_NAME = HARNESS_SETUP_NAME
-WRAPPER_NAME = HARNESS_WRAPPER_NAME
-PACKAGED_JS = (SETUP_NAME, WRAPPER_NAME, HARNESS_RANGES_NAME)
 RESULTS_NAME = "results.json"
-ROOTS_NAME = "roots.json"
 COV_DIR_NAME = "cov"
-CONFIG_NAME = "config.json"
 MIN_VITEST_MAJOR = 4  # the source-map lookup in the setup file relies on Vitest 4+ internals
 SWEEP_ENV = "VIA_JS_OUT"
 DEFAULT_TIMEOUT_SECONDS = 600.0
@@ -54,14 +48,13 @@ MAX_PACKAGE_JSON_BYTES = 1024 * 1024
 MAX_RESULTS_BYTES = 64 * 1024 * 1024
 MAX_JS_ARGS = 64
 MAX_JS_ARG_LENGTH = 1024
-# Variables via adds to the child environment (C4); any pre-existing value is replaced.
+# Variables via adds to the child environment (C4); any pre-existing value is replaced. VIA_JS_OUT is only the
+# marker `sweep_descendants` looks for; nothing reads it.
 ENV_OUT = "VIA_JS_OUT"
-ENV_ROOTS = "VIA_JS_ROOTS"
-ENV_USER_CONFIG = "VIA_USER_CONFIG"
-VIA_ENV_VARS = (ENV_OUT, ENV_ROOTS, ENV_USER_CONFIG)
+ENV_CAPTURE = "VIA_CAPTURE"
+VIA_ENV_VARS = (ENV_OUT, ENV_CAPTURE)
 
 VITEST_CONFIG_NAMES = tuple(f"vitest.config.{ext}" for ext in ("js", "mjs", "cjs", "ts", "mts", "cts"))
-VITE_CONFIG_NAMES = tuple(f"vite.config.{ext}" for ext in ("js", "mjs", "cjs", "ts", "mts", "cts"))
 _UNSUPPORTED_FRAMEWORKS = ("jest", "mocha")
 _WORKER_FILE = re.compile(r"[0-9]+-[0-9a-f]+\.json")
 _SAFE_VERSION = re.compile(r"[0-9A-Za-z.+\-]{1,32}")
@@ -85,7 +78,6 @@ class JsDetection:
 
     framework: str | None = None      # 'vitest', or 'jest'/'mocha' (unsupported), or None
     vitest_intent: bool = False
-    user_config: str | None = None     # absolute path of the project's own vitest/vite config
     js_dir: str | None = None          # absolute directory holding package.json/vitest config (root or a subdir)
     rel_dir: str = ""                  # js_dir relative to the project root ("" when it is the root)
     others: tuple[str, ...] = ()       # further JS project dirs found but not used
@@ -181,8 +173,7 @@ def _detect_in(directory: Path, root_real: str) -> JsDetection:
     deps = _declared_dependencies(_read_package_json(directory))
     vitest_config = _config_inside_root(directory, VITEST_CONFIG_NAMES, root_real)
     if "vitest" in deps or vitest_config:
-        user_config = vitest_config or _config_inside_root(directory, VITE_CONFIG_NAMES, root_real)
-        return JsDetection("vitest", True, user_config)
+        return JsDetection("vitest", True)
     for framework in _UNSUPPORTED_FRAMEWORKS:
         if framework in deps:
             return JsDetection(framework)
@@ -399,40 +390,38 @@ def _remove_generated(path: Path) -> None:
     os.unlink(path)
 
 
-def config_json() -> str:
-    """Settings the static setup file reads: the single exclusion list lives in source_roots."""
-    return json.dumps({"excluded_segments": sorted(JS_NON_SOURCE_DIRS)})
+def setup_installed(root: Path) -> bool:
+    """True when `via install` has written the setup file as a regular file (never a symlink)."""
+    try:
+        return stat.S_ISREG(os.lstat(root / ".via" / "js" / SETUP_NAME).st_mode)
+    except OSError:
+        return False
 
 
 def prepare_workspace(root: Path) -> Path:
-    """Create a clean `.via/js` (C6/C12): fresh setup + wrapper, emptied `cov/`, no stale results."""
+    """Empty `.via/js/cov` and drop the old results (C6/C12); the generated files are left to `via install`.
+
+    Symlinks inside `cov/` are unlinked, never followed.
+    """
     js_dir = ensure_via_subdir(root, ("js",))
-    cov_dir = ensure_via_subdir(root, ("js", COV_DIR_NAME))
-    with os.scandir(cov_dir) as entries:
+    with os.scandir(ensure_via_subdir(root, ("js", COV_DIR_NAME))) as entries:
         for entry in entries:
-            if entry.is_file(follow_symlinks=False):
+            if not entry.is_dir(follow_symlinks=False):
                 os.unlink(entry.path)
-    for name in (RESULTS_NAME, ROOTS_NAME, CONFIG_NAME):
-        _remove_generated(js_dir / name)
-    write_via_file(root, ("js", CONFIG_NAME), config_json())
-    for name in PACKAGED_JS:
-        write_via_file(root, ("js", name), (DATA_DIR / name).read_bytes())
+    _remove_generated(js_dir / RESULTS_NAME)
     return js_dir
 
 
-def build_argv(tooling: JsTooling, wrapper: Path, js_args: Iterable[str] = ()) -> list[str]:
-    """`[node, vitest, 'run', '--config', wrapper, ...]`: `run` is mandatory, watch mode is impossible (C3)."""
-    return [tooling.node, tooling.vitest_bin, "run", "--config", str(wrapper), *js_args]
+def build_argv(tooling: JsTooling, js_dir: Path, js_args: Iterable[str] = ()) -> list[str]:
+    """`[node, vitest, 'run', <via:vitest task flags>, ...]`: `run` is mandatory, watch mode is impossible (C3)."""
+    return [tooling.node, tooling.vitest_bin, "run", *vitest_flags(str(js_dir / RESULTS_NAME)), *js_args]
 
 
-def build_env(js_dir: Path, explicit_roots: list[str] | None, user_config: str | None) -> dict[str, str]:
-    """Parent environment (stale via variables dropped) plus only `VIA_JS_OUT` and, when set, roots/config (C4)."""
+def build_env(js_dir: Path) -> dict[str, str]:
+    """Parent environment (stale via variables dropped) plus the capture switch and the sweep marker (C4)."""
     env = {key: value for key, value in os.environ.items() if key not in VIA_ENV_VARS}
+    env[ENV_CAPTURE] = "1"
     env[ENV_OUT] = str(js_dir)
-    if explicit_roots:
-        env[ENV_ROOTS] = json.dumps(explicit_roots)
-    if user_config:
-        env[ENV_USER_CONFIG] = user_config
     return env
 
 
@@ -566,7 +555,6 @@ def run_vitest(
     root: Path,
     plan: JsPlan,
     js_args: Iterable[str] = (),
-    explicit_roots: list[str] | None = None,
     timeout: float | None = None,
 ) -> JsRunResult:
     """Run one `vitest run` with per-test capture. Output streams to the terminal; never raises on run failure."""
@@ -578,8 +566,8 @@ def run_vitest(
         js_dir = prepare_workspace(root)
     except (UnsafePathError, OSError) as exc:
         return JsRunResult(reason=f"cannot prepare .via/js: {safe_display(exc)}", versions=versions)
-    argv = build_argv(tooling, js_dir / WRAPPER_NAME, js_args)
-    env = build_env(js_dir, explicit_roots, plan.detection.user_config)
+    argv = build_argv(tooling, js_dir, js_args)
+    env = build_env(js_dir)
     run_cwd = plan.detection.js_dir or str(root)
     limit = _timeout_seconds(timeout)
     sys.stdout.flush()
@@ -610,7 +598,7 @@ def run_vitest(
         result.reason = "vitest ran no tests (see its output above)"
         return result
     if result.tests_ran and not result.worker_files:
-        result.reason = "capture produced no data (tests ran but no per-test coverage was recorded)"
+        result.reason = "capture produced no data (tests ran but the setup file recorded no per-test coverage)"
         return result
     result.unmapped_files = count_unmapped_files(js_dir)
     result.ok = True

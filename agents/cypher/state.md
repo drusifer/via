@@ -18,6 +18,8 @@
 - **No launch posted.** No tests or builds run for this docs-only update.
 
 ## Next Steps
+- BKL-CAPTURE-1 (2026-12-23): story+arch drafted in docs/sprints/USER_STORIES_CAPTURE.md; awaiting Morpheus arch review and Smith Gate 1, then Mouse plans. Revise per verdicts.
+- CIN-6.5 done (2026-12-23): launch verdict posted, carried-forward items in BACKLOG.md. Handed to Oracle for CIN-6.6. Next product work: BKL-CAPTURE-1 story after BLD-1 passes. No release authorized.
 - For Playwright coverage, read Smith's Gate 1 verdict, revise any rejected criteria, and route architecture and board planning through the conductor.
 - For maintenance-sprint work, read the story and Smith's verdict. Revise the acceptance criteria if requested and route architecture and the task board through the conductor.
 - When Bob returns with final gate evidence, read root `task.md`, latest `agents/CHAT.md`, Trin's final report and reviewer verdicts. Reconcile final metrics with `JS_FOLLOWUP_CLOSEOUT.md`; do not reuse the 20-overlap baseline as the final result.

@@ -335,6 +335,35 @@ class TestGetCoverageHierarchyWrapper:
         assert leaf['intensity_pct'] == 100.0
 
 
+class TestHierarchyMissingInputs:
+    """CIN-3.2: guidance rides in the hierarchy response; a complete index is unchanged."""
+
+    def test_complete_index_payload_equals_the_plain_tree_without_the_key(self, tmp_db):
+        sym_id = _insert_code_symbol(tmp_db, 'foo', 'function', 'pkg/mod.py')
+        t_sym = _insert_test_symbol(tmp_db, 'tests/test_a.py::test_1')
+        _cover(tmp_db, sym_id, t_sym)
+        tmp_db.upsert_test_run('tests/test_a.py::test_1', 'pass', 1.0, '2026-07-01T00:00:00+00:00')
+        tree = get_coverage_hierarchy(tmp_db)
+        assert 'missing_inputs' not in tree
+        assert tree == build_coverage_hierarchy(tmp_db.get_symbol_coverage_counts())
+
+    def test_empty_index_carries_the_cli_guidance(self, tmp_db):
+        _insert_code_symbol(tmp_db, 'foo', 'function', 'pkg/mod.py')
+        tree = get_coverage_hierarchy(tmp_db)
+        (item,) = tree['missing_inputs']
+        assert item['blocking'] is True
+        assert item['text'].startswith('Missing: per-test coverage data')
+        assert 'via coverage import-contexts' in item['text']
+        assert set(item) == {'what', 'why', 'how', 'blocking', 'also', 'text'}
+
+    def test_partial_index_reports_only_the_missing_part(self, tmp_db):
+        sym_id = _insert_code_symbol(tmp_db, 'foo', 'function', 'pkg/mod.py')
+        _cover(tmp_db, sym_id, _insert_test_symbol(tmp_db, 'tests/test_a.py::test_1'))
+        (item,) = get_coverage_hierarchy(tmp_db)['missing_inputs']
+        assert item['blocking'] is False
+        assert item['text'].startswith('Note: test results')
+
+
 class TestGetTestEfficiencyWrapper:
     def test_computes_symbols_per_second(self, tmp_db):
         sym_id = _insert_code_symbol(tmp_db, 'foo', 'function', 'mod.py')
@@ -812,3 +841,15 @@ class TestCoverageSymbolEndpointHTTP:
             assert resp.status == 404
         finally:
             srv.stop()
+
+
+def test_coverage_api_module_imports_first_in_a_fresh_interpreter():
+    """No circular import when this module is the first via module loaded (via.commands imports it back)."""
+    import subprocess
+    import sys
+
+    result = subprocess.run(  # nosec B603 - fixed argv, sys.executable
+        [sys.executable, "-I", "-c", "import via.web.api.coverage"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stderr

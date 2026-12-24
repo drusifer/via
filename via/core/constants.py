@@ -16,7 +16,7 @@ License: GPL-3.0
 """
 
 # Version: single source of truth is via/__init__.py (also read by pyproject.toml)
-from via import __version__ as VERSION
+from via import __version__ as VERSION  # noqa: F401  (re-exported: `from via.core.constants import VERSION`)
 
 # File size limits
 DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB

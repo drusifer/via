@@ -235,7 +235,8 @@ def _create_parser() -> argparse.ArgumentParser:
     target_choices = list(INSTALL_TARGETS.keys())
 
     install_parser = subparsers.add_parser("install", help="Install a VIA integration")
-    install_parser.add_argument("target", choices=target_choices)
+    install_parser.add_argument("target", nargs="?", choices=target_choices, default="coverage",
+                                help="Integration to install (default: coverage)")
     install_parser.add_argument("--global", dest="global_install", action="store_true",
                                 help="Install globally (~/.claude.json)")
 

@@ -28,12 +28,13 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from via.commands import coverage_history
 from via.commands.coverage_breadth import build_breadth_by_lang
+from via.commands.coverage_inputs import SHARED_RUN
+from via.commands.coverage_metrics import classify_test as _classify_test
 from via.commands.coverage_report import (
     DEFAULT_SLOW_THRESHOLD,
     DEFAULT_SLOW_THRESHOLD_JS,
     _FLAG_RANK,
     _build_symbol_test_index,
-    _classify_test,
     _compute_symbol_safety_net,
     _compute_unique_counts,
     _nearest_faster_overlap,
@@ -296,8 +297,8 @@ def _analyze(
             'failed': failed,
             'skipped': skipped,
         })
-        if status_aware and skipped:
-            continue  # counted separately, never part of the rollups or averages
+        if (status_aware and skipped) or tid.endswith(f'::{SHARED_RUN}'):
+            continue  # skipped tests are counted separately; a shared-run row is not a test: neither joins the rollups
         fr = file_rollup.setdefault(tfile, {
             'file': tfile, 'tests': 0, 'dur': 0.0, 'cov_sum': 0, 'unique_sum': 0, 'zero_cov': 0, 'slow_low': 0,
         })
@@ -319,7 +320,7 @@ def _analyze(
         }
         for fr in file_rollup.values()
     ]
-    counted = [t for t in result.tests if not (status_aware and t['skipped'])]
+    counted = [t for t in result.tests if not (status_aware and t['skipped']) and not t['test_id'].endswith(f'::{SHARED_RUN}')]
     result.kpis = _summarize_kpis(counted, threshold)
     result.kpis['skipped_count'] = sum(1 for t in result.tests if t['skipped'])
     stamps = [str(r['last_run_at']) for r in eff if r.get('last_run_at')]
@@ -563,7 +564,7 @@ def build_unified_quality_data(
     )
     if not legacy_metrics and not browser_capture and not any(item['rows'] for item in plan):
         raise ValueError(
-            'No imported test results to report. Run `via coverage run` first. For Python per-test coverage, '
+            'No imported test results to report. For Python per-test coverage, '
             'capture with `--cov-branch --cov-context=test` and import with `via coverage import-contexts`.'
         )
     browser = _browser_rows(store, root) if browser_capture else []
@@ -632,13 +633,14 @@ def build_unified_quality_data(
     edges = _read_symbol_edges(store, [*tests, *browser])
     symbols = _build_symbol_test_index(store, prod_rows, [*tests, *browser], edges=edges)
     breadth_by_lang = build_breadth_by_lang([*tests, *browser], symbols, entries)
+    real_tests = [row for row in tests if not row['test_id'].endswith(f'::{SHARED_RUN}')]  # a shared-run row is not a test
     runner_summary = {}
     published_digest = None
     runner_results = None
     if browser_capture:
         for row in tests:
             row['runner'] = ADAPTERS[row['lang']].runner
-        runner_summary = _runner_summary([*tests, *browser], browser_capture)
+        runner_summary = _runner_summary([*real_tests, *browser], browser_capture)
         published_digest = browser_capture.get('published', {}).get('digest')
         if published_digest:
             runner_results = {

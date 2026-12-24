@@ -86,7 +86,7 @@ Explicit roots must be inside the project (symlinks are resolved and checked); a
 
 When nothing narrower is found for a language, via measures the whole project for that language and prints `Note: no <Python|JS> sources auto-detected; measuring the whole project (use --source/--js-source to choose)`. The whole-project fallback (and `--source .`) always omits: `tests`, `.venv`/`venv`, `node_modules`, `.git`, `.via`, `build`, `dist`, `*.egg-info`, `.tox` and hidden directories (JavaScript also `*.d.ts` and `*.min.js`). A project-local vendor directory is excluded only when auto narrows to real source roots and stays measured in the whole-project fallback and under `--source .`. The Coverage section shows the roots and availability of the selected collectors.
 
-**JS auto exclusions.** Auto scope also omits a top-level `agents/`, hidden agent/skill directories, via's own harness files (`via_vitest_setup.mjs`, `vitest.via.config.mjs`, by basename), and output directories including `htmlcov`, `playwright-report`, `test-results` and `storybook-static`. Ordinary `scripts/` source and a nested `src/agents/` stay eligible. When discovery skips agent files it prints `Note: skipped N JS file(s) in agent folders`. The report's JavaScript symbol coverage and module counts use the run's JS roots, so choosing `--js-source` also changes what the report counts.
+**JS auto exclusions.** Auto scope also omits a top-level `agents/`, hidden agent/skill directories, via's own harness files (`via_vitest_setup.mjs`, `via_v8_ranges.mjs`, by basename), and output directories including `htmlcov`, `playwright-report`, `test-results` and `storybook-static`. Ordinary `scripts/` source and a nested `src/agents/` stay eligible. When discovery skips agent files it prints `Note: skipped N JS file(s) in agent folders`. The report's JavaScript symbol coverage and module counts use the run's JS roots, so choosing `--js-source` also changes what the report counts.
 
 An explicit `--js-source DIR` bypasses these auto exclusions within the roots you name, allowing real code in `agents/` or an output-named directory to be measured. `.git`, `.via`, `node_modules` and test-named files remain excluded. Roots taken from Vitest `coverage.include` or tsconfig do **not** receive this explicit override: the report still applies auto exclusions even if the importer recorded such files. Use `--js-source agents` when you intend to include a top-level `agents/` source directory. Python exclusion behavior is unchanged. The implementation decision and this known narrowing are [ADR-30-2](../DECISIONS.md#adr-30-2-shared-js-auto-exclusions-and-report-source-scope).
 
@@ -157,6 +157,8 @@ via coverage report -o coverage/via-test-quality-report.html
 ```
 
 - `import-contexts` reads `.coverage` (including per-test subprocess coverage via `coverage.py`'s `patch = ["subprocess"]` and `conftest.py` context propagation), replaces stale `covered-by` edges and `test_runs` rows cleanly, and matches only executable body lines (skipping import-time `def`/`class` headers).
+- Set `COVERAGE_CORE=ctrace` (or `[run] core = ctrace`) when you run pytest yourself. The default `sysmon` core can silently record only some tests' contexts. `via coverage run` sets it for you (a `COVERAGE_CORE` you already set is kept). `import-contexts` validates its inputs: if the results list tests that ran but the coverage file has no context for them, it names how many and how to record them. It never judges how much code is covered.
+- Re-running `import-contexts` without a JUnit report replaces the earlier status and duration rows and prints a Note with how many were removed; add `--junit PATH` to restore them.
 - `via coverage report` writes a self-contained HTML **Test Quality Report** (`coverage/via-test-quality-report.html` by default, configurable via `-o`, `--slow-threshold`, and `--coverage-file`). When supplying Python coverage data, use branch collection (`--cov-branch` or `branch = true`) for Python's native diagnostics. Current code coverage, audit flags, and comparisons use the shared symbol measurement described above.
 
 `import-contexts` reads the coverage.py data file (`.coverage` by default)
@@ -165,11 +167,46 @@ and:
   the `covered-by` relationship (many-to-many — a symbol can be covered by
   several tests, a test covers many symbols).
 - Upserts per-test run metadata (status, duration, last-run timestamp) into
-  a `test_runs` table, if `.via/test_runs.json` is present (written by the
-  project's `conftest.py` pytest hook).
+  a `test_runs` table from a JUnit XML report: `--junit PATH`, else the first of `junit.xml`, `report.xml`,
+  `junitxml.xml`, `test-results/junit.xml`, `reports/junit.xml`, `build/test-results/junit.xml`, `.via/junit.xml`
+  (regular, non-symlink files only). Only if none exists does it fall back to the legacy
+  `.via/test_runs.json`. With neither, it prints a `Note:` (imported without pass/fail or duration) and
+  continues. A `--junit` path that does not exist stops the import with `Missing:`.
+- Prints a `Missing:` block (with `Why:` and `Fix:`) when an input is absent or unusable: no coverage file,
+  or a coverage file with no per-test contexts. A test with no context of its own (a subprocess or end-to-end
+  test, or one that only asserts on a shared class fixture) is not an error. There is no percentage and no
+  pass/fail judgment of coverage.
 
 Re-running `import-contexts` replaces the prior pytest per-test data. Each
 `covered-by` relationship identifies the specific test that exercised the symbol.
+
+### Files the project must produce
+
+VIA never runs your tests for an import. The project runs them (its own Task, make or CI), and VIA reads the
+standard files they produce. If one is missing, `import-contexts` names it and says how to produce it. VIA
+validates its inputs; it does not judge how much is covered.
+
+- **Python:** `.coverage` (or `coverage.json`) from `pytest --cov=<pkg> --cov-context=test` with
+  `COVERAGE_CORE=ctrace` (for JSON, then `coverage json --show-contexts -o coverage.json`), and `junit.xml` from
+  `pytest --junitxml=junit.xml`.
+- **unittest:** run `coverage run -m unittest discover` with `[run] dynamic_context = "test_function"` and
+  `COVERAGE_CORE=ctrace`. JUnit is optional (a non-blocking Note names the fix): `pip install unittest-xml-reporting`,
+  then `python -m xmlrunner discover --output-file junit.xml`. Dotted names (`test_x.Class.test_y`) map to file ids
+  by unique suffix against the index's test files; an unmatched or ambiguous name is never guessed (one Note).
+  A class with `setUpClass` (or a file with `setUpModule`) is a **shared run**. Under pytest `--cov-context=test`
+  its setup lines become one `file::Class::[shared run]` row, members show `asserts on a shared run: <group>`,
+  and no member is credited with lines it did not run. On native unittest the setup lines land in the empty
+  context, so VIA prints `Note: no measurable run for <Class>` with the fix (run under pytest with
+  `--cov-context=test`, or record setup in its own context). Not grouped in v1: module-level data tests (a
+  registry read), per-test `setUp`, `tearDownClass`, a `setUpClass` inherited from another file, pytest scoped
+  fixtures and JS `beforeAll`.
+- **JavaScript (Vitest) and Playwright:** `via coverage run` produces them (`.via/js/cov/*.json`,
+  `.via/js/results.json`, and `.via/js/playwright.json` with `--playwright`), or run the generated tasks yourself.
+  Run `via install` once (coverage is the default target). It writes `[tool.via.coverage] source` in
+  `pyproject.toml` (only if absent), regenerates `.via/js/via_vitest_setup.mjs`, `via_v8_ranges.mjs` and
+  `Taskfile.via.yml` (tasks `via:pytest`, `via:vitest`, `via:playwright`), and adds one `includes:` entry to an
+  existing `Taskfile.yml`. Add `setupFiles: ['./.via/js/via_vitest_setup.mjs']` to your Vitest config once.
+  `import-contexts` then imports Python, Vitest and Playwright in one run; `--source PKG` overrides `source`.
 
 ## Querying Coverage
 

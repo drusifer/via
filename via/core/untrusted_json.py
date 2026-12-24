@@ -85,8 +85,8 @@ def _read_capped(fd: int, max_bytes: int) -> bytes:
     return b''.join(chunks)
 
 
-def read_regular_file(path, max_bytes: int) -> bytes:
-    """Read at most *max_bytes* from a plain regular file; refuse symlinks, specials and oversize files."""
+def _read_gated(path, max_bytes: int, length: int | None) -> bytes:
+    """Open *path* only if it is a plain regular file, then read all of it (*length* None) or its first *length* bytes."""
     before = _lstat_regular(path, max_bytes)
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
     try:
@@ -97,11 +97,21 @@ def read_regular_file(path, max_bytes: int) -> bytes:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
             raise UntrustedJsonError("file changed while it was opened")
-        return _read_capped(fd, max_bytes)
+        return _read_capped(fd, max_bytes) if length is None else os.read(fd, length)
     except OSError:
         raise UntrustedJsonError("file not readable") from None
     finally:
         os.close(fd)
+
+
+def read_regular_file(path, max_bytes: int) -> bytes:
+    """Read at most *max_bytes* from a plain regular file; refuse symlinks, specials and oversize files."""
+    return _read_gated(path, max_bytes, None)
+
+
+def read_prefix(path, length: int, max_bytes: int) -> bytes:
+    """Read the first *length* bytes of a plain regular file of at most *max_bytes*, behind the same gate."""
+    return _read_gated(path, max_bytes, length)
 
 
 def read_file_under(root: str, rel_path: str, max_bytes: int) -> bytes:

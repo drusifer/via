@@ -3,6 +3,7 @@ export default {
   oxc: { jsx: { runtime: 'classic', pragma: 'h', pragmaFrag: 'Fragment' } },
   test: {
     environment: 'node',
+    setupFiles: ['./.via/js/via_vitest_setup.mjs'],
     include: ['tests/**/*.test.{ts,tsx}'],
   },
 };

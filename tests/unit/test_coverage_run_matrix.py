@@ -15,6 +15,7 @@ import pytest
 from tests.coverage_projects import NODE_AVAILABLE, link_vitest_modules, path_without_node
 from tests.via_runner import run_via
 from via.commands import coverage_run, js_runner
+from via.commands.capture_install import generate_files
 from via.commands.coverage_run import JS_SOURCE_HELP, SOURCE_HELP, run_pipeline
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.db.store import DatabaseStore
@@ -33,8 +34,8 @@ def fake_runs(monkeypatch):
             return SimpleNamespace(returncode=run_via(kwargs["cwd"], "index", ".").returncode)
         return SimpleNamespace(returncode=0)
 
-    def fake_vitest(root, plan, js_args=(), explicit_roots=None, timeout=None):
-        vitest_calls.append(SimpleNamespace(args=list(js_args), roots=explicit_roots, timeout=timeout))
+    def fake_vitest(root, plan, js_args=(), timeout=None):
+        vitest_calls.append(SimpleNamespace(args=list(js_args), timeout=timeout))
         return js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=3, worker_files=1)
 
     monkeypatch.setattr(coverage_run.subprocess, "run", fake_run)
@@ -265,7 +266,7 @@ def test_js_only_runs_vitest_without_pytest(coverage_project, fake_runs, node_pr
     assert not any(ln.startswith("Auto-detected Python") for ln in out)
 
 
-def test_js_args_timeout_and_explicit_roots_reach_the_runner(coverage_project, fake_runs, node_present):
+def test_js_args_and_timeout_reach_the_runner(coverage_project, fake_runs, node_present):
     project = coverage_project("js_only", link_node_modules=True)
     (project / "src").mkdir(exist_ok=True)
 
@@ -273,13 +274,18 @@ def test_js_args_timeout_and_explicit_roots_reach_the_runner(coverage_project, f
 
     call = fake_runs.vitest[0]
     assert call.args == ["--bail", "tests/math.test.ts"]
-    assert call.roots == ["src"] and call.timeout == 42
+    assert call.timeout == 42
 
 
-def test_auto_roots_are_not_pruned_in_the_setup_file(coverage_project, fake_runs, node_present):
-    run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True)
+def test_a_run_without_the_installed_setup_file_prints_the_guidance_and_stops(coverage_project, fake_runs, node_present, capsys):
+    project = coverage_project("js_only", link_node_modules=True)
+    (project / ".via" / "js" / "via_vitest_setup.mjs").unlink()
 
-    assert fake_runs.vitest[0].roots is None
+    assert run_pipeline(str(project), no_python=True) == EXIT_ERROR
+
+    out = capsys.readouterr().out
+    assert "via install" in out and "setupFiles" in out
+    assert fake_runs.vitest == []
 
 
 def test_explicit_js_source_line_and_dot_opt_out(coverage_project, fake_runs, node_present, capsys):
@@ -290,13 +296,13 @@ def test_explicit_js_source_line_and_dot_opt_out(coverage_project, fake_runs, no
     out = _lines(capsys)
     assert "JS sources (--js-source): ." in out
     assert not any("Auto-detected JS" in ln or "no JS sources" in ln for ln in out)
-    assert fake_runs.vitest[0].roots is None  # whole project: nothing to prune
 
 
 def test_nothing_found_prints_the_literal_js_note_and_measures_the_whole_project(tmp_path, fake_runs, node_present, capsys):
     (tmp_path / "package.json").write_text(json.dumps({"devDependencies": {"vitest": "^5"}}))
     (tmp_path / "script.py").write_text("x = 1\n")
     link_vitest_modules(tmp_path)
+    generate_files(str(tmp_path))
 
     assert run_pipeline(str(tmp_path), no_python=True) == EXIT_SUCCESS
 
@@ -325,22 +331,6 @@ def test_forced_js_run_failure_is_an_error(coverage_project, fake_runs, node_pre
     assert run_pipeline(str(coverage_project("js_only", link_node_modules=True)), no_python=True) == EXIT_ERROR
 
     assert "JavaScript run failed: boom" in capsys.readouterr().err
-
-
-def test_coverage_include_from_the_run_overrides_the_pre_run_roots(coverage_project, fake_runs, node_present, monkeypatch, capsys):
-    project = coverage_project("js_only", link_node_modules=True)
-    (project / "lib").mkdir()
-
-    def vitest_writing_hint(root, plan, *a, **k):
-        (root / ".via" / "js").mkdir(parents=True, exist_ok=True)
-        (root / ".via" / "js" / "roots.json").write_text(json.dumps({"coverage_include": ["lib/**"]}))
-        return js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=1, worker_files=1)
-
-    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", vitest_writing_hint)
-
-    run_pipeline(str(project), no_python=True)
-
-    assert "Auto-detected JS sources: lib (from vitest coverage.include)" in _lines(capsys)
 
 
 # --- degradation messages (R1) -----------------------------------------------------------------
@@ -503,7 +493,7 @@ def test_js_source_does_not_affect_python_and_source_does_not_affect_js(coverage
 
     pytest_cmd = next(c for c in fake_runs.commands if "pytest" in c)
     assert "--cov=calc" in pytest_cmd and not any("web" in a for a in pytest_cmd)
-    assert fake_runs.vitest[0].roots == ["web/src"]
+    assert len(fake_runs.vitest) == 1
 
 
 def test_python_source_values_are_ignored_for_a_js_only_run(coverage_project, fake_runs, node_present):
@@ -633,8 +623,8 @@ def test_real_run_with_node_scrubbed_from_path_skips_javascript_and_exits_zero(c
 
 
 def test_make_test_coverage_recipe_needs_no_node():
-    makefile = open(os.path.join(os.path.dirname(__file__), "..", "..", "Makefile"), encoding="utf-8").read()
-    recipe = re.search(r"^test-coverage:.*\n((?:\t.*\n)+)", makefile, re.M).group(1)
+    taskfile = open(os.path.join(os.path.dirname(__file__), "..", "..", "Taskfile.yml"), encoding="utf-8").read()
+    recipe = re.search(r"^  test-coverage:.*\n((?:    .*\n)+)", taskfile, re.M).group(1)
 
     assert "via coverage run" in recipe
     assert not re.search(r"\b(node|npm|npx|vitest)\b", recipe)
@@ -683,21 +673,6 @@ def test_unmapped_files_print_a_visible_warning(coverage_project, fake_runs, nod
 
     assert js_runner.unmapped_warning(4) in _lines(capsys)
     assert "4 file(s)" in js_runner.unmapped_warning(4)
-
-
-def test_unusable_coverage_include_notes_are_printed(coverage_project, fake_runs, node_present, monkeypatch, capsys):
-    project = coverage_project("js_only", link_node_modules=True)
-
-    def vitest_with_bad_include(root, plan, *a, **k):
-        (root / ".via" / "js").mkdir(parents=True, exist_ok=True)
-        (root / ".via" / "js" / "roots.json").write_text(json.dumps({"coverage_include": ["src/**/*.{ts,tsx}"]}))
-        return js_runner.JsRunResult(ok=True, exit_code=0, tests_ran=1, worker_files=1)
-
-    monkeypatch.setattr(coverage_run.js_runner, "run_vitest", vitest_with_bad_include)
-
-    run_pipeline(str(project), no_python=True)
-
-    assert any("coverage.include pattern not understood" in ln for ln in _lines(capsys))
 
 
 def test_pipeline_steps_have_one_construction_path():

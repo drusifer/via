@@ -202,7 +202,7 @@ def test_cross_runner_cannot_claim_an_existing_test_id(store):
 
 def _run_import(tmp_path, monkeypatch, tests, language, capsys):
     (tmp_path / ".coverage").write_text("x")
-    monkeypatch.setattr(cov, "_covered_lines_by_test", lambda _p: {t: {} for t in tests})
+    monkeypatch.setattr(cov, "_covered_lines_by_test", lambda _p, _g: {t: {} for t in tests})
 
     def fake_link(store, _registry, by_test, language="python", *, runner=None):
         source = store.get_symbol_id("fixture", "function", "<fixture>", None)

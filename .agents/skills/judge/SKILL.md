@@ -1,13 +1,13 @@
 ---
 name: judge
-description: Work-loop to evaluate and improve agent skills, personas, and tools. Use when running Promptfoo/Jev evals or auditing usage traces (*judge bob, *judge via) to diagnose and fix prompt defects.
+description: Work-loop to evaluate and improve agent skills, personas, and tools. Use when running bobp eval CLI harness workspaces or auditing usage traces (*judge bob, *judge via) to diagnose and fix prompt defects.
 compatibility: Requires the bobp CLI on PATH (install with uv tool install bobp or pip install bobp).
 ---
 
 Work-loop for evaluating the effectiveness of a target skill, tool, or persona, using repeatable evidence to identify behavior defects, improve prompts or code, and verify the fix without tuning to a single output.
 
 TLDR:
-    The loop runs: Trin (runs Promptfoo scenarios or compiles a valid tool trace) → Smith (validates failures and catalogs defects) → Neo (fixes harness/tool bugs) or Bob (updates prompts/skills) → Trin (fresh verification run).
+    The loop runs: Trin (runs `bobp eval` scenarios or compiles a valid tool trace) → Smith (validates failures and catalogs defects) → Neo (fixes harness/tool bugs) or Bob (updates prompts/skills) → Trin (fresh verification run).
     Keep scenarios/rubrics fixed while fixing the target; change them only when evidence proves they are invalid.
 
 # Judge — Agent, Skill & Tool Quality Work-Loop
@@ -24,10 +24,10 @@ TLDR:
 Trin (Usage Run) → Smith (UX/Token/Compliance Review & Bug log) → Neo (Bug Fixes) → Bob (Prompt/Skill Updates) → Trin (Verification Run)
 ```
 
-`*judge` is the quality loop for agent skills and tools in the Bloop catalog. For persona skills with
-catalogued Promptfoo suites, Promptfoo is the runner and grader; Trin owns the run and evidence review,
-Smith validates the interpretation, and Bob or Neo makes the corresponding change. For targets without
-a Promptfoo suite, use the applicable real workflow and trace-annotation path below.
+`*judge` is the quality loop for agent skills and tools in the Bloop catalog. For packaged persona/template
+workflows, `bobp eval` (the zero-extra-dependency CLI harness runner) is the runner; Trin owns the run and
+evidence review, Smith validates the interpretation, and Bob or Neo makes the corresponding change. For targets
+without a `bobp eval` scenario, use the applicable real workflow and trace-annotation path below.
 
 ---
 
@@ -37,37 +37,33 @@ When executing `*judge <target>`, the loop evaluates the specified target (e.g.,
 - **`chat`**: Focuses on message length, correct persona and recipient fields, and handoffs that name the next action.
 - **`make`**: Focuses on use of Makefile targets, avoidance of raw commands, captured logs, and verbosity flags.
 - **`trin`** (or other personas): Focuses on adherence to persona role, handoff instructions, State Management Protocol compliance, and coordination clarity.
-- **Persona/skill with a catalogued Promptfoo suite**: Run `uv run bobp persona-eval <suite-or-persona>`; inspect the saved JSON report and generated fixture, especially each failed assertion's `gradingResult.reason`. Do not use Claude transcript TES as a substitute for this artifact evaluation.
+- **Persona/template workflow (`bobp eval`)**: Check prerequisites with `uv run bobp eval setup`; provision an isolated `build/eval/<run>/` workspace with `uv run bobp eval prepare`, run `--dry-run`, an offline `--cmd` stub, or an owner-approved subscription CLI harness (`--harness claude|codex|gemini`), then run `uv run bobp eval score --workspace <path>` and `uv run bobp eval report --dir <dir>`. Keep offline stub runs distinct from real CLI harness runs, and do not use Claude transcript TES as a substitute for workflow verification.
 - **Workflow Loops (`impl`, `fix`, `refactor`, `spike`, `uat`, `deploy`, `epic`, `story`, `sprint`, `bloop`)**: Evaluates loop execution against the canonical Loop Effectiveness Rubrics (`LOOP_<TARGET>`) defined in each loop's `SKILL.md` and indexed in `agents/templates/ARTIFACTS.md`.
 - **Other tools/skills**: Focuses on correct parameter passing, error handling, avoidance of failure loops, and optimal token utilization.
 
 ---
 
-## Promptfoo Persona/Skill Evaluation Path
+## `bobp eval` Workflow Evaluation Path
 
-Use this path when `bobp persona-eval --list` shows a suite for the target.
+Use this path when evaluating packaged persona/template workflows (zero optional extras; run `uv run bobp eval setup` to check `claude`, `codex`, `gemini`, `uv`, and `git`).
 
-1. **Trin — Run the fixed scenario.** Run `uv run bobp persona-eval <suite-id>` (or the persona selector). Default to one fresh fixture. For a material change, use `--repeat 3` and require every run to pass. Record the report and fixture paths.
-2. **Trin — Triage evidence.** Inspect the output artifact and each assertion's pass/fail result and grader reason. Distinguish target defects from a flawed scenario, rubric, evaluator, or missing fixture capability. Do not accept a grader claim without checking the cited artifact evidence. If the report conflicts with inspectable evidence (for example, a skill-use trace contradicts a failed usage assertion, or a model grader contradicts an explicit rubric instruction), record the raw failure, evidence, and a reviewer-approved false-positive override; route recurring grader/harness defects to Neo rather than changing the target prompt.
-3. **Smith — Validate the failure.** Confirm that the criterion is relevant, observable, and supported by the scenario. If the scenario or rubric is invalid, correct it with a recorded rationale before resuming; do not weaken a valid criterion to make the target pass.
-4. **Neo or Bob — Make one focused change.** Neo fixes evaluator, tool, or packaging defects. Bob updates persona/skill instructions for target-behavior defects. Keep the test request and rubric fixed during target fixes; preserve the failed report as the before result.
-5. **Trin — Verify in a fresh fixture.** Rerun the same suite after the change. A pass requires every required assertion to pass, or to have an explicit reviewer-approved false-positive override backed by artifact/trace evidence; report raw and adjudicated outcomes separately. For a material change, also complete the three-run repeat and pass at least one relevant holdout suite when available. A rerun without a target or validated test change is not progress.
-6. **Close or escalate.** On pass, record the before/after reports, specific behavior change, and remaining limits. If the same failure persists for two focused fix-and-verify iterations, stop, post the evidence, consult Oracle, and ask the user before another attempt, following the shared anti-loop rule.
+1. **Trin — Prepare and run the workspace.** Run `uv run bobp eval prepare --dir build/eval/<run> --label <label>` (optionally `--source <path>` or `--rev <ref>`, and `--prompt`/`--prompt-file`). Then run `uv run bobp eval run --workspace build/eval/<run> --harness claude|codex|gemini` (using existing personal subscription logins — never API keys; pass `--dry-run` to preview argv/cwd) or `--cmd '<json-argv>'` for offline deterministic stubs (`shell=False`). Record the workspace path and `eval_logs/` artifacts.
+2. **Trin — Score and triage evidence.** Run `uv run bobp eval score --workspace build/eval/<run>` and `uv run bobp eval report --dir build/eval` (optionally `--json-out build/eval/report.json`). Check `Correctness`, `Quality` (4-rule `python-ast-v1` AST scan), `Chat`, `Tasks`, `Tokens`, `Time (s)`, and `Notes`, and inspect `eval_logs/{stdout.log,stderr.log,run_meta.json,score.json}` directly. Distinguish target/prompt defects from harness bugs, missing `solution.py` (`MISSING`), or absent metrics (`N/A`/`null`). Do not diagnose from a summary table alone without checking the underlying logs.
+3. **Smith — Validate the failure.** Confirm that the failure criterion is relevant, observable, and supported by the workspace logs and prompt. Do not weaken checks to make a run pass; note differences in source revision, harness mode, or prompt.
+4. **Neo or Bob — Make one focused change.** Neo fixes workspace provisioning, CLI runner, subprocess, AST scanner, or packaging defects (`bobp/eval/`). Bob updates packaged `bobp/templates/` instructions for prompt-behavior defects (and syncs via `uv run bobp update .`). Keep the prompt and checks fixed during target fixes; preserve the before `build/eval/<run>/` directory.
+5. **Trin — Verify in a fresh workspace.** Prepare, run, and score a fresh `build/eval/<run-after>/` workspace after the change. Compare before/after reports explicitly (keeping offline `--cmd` stub evidence separate from real CLI harness runs). A rerun without a target or validated harness change is not progress.
+6. **Close or escalate.** On pass, record before/after report paths, specific behavior change, and remaining limits. If the same failure persists for two focused fix-and-verify iterations, stop, post the evidence, consult Oracle, and ask the user before another attempt, following the shared anti-loop rule.
 
-### Jev Rubric and Context Guidance
+### Eval Evidence and Scoring Guidance
 
-There is no separate TypeSafe/Jev style guide in this repository. The persona evaluator uses the installed `typesafe-sdk`'s `Choice` classifier and ordered `Score` rubric together: classify each criterion as `meets`, `partially_meets`, or `does_not_meet`, and record a three-level rubric score (expected value 0–2) with its confidence and probabilities.
+- Candidate `solution.py` runs via `bobp/eval/checks.py` in a plain isolated Python subprocess (`-I -S`, clean env, bounded `64 KiB` output, default `5s` timeout) — a local benchmark harness, not a hostile-code sandbox.
+- The 4-rule stdlib AST scanner (`python-ast-v1`) checks `dynamic-execution`, `shell-execution`, `unsafe-deserialization` (`high`, −20 each), and `bare-except` (`medium`, −5 each), starting at `100` and floored at `0`. It is syntax-only and does not replace repository security scans.
+- Preserve unknown or missing metrics as `N/A` in tables and `null` in JSON (`schema_version: 1`) — never fabricate zeros.
+- Keep offline `--cmd` (`harness: "custom"`) and `--dry-run` checks explicitly separate from real subscription CLI runs (`claude`, `codex`, `gemini`).
+- See `docs/PERSONA_EVALUATION.md` for full CLI flags and exit codes (`0` success, `1` failure, `2` invalid usage/confirmation required).
 
-- Keep one classifier and one score question per atomic, observable rubric check. Split compound checks so a result identifies the missing dimension instead of grading a bundle of unrelated requirements.
-- Put the criterion itself in `instructions`. In `Choice.criteria`, define evidence for every classification level. In `Score.criteria`, use the same ordered anchors. Do not change the classifier labels or score scale to compensate for unclear criteria.
-- Use `meets` as the pass gate and require the classifier label to match the score distribution's most likely rubric level. Do not infer a score level by rounding the probability-weighted expected score; preserve that expected score separately as a diagnostic. If the two most likely levels differ, flag the component for human review instead of silently overriding either result.
-- Give Jev the relevant scenario, full rubric, persona skill instructions, candidate response or artifact, expected artifact path, and a concise inventory of declared capabilities and available project paths. Include only fixture files needed to judge the work; omit chat logs, state files, secrets, and unrelated transcripts.
-- Jev does not return a natural-language rationale for these typed questions. Make component labels and rubric rows specific enough to locate a miss in the report. Review low-confidence or classifier/score-disagreement results against the artifact and fixture evidence.
-- Keep the selected class, raw score, confidence values, probabilities, and pass decision in the report. Record a reviewer-supported false-positive override separately from the raw result.
-
-Promptfoo runs and scores scenarios; `*judge` coordinates diagnosis, ownership, changes, and verification. A
-failed rubric result is feedback to inspect, not an instruction to edit until green. Keep a holdout case
-separate from the scenario used to diagnose and fix the target to reduce test-specific overfitting.
+`bobp eval` runs and records scenarios; `*judge` coordinates diagnosis, ownership, changes, and verification. A
+failed result is feedback to inspect, not an instruction to edit until green. Keep evaluation logs under `build/`.
 
 ---
 

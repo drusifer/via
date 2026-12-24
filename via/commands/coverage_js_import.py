@@ -33,12 +33,11 @@ from via.core.untrusted_json import (
     is_finite_nonnegative,
     is_int_in,
     load_untrusted_json,
-    parse_untrusted_json,
 )
 from via.db.store import DatabaseStore
 
 from . import coverage as _coverage
-from .js_runner import COV_DIR_NAME, RESULTS_NAME, ROOTS_NAME
+from .js_runner import COV_DIR_NAME, RESULTS_NAME
 from .source_roots import (
     ALWAYS_EXCLUDED_SEGMENTS,
     JS_SOURCE_SUFFIXES,
@@ -46,7 +45,6 @@ from .source_roots import (
     WHOLE_PROJECT,
     InvalidSourceRoot,
     is_js_auto_excluded,
-    parse_include_patterns,
     validate_source_root,
 )
 
@@ -54,7 +52,6 @@ LANGUAGE = 'javascript'
 RUNNER = 'vitest'
 FOOTER_METADATA_KEY = 'js_import_footer'  # the report shows these lines in its footer
 FOOTER_METADATA_LINES = 10
-ENV_ROOTS = 'VIA_JS_ROOTS'
 
 MAX_WORKER_BYTES = 16 * 1024 * 1024
 MAX_AGGREGATE_BYTES = 256 * 1024 * 1024
@@ -68,8 +65,6 @@ MAX_TOTAL_LINES = 20_000_000  # line numbers across all worker files (held as 4-
 MAX_LINE_NUMBER = 10_000_000
 MAX_PATH_LENGTH = 4096
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
-MAX_ROOTS_BYTES = 1024 * 1024
-ROOTS_DEPTH = 3
 MAX_ROOT_STRING = 1024
 MAX_JSON_DEPTH = 8
 
@@ -210,89 +205,34 @@ def _validate_roots(values: Iterable[object], root: str, whole_ok: bool) -> tupl
     return kept, dropped
 
 
-def _string_list(document: object, max_items: int = MAX_ROOTS) -> Optional[list]:
-    if not isinstance(document, list) or len(document) > max_items:
-        return None
-    return document if all(isinstance(v, str) for v in document) else None
-
-
-ROOTS_FIX = 'give existing project directories, e.g. VIA_JS_ROOTS=\'["src"]\', or run `via coverage run` to capture again'
+ROOTS_FIX = 'give existing project directories with --js-source, or run `via coverage run` to capture again'
 
 
 def resolve_import_roots(
     root: str,
     explicit_roots: Optional[List[str]] = None,
     whole_project: bool = False,
-    rel_dir: str = '',
-    env: Optional[Dict[str, str]] = None,
 ) -> ImportRoots:
-    """Roots the importer applies, re-validated here whatever the capture side did (C21).
+    """Roots the importer applies, taken from the run context and re-validated here (C21).
 
-    Precedence: the run's own roots (`explicit_roots`, taken from the run
-    context), then `VIA_JS_ROOTS`, then `.via/js/roots.json`'s `coverage_include`
-    patterns (parsed by the whitelist in `parse_include_patterns`). `whole_project`
-    (or a lone `.`) means no restriction beyond the standard exclusions. Invalid
-    roots among valid ones are dropped and counted; roots that were GIVEN but of
-    which none is usable fail closed (BundleRejected, nothing is replaced), for
-    all three sources. An unreadable `roots.json` is not a hint at all and is
-    ignored with a Note.
+    *explicit_roots* are the run's own roots; without them (or with *whole_project*, or a lone `.`)
+    nothing is restricted beyond the standard exclusions. Invalid roots among valid ones are dropped
+    and counted; roots that were GIVEN but of which none is usable fail closed (BundleRejected,
+    nothing is replaced).
     """
-    env = os.environ if env is None else env
     result = ImportRoots()
-    if whole_project:
+    if whole_project or not explicit_roots:
         return result
-    if explicit_roots:
-        values, origin = list(explicit_roots)[:MAX_ROOTS], 'the run context'
-        result.dropped += max(0, len(explicit_roots) - MAX_ROOTS)
-    elif env.get(ENV_ROOTS):
-        values, origin = _env_roots(env[ENV_ROOTS]), ENV_ROOTS
-    else:
-        patterns = _roots_json_patterns(root, result)
-        if not patterns:
-            return result
-        roots, notes = parse_include_patterns(patterns, root, base=rel_dir)
-        result.notes.extend(notes)
-        if not roots:
-            raise BundleRejected(f'no usable source root in .via/js/roots.json ({len(patterns)} pattern(s) given)', ROOTS_FIX)
-        result.roots = roots
-        return result
+    values = list(explicit_roots)[:MAX_ROOTS]
+    result.dropped += max(0, len(explicit_roots) - MAX_ROOTS)
     if values == [WHOLE_PROJECT]:
         return result
     roots, dropped = _validate_roots(values, root, whole_ok=False)
     result.dropped += dropped
     if not roots:
-        raise BundleRejected(f'no usable source root in {origin} ({len(values)} given)', ROOTS_FIX)
+        raise BundleRejected(f'no usable source root in the run context ({len(values)} given)', ROOTS_FIX)
     result.roots = roots
     return result
-
-
-def _env_roots(raw: str) -> list:
-    try:
-        values = _string_list(parse_untrusted_json(raw[:MAX_ROOTS_BYTES], max_depth=ROOTS_DEPTH))
-    except UntrustedJsonError:
-        values = None
-    if not values:
-        raise BundleRejected(f'{ENV_ROOTS} is not a non-empty list of at most {MAX_ROOTS} strings', ROOTS_FIX)
-    return values
-
-
-def _roots_json_patterns(root: str, result: ImportRoots) -> Optional[list]:
-    path = Path(root) / '.via' / 'js' / ROOTS_NAME
-    if not os.path.lexists(path):
-        return None
-    try:
-        document = load_untrusted_json(path, MAX_ROOTS_BYTES, max_depth=ROOTS_DEPTH)
-    except UntrustedJsonError as exc:
-        result.dropped += 1
-        result.notes.append(f'{ROOTS_NAME} ignored: {exc}')
-        return None
-    patterns = document.get('coverage_include') if isinstance(document, dict) else None
-    if patterns is None:
-        return None
-    values = _string_list(patterns)
-    if values is None or any(not is_clean_string(v, MAX_ROOT_STRING) for v in values):
-        raise BundleRejected(f'no usable source root in .via/js/{ROOTS_NAME}: coverage_include is malformed', ROOTS_FIX)
-    return values
 
 
 def is_javascript_test_id(test_id: str) -> bool:
@@ -520,13 +460,11 @@ def import_js_contexts(
     project_root: str,
     explicit_roots: Optional[List[str]] = None,
     whole_project: bool = False,
-    rel_dir: str = '',
 ) -> int:
     """Import `.via/js/cov/*.json` as JavaScript `covered-by` edges and `test_runs` rows.
 
     *explicit_roots* / *whole_project* are the run's final roots from the
-    pipeline context (auto-mode capture is unpruned, so the importer applies
-    them); without them `VIA_JS_ROOTS` and `roots.json` are consulted. Only
+    pipeline context (capture is unpruned, so the importer applies them). Only
     Vitest data is replaced. A bundle with no valid test, or one over the
     size/count caps, is rejected with the database unchanged.
     """
@@ -542,7 +480,7 @@ def import_js_contexts(
         worker_test_ids = set(capture.records)
         results, results_reason = load_results(cov_dir.parent, root_real)
         merge_results(capture, results)
-        roots = resolve_import_roots(root_real, explicit_roots, whole_project, rel_dir)
+        roots = resolve_import_roots(root_real, explicit_roots, whole_project)
         covered_by_test, paths_ignored = _resolve_paths(capture, root_real, roots.roots)
         if not capture.records:
             reason = (

@@ -143,7 +143,10 @@ def test_python_discovery_ignores_agent_folders_without_a_package(tmp_path):
 
 
 def test_the_javascript_exclusion_lists_are_closed_and_pinned():
+    from pathlib import Path
+
     from via.commands import js_runner, source_roots
+    from via.commands.capture_install import GENERATED_FILES
     from via.commands.source_roots import (
         AGENT_TOOL_DIRS,
         JS_NON_SOURCE_DIRS,
@@ -158,8 +161,8 @@ def test_the_javascript_exclusion_lists_are_closed_and_pinned():
     assert JS_OUTPUT_DIRS_EXTRA == frozenset({'htmlcov', 'playwright-report', 'test-results', 'storybook-static'})
     assert JS_OUTPUT_DIRS_EXTRA <= JS_NON_SOURCE_DIRS
     assert 'agents' not in JS_NON_SOURCE_DIRS  # first-segment rule only: src/agents/ stays measured
-    assert set(js_runner.PACKAGED_JS) == TOOL_HARNESS_FILES
-    assert TOOL_HARNESS_FILES == {p.name for p in js_runner.DATA_DIR.glob('*.mjs')}
+    assert set(GENERATED_FILES) == TOOL_HARNESS_FILES
+    assert TOOL_HARNESS_FILES == {p.name for p in (Path(source_roots.__file__).parent.parent / 'data' / 'js').glob('*.mjs')}
     assert js_runner._SKIP_DIRS >= JS_NON_SOURCE_DIRS | AGENT_TOOL_DIRS
     assert source_roots.HARNESS_SETUP_NAME == js_runner.SETUP_NAME
 

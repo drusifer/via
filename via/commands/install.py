@@ -108,8 +108,11 @@ class McpInstallTarget(InstallTarget):
         return EXIT_SUCCESS if (project_installed or global_installed) else EXIT_ERROR
 
 
+from .capture_install import CoverageInstallTarget  # noqa: E402  (needs InstallTarget defined above)
+
 INSTALL_TARGETS: dict[str, type[InstallTarget]] = {
     'mcp': McpInstallTarget,
+    'coverage': CoverageInstallTarget,
 }
 
 

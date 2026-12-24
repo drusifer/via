@@ -374,92 +374,937 @@
 - [ ] **PWC-14.2:** Record local product completion with outcomes and approved deferrals. (*Owner: Cypher | Level: L1 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: Post pm launch verdict in CHAT following user release authorization rules*)
 - [ ] **PWC-14.3:** Archive sprint chat following local completion and link the evidence. (*Owner: Oracle | Level: L1 | Trace: sprint closeout and SDLC §§5–6,10 | Verification: bobp chat-report --moniker PLAYWRIGHT_DOM_COVERAGE generates the sprint archive and diagram*)
 
+## Sprint Coverage Inputs
+
+**Goal** — Import test coverage and results from standard files the project's own test run produced (coverage.py SQLite or JSON with per-test contexts, JUnit XML) instead of depending on VIA running the tests, and say what is missing and how to produce it on every surface that shows coverage.
+
+**Status** — CLOSED 2026-12-23; archive agents/chat_archive/CHAT_COVERAGE_INPUTS.md; no release.
+
+**Tier and branch** — Tier 2 on `main`; commits only on explicit user authorization. [Story and architecture](docs/sprints/USER_STORIES_COVERAGE_INPUTS.md) · [SDLC](docs/SDLC.md)
+
+**Sprint constraints** — Per-test attribution only (no Cobertura or LCOV). `via coverage run` stays an optional convenience. No new third-party dependency. Guidance wording lives only in `via/commands/coverage_inputs.py`. Unreviewed phase-1 implementation already exists in the working tree (`coverage_inputs.py`, `coverage.py`, `tests/unit/test_coverage_inputs.py`); CIN-1.1 adopts it and Phase 2 gates it. This board stays in legacy single-file form because earlier sprint work on it is still open. Serialize browser runs sharing port 18765; the open npm/pip audit blocker (PWC-DEP.1, TQC-5.1) is separate and mandatory closeout audits still apply.
+
+### Phase 0: Gate and plan review
+
+- [x] **CIN-0.1:** Confirm `docs/SDLC.md` exists and the Stage 0 prerequisites hold, and record that the story and architecture document is registered. (*Owner: Mouse | Level: L1 | Trace: sprint Stage 0 and SDLC §§5–6 | Verification: inspect docs/SDLC.md and post the confirmation in agents/CHAT.md*)
+- [x] **CIN-0.2:** Review the story and architecture document, and the wording of the existing Missing/Note guidance, for clarity and tone (Gates 1 and 2). (*Owner: Smith | Level: L1 | Trace: STORY-VIA-CIN-2 AC1–5 | Verification: record explicit verdict and any wording changes in agents/CHAT.md*)
+- [x] **CIN-0.3:** Review phase sequencing, story traceability and the security surface of the plan with the already-written importer in view. (*Owner: Morpheus | Level: L1 | Trace: PLAN rubric and approved story document | Verification: record the PLAN rubric and explicit verdict in agents/CHAT.md before Phase 3*)
+
+### Phase 1: Adopt and harden the standard-file importer
+
+**Dependencies and acceptance** — CIN-0.2 and CIN-0.3 approved. Existing behavior: content-detected `.coverage` or JSON, `--junit PATH`, candidate discovery, blocking and non-blocking guidance, bounded and DTD-free XML parsing. Any wording changes from CIN-0.2 are applied. Known gaps found by Neo are fixed or recorded.
+
+- [x] **CIN-1.1:** Adopt the uncommitted importer: review it against STORY-VIA-CIN-1 and CIN-2 AC1–3, fill test gaps (symlink, oversize, DTD, malformed, unmatched-id, content-vs-extension detection), apply Smith's wording fixes W1–W6 (agents/smith/state.md "CIN-0.2 Gate 1/2"; one test asserting each), apply Morpheus's security findings S1–S4 (agents/morpheus/CIN_PLAN_REVIEW.md; S1 UTF-16 DOCTYPE/ENTITY bypass of the byte regex, using an expat handler or encoding rejection with UTF-16 LE/BE and billion-laughs tests; S2 explicit --junit and coverage paths must reach the symlink check unresolved; S3 route the is_json_file sniff through the O_NOFOLLOW/O_NONBLOCK regular-file gate and state the SQLite residual risk; S4 filter classname parts with no separator, NUL or empty segment), and align `import-contexts --help`. Ship wording and security fixes as separate commits if committed. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-CIN-1 AC1–4, STORY-VIA-CIN-2 AC1–3 and AC5 | Verification: bobp make test FILE=tests/unit/test_coverage_inputs.py ARGS="-k 'coverage or junit'" plus the other touched test files passes with a test per W1–W6 and S1–S4, and bobp make lint is clean for the touched files*)
+
+### Phase 2: Importer gates
+
+**Dependencies and acceptance** — CIN-1.1 complete. CIN-2.3 also decides, from Trin's CIN-2.1 evidence, whether a rerun of import without JUnit results should keep earlier test runs or warn that it wipes them, and records the decision for CIN-1.2.
+
+- [x] **CIN-2.1:** Run acceptance on the importer, including a real end-to-end on a throwaway pytest project run with `--cov-context=test --junitxml`, plus each missing-input case (no file, no contexts, no JUnit, tests without a coverage context). (*Owner: Trin | Level: L3 | Trace: STORY-VIA-CIN-1 AC1–3, STORY-VIA-CIN-2 AC2–3 | Verification: record commands, real-run row counts and an explicit QA verdict in agents/CHAT.md*)
+- [x] **CIN-2.2:** Review the new untrusted XML and JSON parsing surface (Gate 5a): entity and DTD handling, size and path caps, symlink refusal, error leakage. (*Owner: Switch | Level: L2 | Trace: sprint security surface and SDLC §5 | Verification: run bobp make security-scan and record findings and an explicit verdict in agents/CHAT.md*)
+- [x] **CIN-2.3:** Review the importer code against the module boundary and the approved architecture. (*Owner: Morpheus | Level: L2 | Trace: architecture section of the story document | Verification: review the diff and CIN-2.1 and CIN-2.2 evidence and record an explicit verdict*)
+
+### Phase 2a: Complete per-test contexts (Trin finding F1)
+
+**Dependencies and acceptance** — CIN-2.1 through CIN-2.3 pass, including Switch's CIN-2.2 verdict; CIN-1.3 verifies CIN-1.2 before Phase 3. coverage.py's default sysmon core silently drops some per-test contexts (Trin's default run kept 2 of 4; `COVERAGE_CORE=ctrace` kept all 4). CIN-4.3 reviews this change with the surface changes.
+
+- [x] **CIN-1.2:** Prevent silent partial context sets and harden two inputs. (a) Fix lines, docs text and `import-contexts --help` tell users to set `COVERAGE_CORE=ctrace`. (b) Import validates its input: tests in the results that ran (not skipped) but have no per-test coverage context produce `Missing: per-test coverage for N of the M tests in the results`, with Why and Fix lines and no percentage; VIA does not judge coverage, so there is no id-mismatch or percentage warning. (c) `via coverage run` always pins COVERAGE_CORE=ctrace unless it is already set; the project requires Python 3.15 or later, so there are no version conditionals. (d) A test for each, plus the rerun-without-JUnit decision from CIN-2.3. (e) CIN-S5: ASCII-only digit line keys of at most 9 characters, so `int()` cannot raise on "²" or a 5000-digit key, with regression tests. (f) CIN-S6: cap JUnit element count or lower the byte cap so 8 MB of tiny elements cannot use about 250 MB, with a test. Details in agents/switch/state.md. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CIN-2 AC1 and AC3, STORY-VIA-CIN-1 AC4, Trin finding F1, Switch findings CIN-S5 and CIN-S6 | Verification: bobp make test FILE=tests/unit/test_coverage_inputs.py with a test for each of (a) to (f), existing coverage tests pass, and bobp make lint is clean for the touched files*)
+- [x] **CIN-1.3:** Verify CIN-1.2: the unit tests for (a) to (d), the CIN-S5 and CIN-S6 regression tests, and a real end-to-end on Python 3.15 with the default coverage core (expect the Missing count of tests without a context) and with `COVERAGE_CORE=ctrace` (full context set), and confirm `via coverage run` sets the core. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-CIN-2 AC1 and AC3, Trin CIN-2.1 finding F1, CIN-S5 and CIN-S6 | Verification: bobp make test FILE=tests/unit/test_coverage_inputs.py plus the other touched test files, the two real-run results with context counts, and an explicit QA verdict in agents/CHAT.md*)
+
+### Phase 3: Guidance on report and web surfaces
+
+**Dependencies and acceptance** — CIN-2.1 through CIN-2.3, CIN-1.2 and CIN-1.3 pass. `via coverage report` and the web coverage API and UI empty state show the same Missing/Note guidance, rendered from `coverage_inputs.MissingInput`, when per-test data or results are absent. Existing report output and golden data are unchanged when inputs are complete.
+
+- [x] **CIN-3.1:** Surface the guidance in `via coverage report` when there is no coverage data, no per-test contexts or no results. Add one shared function in `coverage_inputs` that returns the missing-input list from index state (no covered-by edges, no test runs), with Fix text ending in the `via coverage import-contexts` step, so the CLI import, report and web differ only in input. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CIN-2 AC4 | Verification: bobp make test FILE=tests/unit for the report path shows each guidance case and an unchanged report when inputs are complete*)
+- [x] **CIN-3.2:** Return the guidance as `missing_inputs` from the web coverage API and render it in the existing coverage empty state without a new endpoint. Use the shared builder from CIN-3.1; add `MissingInput.to_dict()` carrying the fields and the pre-rendered `text`, and have the UI set `textContent` (no innerHTML) without re-implementing labels in JavaScript. (*Owner: Neo | Level: L3 | Trace: STORY-VIA-CIN-2 AC4–5 | Verification: bobp make test for the handler and the Vitest and Playwright coverage empty-state cases; the payload is byte-identical to the golden when inputs are complete, and `missing_inputs` is omitted or [] only when nothing is missing, with both asserted*)
+
+### Phase 4: Surface gates
+
+**Dependencies and acceptance** — CIN-3.1 and CIN-3.2 complete. Escape guidance text in the UI; no new endpoint or untrusted input path.
+
+- [x] **CIN-4.1:** Verify report and web empty states and the unchanged complete-input output, in a browser for the web surface. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-CIN-2 AC4 | Verification: run the focused Python, Vitest and Chromium checks and record an explicit QA verdict*)
+- [x] **CIN-4.2:** Review the web payload and UI rendering of guidance for escaping and information exposure (Gate 5a). Also recheck the CIN-S5 and CIN-S6 patches: ASCII-digit line keys of at most 9 characters, and the MAX_JUNIT_MARKUP cap of 1,500,000 '<' characters applied before parsing. (*Owner: Switch | Level: L1 | Trace: sprint security surface and SDLC §5 | Verification: inspect the API field and DOM insertion, run bobp make security-scan and record an explicit verdict*)
+- [x] **CIN-4.3:** Review report and web changes for one source of guidance wording and no duplicated logic. (*Owner: Morpheus | Level: L2 | Trace: architecture section of the story document | Verification: review the diff and CIN-4.1 and CIN-4.2 evidence and record an explicit verdict*)
+
+### Phase 5: Documentation
+
+**Dependencies and acceptance** — Phase 4 passes. Docs describe only the implemented behavior: accepted files and how to produce them, the optional status of `via coverage run`, the guidance messages, and the removed dependence on running tests.
+
+- [x] **CIN-5.1:** Update `docs/specs/test_coverage.md`, `docs/USER_GUIDE.md` and `CHANGELOG.md` and confirm `import-contexts --help` matches. (*Owner: Oracle | Level: L2 | Trace: STORY-VIA-CIN-3 AC1 | Verification: each documented command and message is checked against actual output and recorded with a doc rubric verdict in agents/CHAT.md*)
+
+### Phase 6: Conformance and acceptance
+
+**Dependencies and acceptance** — Phases 0 through 5 pass.
+
+- [x] **CIN-6.1:** Run SDLC conformance. (*Owner: Tank | Level: L1 | Trace: SDLC §§5–6,10 | Verification: devops sdlc-check verdict with the audit evidence in agents/CHAT.md*)
+- [x] **CIN-6.2:** Run the SDLC doc rubric and mirror check. (*Owner: Oracle | Level: L1 | Trace: SDLC §§5–6,10 | Verification: rubric verdict in agents/CHAT.md*)
+- [x] **CIN-6.3:** Run final acceptance as a user without VIA-run tests: import a project's own coverage and JUnit files and read each missing-input message. (*Owner: Smith | Level: L2 | Trace: STORY-VIA-CIN-1 and CIN-2 | Verification: user test verdict in agents/CHAT.md*)
+### Phase 7: Retrospective, launch and archive
+
+**Dependencies and acceptance** — CIN-6.1 through CIN-6.3 pass.
+
+- [x] **CIN-6.4:** Record the retrospective and sprint log with the complexity tally. (*Owner: Mouse | Level: L1 | Trace: sprint closeout | Verification: match task evidence in agents/mouse/sprint_log.md and CHAT*)
+- [x] **CIN-6.5:** Record local product completion with outcomes and deferrals, without a release operation unless the user authorizes it. (*Owner: Cypher | Level: L1 | Trace: sprint closeout | Verification: pm launch verdict in CHAT*)
+- [x] **CIN-6.6:** Archive sprint chat and link the result. (*Owner: Oracle | Level: L1 | Trace: sprint closeout | Verification: bobp chat-report --moniker COVERAGE_INPUTS generates the archive and diagram*)
+
 ```bobp-handoff
 {
   "version": 1,
   "loops": {
-    "TQC-FIRST-SLICE": {"kind": "refactor"},
-    "TQC-FOLLOWUP-SLICE": {"kind": "refactor"},
-    "TQC-HISTOGRAM-FIX": {"kind": "fix"},
-    "PWC-OWNERSHIP": {"kind": "impl"},
-    "PWC-RESULTS": {"kind":"impl"},
-    "PWC-RUNNER-UX": {"kind":"impl"},
-    "PWC-REQUIREMENTS": {"kind":"impl"},
-    "PWC-DOM": {"kind":"impl"},
-    "PWC-CHROMIUM": {"kind":"impl"},
-    "PWC-COMMON-COVERAGE": {"kind":"impl"}
+    "CIN-IMPORTER": {
+      "kind": "impl"
+    },
+    "CIN-SURFACES": {
+      "kind": "impl"
+    },
+    "TQC-FIRST-SLICE": {
+      "kind": "refactor"
+    },
+    "TQC-FOLLOWUP-SLICE": {
+      "kind": "refactor"
+    },
+    "TQC-HISTOGRAM-FIX": {
+      "kind": "fix"
+    },
+    "PWC-OWNERSHIP": {
+      "kind": "impl"
+    },
+    "PWC-RESULTS": {
+      "kind": "impl"
+    },
+    "PWC-RUNNER-UX": {
+      "kind": "impl"
+    },
+    "PWC-REQUIREMENTS": {
+      "kind": "impl"
+    },
+    "PWC-DOM": {
+      "kind": "impl"
+    },
+    "PWC-CHROMIUM": {
+      "kind": "impl"
+    },
+    "PWC-COMMON-COVERAGE": {
+      "kind": "impl"
+    },
+    "CAP-IMPL": {
+      "kind": "impl"
+    },
+    "CAP-REMOVE": {
+      "kind": "impl"
+    },
+    "UT-IMPL": {
+      "kind": "impl"
+    }
   },
   "tasks": {
-    "TQC-0.1": {"loop": null, "step": "standalone", "output": "SDLC and design gate evidence", "next": "TQC-0.2 plan review"},
-    "TQC-0.2": {"loop": null, "step": "standalone", "output": "PLAN rubric and verdict", "next": "TQC-1.1 through TQC-1.3 implementation"},
-    "TQC-1.1": {"loop": "TQC-FIRST-SLICE", "step": "1 - parser test refactor", "output": "Parser boundary change, pre/post timings and scale evidence", "next": "TQC-1.2 MCP fixture scope"},
-    "TQC-1.2": {"loop": "TQC-FIRST-SLICE", "step": "1 - MCP fixture change", "output": "One-key fixture pass-through and child attribution controls", "next": "TQC-1.3 capture fixture, then TQC-2.1 QA"},
-    "TQC-1.3": {"loop": "TQC-FIRST-SLICE", "step": "1 - capture fixture refactor", "output": "Grouped capture with exact assertions and measured savings", "next": "TQC-2.1 QA"},
-    "TQC-2.1": {"loop": "TQC-FIRST-SLICE", "step": "2 - QA", "output": "Parser, child attribution and grouped capture verdicts", "next": "TQC-2.2 security review"},
-    "TQC-2.2": {"loop": "TQC-FIRST-SLICE", "step": "3 - security review", "output": "Scoped security verdict", "next": "TQC-2.3 code review"},
-    "TQC-2.3": {"loop": "TQC-FIRST-SLICE", "step": "4 - code review", "output": "First-slice code review verdict", "next": "TQC-3.1 and TQC-3.2 snapshot candidates"},
-    "TQC-3.1": {"loop": "TQC-FOLLOWUP-SLICE", "step": "1 - watcher snapshot candidate", "output": "Watcher consolidation or evidenced retention", "next": "TQC-3.2 MCP snapshot candidate"},
-    "TQC-3.2": {"loop": "TQC-FOLLOWUP-SLICE", "step": "1 - MCP completed snapshot candidate", "output": "Four-to-one mapping or evidenced retention, unchanged SDK session and schema comparator, and exact child attribution", "next": "TQC-4.1 QA"},
-    "TQC-4.0": {"loop": "TQC-HISTOGRAM-FIX", "step": "implementation after reproduced failure and approved recovery design", "output": "Scoped histogram fixture fix, preserved assertions, Vitest results and runner release", "next": "TQC-4.1 QA retry"},
-    "TQC-4.1": {"loop": "TQC-FOLLOWUP-SLICE", "step": "2 - QA", "output": "Normal report, timing ledger, inventory and acceptance evidence", "next": "TQC-4.2 security review"},
-    "TQC-4.2": {"loop": "TQC-FOLLOWUP-SLICE", "step": "3 - security review", "output": "Final scoped security verdict", "next": "TQC-4.3 code review"},
-    "TQC-4.3": {"loop": "TQC-FOLLOWUP-SLICE", "step": "4 - code review", "output": "Final code review verdict", "next": "TQC-5.1 SDLC conformance"},
-    "TQC-5.1": {"loop": null, "step": "standalone", "output": "SDLC conformance verdict", "next": "TQC-5.2 documentation evidence"},
-    "TQC-5.2": {"loop": null, "step": "standalone", "output": "Documentation audit and rubric verdict", "next": "TQC-5.3 user acceptance"},
-    "TQC-5.3": {"loop": null, "step": "standalone", "output": "Maintainer workflow acceptance verdict", "next": "TQC-6.1 retrospective"},
-    "TQC-6.1": {"loop": null, "step": "standalone", "output": "Retro and sprint log", "next": "TQC-6.2 local launch"},
-    "TQC-6.2": {"loop": null, "step": "standalone", "output": "Local launch decision", "next": "TQC-6.3 chat archive"},
-    "TQC-6.3": {"loop": null, "step": "standalone", "output": "Sprint chat archive and diagram", "next": null},
-    "PWC-0.1": {"loop": null, "step": "standalone", "output": "SDLC and design gate evidence", "next": "PWC-0.2 plan review"},
-    "PWC-0.2": {"loop": null, "step": "standalone", "output": "PLAN rubric and verdict", "next": "PWC-1.1 and PWC-1.2 ownership implementation"},
-    "PWC-0.3": {"loop": null, "step": "standalone", "output": "PLAN rubric and verdict for Phases 3–14", "next": "PWC-3.1 result import after PWC-2.3"},
-    "PWC-1.1": {"loop": "PWC-OWNERSHIP", "step": "1 - storage migration", "output": "Backfilled runner ownership and stable identity evidence", "next": "PWC-1.2 refresh and metrics isolation"},
-    "PWC-1.2": {"loop": "PWC-OWNERSHIP", "step": "1 - importer and reader isolation", "output": "Runner-scoped transactions and legacy report checks", "next": "PWC-2.1 QA"},
-    "PWC-2.1": {"loop": "PWC-OWNERSHIP", "step": "2 - QA", "output": "Migration and coexistence verification", "next": "PWC-2.2 security review"},
-    "PWC-2.2": {"loop": "PWC-OWNERSHIP", "step": "3 - security review", "output": "Ownership security verdict", "next": "PWC-2.3 code review"},
-    "PWC-2.3": {"loop": "PWC-OWNERSHIP", "step": "4 - code review", "output": "Ownership implementation verdict", "next": "PWC-3.1 Playwright results ingestion"},
-    "PWC-3.1": {"loop":"PWC-RESULTS","step":"1 - implementation","output":"Implementation and regression evidence for playwright result import","next":"PWC-3.2 implementation"},
-    "PWC-3.2": {"loop":"PWC-RESULTS","step":"1 - implementation","output":"Implementation and regression evidence for playwright result import","next":"PWC-4.1 QA"},
-    "PWC-4.1": {"loop":"PWC-RESULTS","step":"2 - QA","output":"Trin verdict for playwright result import","next":"PWC-4.2 security review"},
-    "PWC-4.2": {"loop":"PWC-RESULTS","step":"3 - security review","output":"Switch verdict for playwright result import","next":"PWC-4.3 code review"},
-    "PWC-4.3": {"loop":"PWC-RESULTS","step":"4 - code review","output":"Morpheus verdict for playwright result import","next":"PWC-5.1 implementation"},
-    "PWC-5.1": {"loop":"PWC-RUNNER-UX","step":"1 - implementation","output":"Implementation and regression evidence for shared runner report and opt-in collection","next":"PWC-5.2 implementation"},
-    "PWC-5.2": {"loop":"PWC-RUNNER-UX","step":"1 - implementation","output":"Implementation and regression evidence for shared runner report and opt-in collection","next":"PWC-6.1 QA"},
-    "PWC-6.1": {"loop":"PWC-RUNNER-UX","step":"2 - QA","output":"Trin verdict for shared runner report and opt-in collection","next":"PWC-6.2 security review"},
-    "PWC-6.2": {"loop":"PWC-RUNNER-UX","step":"3 - security review","output":"Switch verdict for shared runner report and opt-in collection","next":"PWC-6.3 code review"},
-    "PWC-6.3": {"loop":"PWC-RUNNER-UX","step":"4 - code review","output":"Morpheus verdict for shared runner report and opt-in collection","next":"PWC-7.1 implementation"},
-    "PWC-7.1": {"loop":"PWC-REQUIREMENTS","step":"1 - implementation","output":"Implementation and regression evidence for typed requirement assertion evidence","next":"PWC-7.2 implementation"},
-    "PWC-7.2": {"loop":"PWC-REQUIREMENTS","step":"1 - implementation","output":"Implementation and regression evidence for typed requirement assertion evidence","next":"PWC-8.1 QA"},
-    "PWC-8.1": {"loop":"PWC-REQUIREMENTS","step":"2 - QA","output":"Trin verdict for typed requirement assertion evidence","next":"PWC-8.2 security review"},
-    "PWC-8.2": {"loop":"PWC-REQUIREMENTS","step":"3 - security review","output":"Switch verdict for typed requirement assertion evidence","next":"PWC-8.3 code review"},
-    "PWC-8.3": {"loop":"PWC-REQUIREMENTS","step":"4 - code review","output":"Morpheus verdict for typed requirement assertion evidence","next":"PWC-9.1 implementation"},
-    "PWC-9.1": {"loop":"PWC-DOM","step":"1 - implementation","output":"Implementation and regression evidence for indexed html and asserted dom coverage","next":"PWC-9.2 implementation"},
-    "PWC-9.2": {"loop":"PWC-DOM","step":"1 - implementation","output":"Implementation and regression evidence for indexed html and asserted dom coverage","next":"PWC-10.1 QA"},
-    "PWC-10.1": {"loop":"PWC-DOM","step":"2 - QA","output":"Trin verdict for indexed html and asserted dom coverage","next":"PWC-10.2 security review"},
-    "PWC-10.2": {"loop":"PWC-DOM","step":"3 - security review","output":"Switch verdict for indexed html and asserted dom coverage","next":"PWC-10.3 code review"},
-    "PWC-10.3": {"loop":"PWC-DOM","step":"4 - code review","output":"Morpheus verdict for indexed html and asserted dom coverage","next":"PWC-11.1 implementation"},
-    "PWC-11.1": {"loop":"PWC-CHROMIUM","step":"1 - implementation","output":"Implementation and regression evidence for measured chromium javascript pilot","next":"PWC-11.2 implementation"},
-    "PWC-11.2": {"loop":"PWC-CHROMIUM","step":"1 - implementation","output":"Implementation and regression evidence for measured chromium javascript pilot","next":"PWC-12.1 QA"},
-    "PWC-12.1": {"loop":"PWC-CHROMIUM","step":"2 - QA","output":"Trin verdict for measured chromium javascript pilot","next":"PWC-12.2 security review"},
-    "PWC-12.2": {"loop":"PWC-CHROMIUM","step":"3 - security review","output":"Switch verdict for measured chromium javascript pilot","next":"PWC-12.3 code review"},
-    "PWC-12.3": {"loop":"PWC-CHROMIUM","step":"4 - code review","output":"Morpheus verdict for measured chromium javascript pilot","next":"PWC-13.1 SDLC conformance"},
-    "PWC-13.1": {"loop":null,"step":"standalone","output":"Tank closeout verification evidence","next":"PWC-13.2"},
-    "PWC-DEP.1": {"loop":null,"step":"standalone","output":"Durable development dependency changes, both passing audits, affected regression checks and runner release","next":"PWC-13.1 Tank conformance recheck"},
-    "PWC-13.2": {"loop":null,"step":"standalone","output":"Oracle closeout verification evidence","next":"PWC-13.3"},
-    "PWC-13.3": {"loop":null,"step":"standalone","output":"Smith closeout verification evidence","next":"PWC-14.1 retrospective"},
-    "PWC-14.1": {"loop":null,"step":"standalone","output":"Mouse retrospective, local launch and archive evidence","next":"PWC-14.2"},
-    "PWC-14.2": {"loop":null,"step":"standalone","output":"Cypher retrospective, local launch and archive evidence","next":"PWC-14.3"},
-    "PWC-14.3": {"loop":null,"step":"standalone","output":"Oracle retrospective, local launch and archive evidence","next":null},
-    "PWC-CM.1": {"loop":"PWC-COMMON-COVERAGE","step":"1 - shared projection and metrics","output":"Shared typed coverage model and metric regression evidence","next":"PWC-CM.2 report and history"},
-    "PWC-CM.2": {"loop":"PWC-COMMON-COVERAGE","step":"1 - report and history","output":"One coverage section and test table with stable focus and comparison evidence","next":"PWC-CM.3 QA"},
-    "PWC-CM.3": {"loop":"PWC-COMMON-COVERAGE","step":"2 - QA","output":"Integrated report and independent metric QA verdict","next":"PWC-CM.4 security review"},
-    "PWC-CM.4": {"loop":"PWC-COMMON-COVERAGE","step":"3 - security review","output":"Coverage correction security verdict","next":"PWC-CM.5 architecture review"},
-    "PWC-CM.5": {"loop":"PWC-COMMON-COVERAGE","step":"4 - architecture review","output":"Common coverage model code and architecture verdict","next":"PWC-CM.6 UX acceptance"},
-    "PWC-CM.6": {"loop":"PWC-COMMON-COVERAGE","step":"5 - UX acceptance","output":"One coverage and test inventory UX verdict","next":"PWC-14.1 after conformance and documentation"},
-    "PWC-CM.7": {"loop":null,"step":"standalone","output":"Coverage spec aligned with the current projection and documentation verdict","next":"PWC-14.1 after conformance and acceptance"}
+    "TQC-0.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "SDLC and design gate evidence",
+      "next": "TQC-0.2 plan review"
+    },
+    "TQC-0.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "PLAN rubric and verdict",
+      "next": "TQC-1.1 through TQC-1.3 implementation"
+    },
+    "TQC-1.1": {
+      "loop": "TQC-FIRST-SLICE",
+      "step": "1 - parser test refactor",
+      "output": "Parser boundary change, pre/post timings and scale evidence",
+      "next": "TQC-1.2 MCP fixture scope"
+    },
+    "TQC-1.2": {
+      "loop": "TQC-FIRST-SLICE",
+      "step": "1 - MCP fixture change",
+      "output": "One-key fixture pass-through and child attribution controls",
+      "next": "TQC-1.3 capture fixture, then TQC-2.1 QA"
+    },
+    "TQC-1.3": {
+      "loop": "TQC-FIRST-SLICE",
+      "step": "1 - capture fixture refactor",
+      "output": "Grouped capture with exact assertions and measured savings",
+      "next": "TQC-2.1 QA"
+    },
+    "TQC-2.1": {
+      "loop": "TQC-FIRST-SLICE",
+      "step": "2 - QA",
+      "output": "Parser, child attribution and grouped capture verdicts",
+      "next": "TQC-2.2 security review"
+    },
+    "TQC-2.2": {
+      "loop": "TQC-FIRST-SLICE",
+      "step": "3 - security review",
+      "output": "Scoped security verdict",
+      "next": "TQC-2.3 code review"
+    },
+    "TQC-2.3": {
+      "loop": "TQC-FIRST-SLICE",
+      "step": "4 - code review",
+      "output": "First-slice code review verdict",
+      "next": "TQC-3.1 and TQC-3.2 snapshot candidates"
+    },
+    "TQC-3.1": {
+      "loop": "TQC-FOLLOWUP-SLICE",
+      "step": "1 - watcher snapshot candidate",
+      "output": "Watcher consolidation or evidenced retention",
+      "next": "TQC-3.2 MCP snapshot candidate"
+    },
+    "TQC-3.2": {
+      "loop": "TQC-FOLLOWUP-SLICE",
+      "step": "1 - MCP completed snapshot candidate",
+      "output": "Four-to-one mapping or evidenced retention, unchanged SDK session and schema comparator, and exact child attribution",
+      "next": "TQC-4.1 QA"
+    },
+    "TQC-4.0": {
+      "loop": "TQC-HISTOGRAM-FIX",
+      "step": "implementation after reproduced failure and approved recovery design",
+      "output": "Scoped histogram fixture fix, preserved assertions, Vitest results and runner release",
+      "next": "TQC-4.1 QA retry"
+    },
+    "TQC-4.1": {
+      "loop": "TQC-FOLLOWUP-SLICE",
+      "step": "2 - QA",
+      "output": "Normal report, timing ledger, inventory and acceptance evidence",
+      "next": "TQC-4.2 security review"
+    },
+    "TQC-4.2": {
+      "loop": "TQC-FOLLOWUP-SLICE",
+      "step": "3 - security review",
+      "output": "Final scoped security verdict",
+      "next": "TQC-4.3 code review"
+    },
+    "TQC-4.3": {
+      "loop": "TQC-FOLLOWUP-SLICE",
+      "step": "4 - code review",
+      "output": "Final code review verdict",
+      "next": "TQC-5.1 SDLC conformance"
+    },
+    "TQC-5.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "SDLC conformance verdict",
+      "next": "TQC-5.2 documentation evidence"
+    },
+    "TQC-5.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Documentation audit and rubric verdict",
+      "next": "TQC-5.3 user acceptance"
+    },
+    "TQC-5.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Maintainer workflow acceptance verdict",
+      "next": "TQC-6.1 retrospective"
+    },
+    "TQC-6.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Retro and sprint log",
+      "next": "TQC-6.2 local launch"
+    },
+    "TQC-6.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Local launch decision",
+      "next": "TQC-6.3 chat archive"
+    },
+    "TQC-6.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Sprint chat archive and diagram",
+      "next": null
+    },
+    "PWC-0.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "SDLC and design gate evidence",
+      "next": "PWC-0.2 plan review"
+    },
+    "PWC-0.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "PLAN rubric and verdict",
+      "next": "PWC-1.1 and PWC-1.2 ownership implementation"
+    },
+    "PWC-0.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "PLAN rubric and verdict for Phases 3\u201314",
+      "next": "PWC-3.1 result import after PWC-2.3"
+    },
+    "PWC-1.1": {
+      "loop": "PWC-OWNERSHIP",
+      "step": "1 - storage migration",
+      "output": "Backfilled runner ownership and stable identity evidence",
+      "next": "PWC-1.2 refresh and metrics isolation"
+    },
+    "PWC-1.2": {
+      "loop": "PWC-OWNERSHIP",
+      "step": "1 - importer and reader isolation",
+      "output": "Runner-scoped transactions and legacy report checks",
+      "next": "PWC-2.1 QA"
+    },
+    "PWC-2.1": {
+      "loop": "PWC-OWNERSHIP",
+      "step": "2 - QA",
+      "output": "Migration and coexistence verification",
+      "next": "PWC-2.2 security review"
+    },
+    "PWC-2.2": {
+      "loop": "PWC-OWNERSHIP",
+      "step": "3 - security review",
+      "output": "Ownership security verdict",
+      "next": "PWC-2.3 code review"
+    },
+    "PWC-2.3": {
+      "loop": "PWC-OWNERSHIP",
+      "step": "4 - code review",
+      "output": "Ownership implementation verdict",
+      "next": "PWC-3.1 Playwright results ingestion"
+    },
+    "PWC-3.1": {
+      "loop": "PWC-RESULTS",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for playwright result import",
+      "next": "PWC-3.2 implementation"
+    },
+    "PWC-3.2": {
+      "loop": "PWC-RESULTS",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for playwright result import",
+      "next": "PWC-4.1 QA"
+    },
+    "PWC-4.1": {
+      "loop": "PWC-RESULTS",
+      "step": "2 - QA",
+      "output": "Trin verdict for playwright result import",
+      "next": "PWC-4.2 security review"
+    },
+    "PWC-4.2": {
+      "loop": "PWC-RESULTS",
+      "step": "3 - security review",
+      "output": "Switch verdict for playwright result import",
+      "next": "PWC-4.3 code review"
+    },
+    "PWC-4.3": {
+      "loop": "PWC-RESULTS",
+      "step": "4 - code review",
+      "output": "Morpheus verdict for playwright result import",
+      "next": "PWC-5.1 implementation"
+    },
+    "PWC-5.1": {
+      "loop": "PWC-RUNNER-UX",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for shared runner report and opt-in collection",
+      "next": "PWC-5.2 implementation"
+    },
+    "PWC-5.2": {
+      "loop": "PWC-RUNNER-UX",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for shared runner report and opt-in collection",
+      "next": "PWC-6.1 QA"
+    },
+    "PWC-6.1": {
+      "loop": "PWC-RUNNER-UX",
+      "step": "2 - QA",
+      "output": "Trin verdict for shared runner report and opt-in collection",
+      "next": "PWC-6.2 security review"
+    },
+    "PWC-6.2": {
+      "loop": "PWC-RUNNER-UX",
+      "step": "3 - security review",
+      "output": "Switch verdict for shared runner report and opt-in collection",
+      "next": "PWC-6.3 code review"
+    },
+    "PWC-6.3": {
+      "loop": "PWC-RUNNER-UX",
+      "step": "4 - code review",
+      "output": "Morpheus verdict for shared runner report and opt-in collection",
+      "next": "PWC-7.1 implementation"
+    },
+    "PWC-7.1": {
+      "loop": "PWC-REQUIREMENTS",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for typed requirement assertion evidence",
+      "next": "PWC-7.2 implementation"
+    },
+    "PWC-7.2": {
+      "loop": "PWC-REQUIREMENTS",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for typed requirement assertion evidence",
+      "next": "PWC-8.1 QA"
+    },
+    "PWC-8.1": {
+      "loop": "PWC-REQUIREMENTS",
+      "step": "2 - QA",
+      "output": "Trin verdict for typed requirement assertion evidence",
+      "next": "PWC-8.2 security review"
+    },
+    "PWC-8.2": {
+      "loop": "PWC-REQUIREMENTS",
+      "step": "3 - security review",
+      "output": "Switch verdict for typed requirement assertion evidence",
+      "next": "PWC-8.3 code review"
+    },
+    "PWC-8.3": {
+      "loop": "PWC-REQUIREMENTS",
+      "step": "4 - code review",
+      "output": "Morpheus verdict for typed requirement assertion evidence",
+      "next": "PWC-9.1 implementation"
+    },
+    "PWC-9.1": {
+      "loop": "PWC-DOM",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for indexed html and asserted dom coverage",
+      "next": "PWC-9.2 implementation"
+    },
+    "PWC-9.2": {
+      "loop": "PWC-DOM",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for indexed html and asserted dom coverage",
+      "next": "PWC-10.1 QA"
+    },
+    "PWC-10.1": {
+      "loop": "PWC-DOM",
+      "step": "2 - QA",
+      "output": "Trin verdict for indexed html and asserted dom coverage",
+      "next": "PWC-10.2 security review"
+    },
+    "PWC-10.2": {
+      "loop": "PWC-DOM",
+      "step": "3 - security review",
+      "output": "Switch verdict for indexed html and asserted dom coverage",
+      "next": "PWC-10.3 code review"
+    },
+    "PWC-10.3": {
+      "loop": "PWC-DOM",
+      "step": "4 - code review",
+      "output": "Morpheus verdict for indexed html and asserted dom coverage",
+      "next": "PWC-11.1 implementation"
+    },
+    "PWC-11.1": {
+      "loop": "PWC-CHROMIUM",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for measured chromium javascript pilot",
+      "next": "PWC-11.2 implementation"
+    },
+    "PWC-11.2": {
+      "loop": "PWC-CHROMIUM",
+      "step": "1 - implementation",
+      "output": "Implementation and regression evidence for measured chromium javascript pilot",
+      "next": "PWC-12.1 QA"
+    },
+    "PWC-12.1": {
+      "loop": "PWC-CHROMIUM",
+      "step": "2 - QA",
+      "output": "Trin verdict for measured chromium javascript pilot",
+      "next": "PWC-12.2 security review"
+    },
+    "PWC-12.2": {
+      "loop": "PWC-CHROMIUM",
+      "step": "3 - security review",
+      "output": "Switch verdict for measured chromium javascript pilot",
+      "next": "PWC-12.3 code review"
+    },
+    "PWC-12.3": {
+      "loop": "PWC-CHROMIUM",
+      "step": "4 - code review",
+      "output": "Morpheus verdict for measured chromium javascript pilot",
+      "next": "PWC-13.1 SDLC conformance"
+    },
+    "PWC-13.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Tank closeout verification evidence",
+      "next": "PWC-13.2"
+    },
+    "PWC-DEP.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Durable development dependency changes, both passing audits, affected regression checks and runner release",
+      "next": "PWC-13.1 Tank conformance recheck"
+    },
+    "PWC-13.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Oracle closeout verification evidence",
+      "next": "PWC-13.3"
+    },
+    "PWC-13.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Smith closeout verification evidence",
+      "next": "PWC-14.1 retrospective"
+    },
+    "PWC-14.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Mouse retrospective, local launch and archive evidence",
+      "next": "PWC-14.2"
+    },
+    "PWC-14.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Cypher retrospective, local launch and archive evidence",
+      "next": "PWC-14.3"
+    },
+    "PWC-14.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Oracle retrospective, local launch and archive evidence",
+      "next": null
+    },
+    "PWC-CM.1": {
+      "loop": "PWC-COMMON-COVERAGE",
+      "step": "1 - shared projection and metrics",
+      "output": "Shared typed coverage model and metric regression evidence",
+      "next": "PWC-CM.2 report and history"
+    },
+    "PWC-CM.2": {
+      "loop": "PWC-COMMON-COVERAGE",
+      "step": "1 - report and history",
+      "output": "One coverage section and test table with stable focus and comparison evidence",
+      "next": "PWC-CM.3 QA"
+    },
+    "PWC-CM.3": {
+      "loop": "PWC-COMMON-COVERAGE",
+      "step": "2 - QA",
+      "output": "Integrated report and independent metric QA verdict",
+      "next": "PWC-CM.4 security review"
+    },
+    "PWC-CM.4": {
+      "loop": "PWC-COMMON-COVERAGE",
+      "step": "3 - security review",
+      "output": "Coverage correction security verdict",
+      "next": "PWC-CM.5 architecture review"
+    },
+    "PWC-CM.5": {
+      "loop": "PWC-COMMON-COVERAGE",
+      "step": "4 - architecture review",
+      "output": "Common coverage model code and architecture verdict",
+      "next": "PWC-CM.6 UX acceptance"
+    },
+    "PWC-CM.6": {
+      "loop": "PWC-COMMON-COVERAGE",
+      "step": "5 - UX acceptance",
+      "output": "One coverage and test inventory UX verdict",
+      "next": "PWC-14.1 after conformance and documentation"
+    },
+    "PWC-CM.7": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Coverage spec aligned with the current projection and documentation verdict",
+      "next": "PWC-14.1 after conformance and acceptance"
+    },
+    "CIN-0.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "SDLC gate confirmation",
+      "next": "CIN-0.2 story review"
+    },
+    "CIN-0.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Smith Gate 1/2 verdict and wording changes",
+      "next": "CIN-0.3 plan review"
+    },
+    "CIN-0.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "PLAN rubric and verdict",
+      "next": "CIN-1.1 implementation"
+    },
+    "CIN-1.1": {
+      "loop": "CIN-IMPORTER",
+      "step": "1 - implementation",
+      "output": "Adopted importer, added tests, wording changes and test evidence",
+      "next": "CIN-2.1 QA"
+    },
+    "CIN-2.1": {
+      "loop": "CIN-IMPORTER",
+      "step": "2 - QA",
+      "output": "Real end-to-end and missing-input case verdict",
+      "next": "CIN-2.2 security review"
+    },
+    "CIN-2.2": {
+      "loop": "CIN-IMPORTER",
+      "step": "3 - security review",
+      "output": "XML and JSON parsing security verdict and scan result",
+      "next": "CIN-2.3 code review"
+    },
+    "CIN-2.3": {
+      "loop": "CIN-IMPORTER",
+      "step": "4 - code review",
+      "output": "Importer code review verdict",
+      "next": "CIN-1.2 context completeness"
+    },
+    "CIN-1.2": {
+      "loop": "CIN-IMPORTER",
+      "step": "5 - follow-up implementation",
+      "output": "Core guidance, Missing count of tests without context, run core setting, S5 and S6 fixes and tests for each",
+      "next": "CIN-1.3 QA"
+    },
+    "CIN-1.3": {
+      "loop": "CIN-IMPORTER",
+      "step": "6 - QA",
+      "output": "Unit, regression and real-run default/ctrace verdict",
+      "next": "CIN-3.1 report guidance"
+    },
+    "CIN-3.1": {
+      "loop": "CIN-SURFACES",
+      "step": "1 - implementation",
+      "output": "Report guidance implementation and test evidence",
+      "next": "CIN-3.2 web guidance"
+    },
+    "CIN-3.2": {
+      "loop": "CIN-SURFACES",
+      "step": "1 - implementation",
+      "output": "Web API and UI guidance implementation and test evidence",
+      "next": "CIN-4.1 QA"
+    },
+    "CIN-4.1": {
+      "loop": "CIN-SURFACES",
+      "step": "2 - QA",
+      "output": "Report and web empty-state verdict",
+      "next": "CIN-4.2 security review"
+    },
+    "CIN-4.2": {
+      "loop": "CIN-SURFACES",
+      "step": "3 - security review",
+      "output": "Web guidance exposure and escaping verdict",
+      "next": "CIN-4.3 code review"
+    },
+    "CIN-4.3": {
+      "loop": "CIN-SURFACES",
+      "step": "4 - code review",
+      "output": "Surface code review verdict",
+      "next": "CIN-5.1 documentation"
+    },
+    "CIN-5.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Updated spec, user guide, changelog and help with rubric verdict",
+      "next": "CIN-6.1 SDLC conformance"
+    },
+    "CIN-6.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Tank sdlc-check evidence",
+      "next": "CIN-6.2"
+    },
+    "CIN-6.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Oracle rubric and mirror verdict",
+      "next": "CIN-6.3"
+    },
+    "CIN-6.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Smith user test verdict",
+      "next": "CIN-6.4 retrospective"
+    },
+    "CIN-6.4": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Retrospective and sprint log",
+      "next": "CIN-6.5"
+    },
+    "CIN-6.5": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Cypher launch verdict",
+      "next": "CIN-6.6"
+    },
+    "CIN-6.6": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Chat archive and diagram",
+      "next": "BLD-1 build environment, after CIN closeout"
+    },
+    "BLD-1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "mise, Task and Makefile shim, per-target parity evidence and SDLC update",
+      "next": "BKL-CAPTURE-1 story"
+    },
+    "BKL-CAPTURE-1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Combined story and architecture for the capture setup, then Smith review",
+      "next": "Planned as CAP-1.1"
+    },
+    "CAP-1.1": {
+      "loop": "CAP-IMPL",
+      "step": "1 - implementation",
+      "output": "Install target and config reader with tests",
+      "next": "CAP-1.2"
+    },
+    "CAP-1.2": {
+      "loop": "CAP-IMPL",
+      "step": "1 - implementation",
+      "output": "Generated artifacts, Taskfile template and tests",
+      "next": "CAP-1.4 security review"
+    },
+    "CAP-1.4": {
+      "loop": "CAP-IMPL",
+      "step": "2 - security review",
+      "output": "Install writes and generated files verdict",
+      "next": "CAP-2.1"
+    },
+    "CAP-2.1": {
+      "loop": "CAP-REMOVE",
+      "step": "1 - implementation",
+      "output": "Wrapper, pins and roots hint removed with tests",
+      "next": "CAP-2.2"
+    },
+    "CAP-2.2": {
+      "loop": "CAP-REMOVE",
+      "step": "1 - implementation",
+      "output": "One import with all Missing/Note guidance",
+      "next": "CAP-2.3 QA"
+    },
+    "CAP-2.3": {
+      "loop": "CAP-REMOVE",
+      "step": "2 - QA",
+      "output": "Install verification and real end-to-end verdict",
+      "next": "CAP-2.4 security review"
+    },
+    "CAP-2.4": {
+      "loop": "CAP-REMOVE",
+      "step": "3 - security review",
+      "output": "Trust boundary verdict",
+      "next": "CAP-2.5 code review"
+    },
+    "CAP-2.5": {
+      "loop": "CAP-REMOVE",
+      "step": "4 - code review",
+      "output": "Final review verdict",
+      "next": "CAP-3.1 documentation"
+    },
+    "CAP-3.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Updated spec section and changelog with rubric verdict",
+      "next": "CAP-3.2"
+    },
+    "CAP-3.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Tank sdlc-check evidence",
+      "next": "CAP-3.3"
+    },
+    "CAP-3.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Smith user test verdict",
+      "next": "CAP-4.1"
+    },
+    "CAP-4.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Retrospective",
+      "next": "CAP-4.2"
+    },
+    "CAP-4.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Chat archive and diagram",
+      "next": null
+    },
+    "CAP-0.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Switch threat-model verdict",
+      "next": "CAP-1.1 implementation"
+    },
+    "UT-1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Combined story and architecture for unittest support",
+      "next": "Planned as UT-0.1"
+    },
+    "UT-0.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Switch threat-model verdict",
+      "next": "UT-1.1 implementation"
+    },
+    "UT-1.1": {
+      "loop": "UT-IMPL",
+      "step": "1 - implementation",
+      "output": "Mapping, messages and tests",
+      "next": "UT-1.2"
+    },
+    "UT-1.2": {
+      "loop": "UT-IMPL",
+      "step": "1 - implementation",
+      "output": "Group row, rollup skip, label and tests",
+      "next": "UT-1.3 QA"
+    },
+    "UT-1.3": {
+      "loop": "UT-IMPL",
+      "step": "2 - QA",
+      "output": "Understudy pytest and unittest verdict",
+      "next": "UT-1.4 security review"
+    },
+    "UT-1.4": {
+      "loop": "UT-IMPL",
+      "step": "3 - security review",
+      "output": "Mapping and group id security verdict",
+      "next": "UT-1.5 user test"
+    },
+    "UT-1.5": {
+      "loop": "UT-IMPL",
+      "step": "4 - user test",
+      "output": "Group row and Note user verdict",
+      "next": "UT-2.1 documentation"
+    },
+    "UT-2.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Spec subsection and changelog with rubric verdict",
+      "next": "UT-2.2"
+    },
+    "UT-2.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Tank sdlc-check evidence",
+      "next": "UT-2.3"
+    },
+    "UT-2.3": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Final review verdict",
+      "next": "UT-3.1"
+    },
+    "UT-3.1": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Retrospective",
+      "next": "UT-3.2"
+    },
+    "UT-3.2": {
+      "loop": null,
+      "step": "standalone",
+      "output": "Chat archive and diagram",
+      "next": null
+    }
   }
 }
 ```
+
+## Ad-hoc: Build environment on mise and Task (BLD)
+
+**Goal** — Move VIA's own build to mise (`mise.toml`) and Task (`Taskfile.yml`) behind a thin Makefile forwarding shim (build-env skill), keeping every `make <target>` and `bobp make <target>` identical in output and exit codes. Not part of Sprint Coverage Inputs and not started until it is closed out, because the Makefile is what `bobp make test` runs. Only Tank edits `docs/SDLC.md`. No commit without explicit user authorization.
+
+- [x] **BLD-1:** Bootstrap mise, Task and the forwarding Makefile shim (`*devops bootstrap`), then update `docs/SDLC.md` (`*devops sdlc`). Keep the existing uv venv (`uv venv --seed --python $(PYTHON_VERSION) .venv`, Python 3.15); pin Python 3.15 and uv in `mise.toml`; decide with Tank whether installs move to `uv pip install`; installs only through the make and Task targets. Record every target's output and exit code before changing anything and compare after, including the security-scan targets, test, test-js, release and deploy-forgejo (without a real release or deploy). (*Owner: Tank | Level: L3 | Trace: user decision 2026-12-22, build-env skill, SDLC §§5–6 | Verification: per-target output and exit codes match the baseline, bobp make test passes, and docs/SDLC.md describes mise, Task and the shim*)
+  - Follow-up: Tank edited tests/unit/test_coverage_run_matrix.py to read Taskfile.yml instead of the Makefile; Trin or Neo should review that change.
+
+## Sprint Capture Setup (CAP)
+
+**Status** — CLOSED 2026-12-23; archive agents/chat_archive/CHAT_CAPTURE_SETUP.md; no release.
+
+**Goal** — `via install` writes one `[tool.via.coverage]` config, generated Vitest setup files and an included Taskfile, so VIA depends on no wrapper config or pins, and one import reads every input. [Story and architecture](docs/sprints/USER_STORIES_CAPTURE.md) (Tier 2; Smith story gate and Morpheus architecture approved, so there is no Phase 0). Commits only on explicit user authorization.
+
+**Sprint constraints** — Dropping the pins makes the installed package the trust boundary. Install writes only where a file is missing, never overwrites owner edits, and regenerates only VIA-owned artifacts. `via coverage run` changes in a breaking way (CHANGELOG). Architecture-table IDs: CAP-1.1, 1.2, 2.1 and 2.2 are as written there; its gate row CAP-3.1 is split into the gate tasks below. Known limitation (D2): a Playwright report from a config without `projects[]` prints a Why/Fix Note; Morpheus's three deletions were applied. Follow-up for Cypher: AC5's "Vitest data absent" wording is loose (Smith, non-blocking); tighten it in the story.
+
+### Phase 0: Design gate
+
+- [x] **CAP-0.1:** Threat-model the architecture section of docs/sprints/USER_STORIES_CAPTURE.md before implementation: install writes, generated files, the Taskfile include and the installed package as the trust boundary. (*Owner: Switch | Level: L1 | Trace: SDLC §5 design gate 2b | Verification: run *sec threat and record findings and an explicit verdict in agents/CHAT.md*)
+
+### Phase 1: Install target and generated artifacts
+
+**Dependencies and acceptance** — CAP-0.1 approved.
+
+- [x] **CAP-1.1:** Add the coverage install target and the config reader: `via/commands/install.py`, new `via/commands/capture_install.py` (writer, Taskfile include, `load_capture_config`, source seeding), with `tests/unit/test_capture_install.py`. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CAPTURE AC1, AC2, AC4, AC6 (including the atomic write and the exact Error and Note text) | Verification: bobp make test FILE=tests/unit/test_capture_install.py passes and lint is clean*)
+- [x] **CAP-1.2:** Add the generated artifacts and the Task: `via/data/js/via_vitest_setup.mjs` and `via_v8_ranges.mjs` templates, the Taskfile template, delete `via/data/js/vitest.via.config.mjs`; confirm the Vitest flag names in the architecture section. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CAPTURE AC3 and AC5 | Verification: bobp make test for the new and existing JS tests including tests/js/v8-ranges.test.js; lint clean*)
+
+### Phase 1a: Install gate
+
+**Dependencies and acceptance** — CAP-1.1 and CAP-1.2 complete. Install verification and Taskfile idempotency are covered by CAP-2.3 and CAP-3.2.
+
+- [x] **CAP-1.4:** Review the install writes and generated files: paths, symlinks, overwrite rules and the installed package as the trust boundary. (*Owner: Switch | Level: L2 | Trace: SDLC §5 Gate 5a | Verification: run bobp make security-scan and record findings and an explicit verdict*)
+
+### Phase 2: Remove the wrapper path and unify the import
+
+**Dependencies and acceptance** — Phase 1a passes.
+
+- [x] **CAP-2.1:** Remove the wrapper path, pins and roots hint: `js_runner.py`, `coverage_js_import.py`, `coverage_run.py`, `coverage.py` help, `source_roots.py` harness basenames; delete `SHA256SUMS`, the pin test and the `js-pins` targets; update the listed tests; add one line to ADR-29-1 consequences in `docs/DECISIONS.md`. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CAPTURE AC8 | Verification: bobp make test for the touched test files and the full suite at the checkpoint; lint clean*)
+- [x] **CAP-2.2:** Make the one import print every Missing/Note item for all languages, with Playwright and JS inputs reported through `MissingInput`. The importer reads `source` through `load_capture_config`, the CLI flag overrides it, and a Missing message appears when `source` is unseeded or the setup file is absent. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-CAPTURE AC7, AC2 at runtime and AC5 Missing text | Verification: bobp make test FILE for the import tests covers each missing-input case, the importer reading `source` through load_capture_config, the CLI flag override, the Missing message when `source` is unseeded, and the AC5 Missing text for an absent setup file*)
+
+### Phase 2a: Removal and import gates
+
+**Dependencies and acceptance** — CAP-2.1 and CAP-2.2 complete.
+
+- [x] **CAP-2.3:** Verify install in a throwaway project (write-once, no overwrite of owner edits, regeneration of VIA-owned artifacts, source seeding), then run a real end-to-end there with pytest, Vitest and Playwright output plus each missing-input case, and confirm behaviour on the existing repo is unchanged. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-CAPTURE ACs | Verification: record commands, counts and an explicit QA verdict in agents/CHAT.md*)
+- [x] **CAP-2.4:** Review the removal of the pins and wrapper: nothing weakens the trust boundary, and the importer still bounds untrusted JSON. (*Owner: Switch | Level: L2 | Trace: SDLC §5 Gate 5a | Verification: run bobp make security-scan and record findings and an explicit verdict*)
+- [x] **CAP-2.5:** Final code and architecture review of the whole change. (*Owner: Morpheus | Level: L2 | Trace: architecture section | Verification: review the diff and the gate evidence and record an explicit verdict*)
+
+### Phase 3: Documentation and conformance
+
+**Dependencies and acceptance** — Phase 2a passes.
+
+- [x] **CAP-3.1:** Update the "Files the project must produce" section of docs/specs/test_coverage.md in place (no new spec file) and add a CHANGELOG line for the breaking `via coverage run` change. (*Owner: Oracle | Level: L2 | Trace: STORY-VIA-CAPTURE documentation | Verification: each documented command and message is checked against actual output, with a doc rubric verdict in agents/CHAT.md*)
+- [x] **CAP-3.2:** Run SDLC conformance, and check the Taskfile include for idempotency (repeated installs, an existing Taskfile.yml left untouched, the other-build cases). (*Owner: Tank | Level: L1 | Trace: SDLC §§5–6,10 | Verification: devops sdlc-check verdict with audit evidence in agents/CHAT.md*)
+- [x] **CAP-3.3:** Run a user test as a project owner: install, run the Task, import, and read each message. (*Owner: Smith | Level: L2 | Trace: STORY-VIA-CAPTURE ACs | Verification: user test verdict in agents/CHAT.md*)
+
+### Phase 4: Retrospective and archive
+
+**Dependencies and acceptance** — Phase 3 passes.
+
+- [x] **CAP-4.1:** Record a short retrospective in agents/mouse/sprint_log.md. (*Owner: Mouse | Level: L1 | Trace: sprint closeout | Verification: match task evidence and record the tally and one lesson*)
+- [x] **CAP-4.2:** Archive sprint chat and link the result. (*Owner: Oracle | Level: L1 | Trace: sprint closeout | Verification: bobp chat-report --moniker CAPTURE_SETUP generates the archive and diagram*)
+
+## Sprint Unittest Support (UT)
+
+**Status** — CLOSED 2026-12-23; archive agents/chat_archive/CHAT_UNITTEST_SUPPORT.md; no release.
+
+**Goal** — Support native Python `unittest` alongside pytest: map dotted contexts to file ids, and show one group row per `setUpClass` or `setUpModule` shared run. [Story and architecture](docs/sprints/USER_STORIES_UNITTEST.md) (Tier 2; Smith story gate and Morpheus architecture approved, so the design gate is only Switch's). Do not touch ../understudy's pyproject or Makefile (uncommitted pytest workaround); Trin reads its real files only. Commits only on explicit user authorization.
+
+### Phase 0: Design gate
+
+- [x] **UT-0.1:** Threat-model untrusted dotted names, group ids and store-derived paths in the architecture section. (*Owner: Switch | Level: L1 | Trace: SDLC §5 design gate 2b | Verification: run *sec threat and record findings and an explicit verdict in agents/CHAT.md*)
+
+### Phase 1: unittest mapping and group row
+
+**Dependencies and acceptance** — UT-0.1 approved.
+
+- [x] **UT-1.1:** Map unittest dotted contexts and JUnit classnames to file ids, on both paths, with the input messages and the one store read at the top of `import_contexts`. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-UNITTEST AC1 and AC2 | Verification: bobp make test FILE=tests/unit/test_coverage_inputs.py and tests/unit/test_coverage_unittest.py pass (unique, ambiguous, unmatched and hostile names); lint clean*)
+- [x] **UT-1.2:** Add the group row: route `|setup` lines of unittest `setUpClass` and `setUpModule` to one `[shared run]` row, mark it `group`, skip it in rollups, and reuse the members label and the no-measurable-run Note. (*Owner: Neo | Level: L2 | Trace: STORY-VIA-UNITTEST AC3 to AC6 | Verification: bobp make test for the import, report and rollup tests; members never hold group lines, pytest ids unchanged; lint clean*)
+
+### Phase 1a: Gates
+
+**Dependencies and acceptance** — UT-1.1 and UT-1.2 complete.
+
+- [x] **UT-1.3:** Verify on ../understudy with a pytest run and a native `unittest discover -s tests/python` run, reading the real files only (no VIA-run tests), plus the unit cases. (*Owner: Trin | Level: L2 | Trace: STORY-VIA-UNITTEST AC1 to AC6 | Verification: record commands, group-row and member counts and an explicit QA verdict in agents/CHAT.md*)
+- [x] **UT-1.4:** Review the dotted-name mapping, group ids and store-derived paths. (*Owner: Switch | Level: L2 | Trace: SDLC §5 Gate 5a | Verification: run bobp make security-scan and record findings and an explicit verdict*)
+- [x] **UT-1.5:** User test of the group row and the no-measurable-run Note. (*Owner: Smith | Level: L2 | Trace: STORY-VIA-UNITTEST AC4 to AC6 | Verification: user test verdict in agents/CHAT.md*)
+
+### Phase 2: Documentation and conformance
+
+**Dependencies and acceptance** — Phase 1a passes.
+
+- [x] **UT-2.1:** Add the short "unittest and shared runs" subsection to docs/specs/test_coverage.md in place (inputs, mapping, grouping, limits) and a CHANGELOG line. (*Owner: Oracle | Level: L2 | Trace: STORY-VIA-UNITTEST AC7 | Verification: each documented command and message is checked against actual output, with a doc rubric verdict in agents/CHAT.md*)
+- [x] **UT-2.2:** Run SDLC conformance. (*Owner: Tank | Level: L1 | Trace: SDLC §§5–6,10 | Verification: devops sdlc-check verdict with audit evidence in agents/CHAT.md*)
+- [x] **UT-2.3:** Final code and architecture review of the whole change. (*Owner: Morpheus | Level: L2 | Trace: architecture section | Verification: review the diff and the gate evidence and record an explicit verdict*)
+
+### Phase 3: Retrospective and archive
+
+**Dependencies and acceptance** — Phase 2 passes.
+
+- [x] **UT-3.1:** Record a short retrospective in agents/mouse/sprint_log.md. (*Owner: Mouse | Level: L1 | Trace: sprint closeout | Verification: match task evidence and record the tally and one lesson*)
+- [x] **UT-3.2:** Archive sprint chat and link the result. (*Owner: Oracle | Level: L1 | Trace: sprint closeout | Verification: bobp chat-report --moniker UNITTEST_SUPPORT generates the archive and diagram*)
+
+## Backlog (unscheduled, not part of Sprint Coverage Inputs)
+
+- [x] **BKL-CAPTURE-1:** Planned as Sprint Capture Setup (CAP-1.1 to CAP-4.2); see the story and architecture in docs/sprints/USER_STORIES_CAPTURE.md.
+
+- [x] **UT-1:** Planned as Sprint Unittest Support (UT-0.1 to UT-3.2); see the story and architecture in docs/sprints/USER_STORIES_UNITTEST.md.
 
 ---
 

@@ -321,12 +321,23 @@ export async function loadCoverageView() {
     ]);
     const tree = await hierarchyResp.json();
     const efficiency = await efficiencyResp.json();
+    renderCoverageGuidance(tree.missing_inputs);
     renderCoverageHeatmap(tree);
     renderEfficiencyTable(efficiency.results || []);
   } catch (err) {
     $('coverage-heatmap-fallback').style.display = 'block';
     $('coverage-heatmap-fallback').textContent = 'Failed to load coverage data: ' + err.message;
   }
+}
+
+// Show what the index is missing, using the server's pre-rendered `text` (same words as the
+// CLI). textContent only: the text is data, never markup.
+export function renderCoverageGuidance(missingInputs) {
+  const el = $('coverage-guidance');
+  if (!el) return;
+  const texts = (missingInputs || []).map(item => item.text).filter(Boolean);
+  el.textContent = texts.join('\n\n');
+  el.style.display = texts.length ? 'block' : 'none';
 }
 
 // -------------------------------------------------------------------------

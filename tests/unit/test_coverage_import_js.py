@@ -622,106 +622,11 @@ def test_valid_and_invalid_roots_mix(project):
     assert result.dropped == 1
 
 
-def _roots_json(project, document):
-    path = project / ".via" / "js" / "roots.json"
-    path.write_text(document if isinstance(document, str) else json.dumps(document))
-
-
-def test_roots_json_coverage_include_becomes_roots(project):
-    _roots_json(project, {"coverage_include": ["src/**"]})
-    assert resolve_import_roots(str(project)).roots == ["src"]
-
-
-@pytest.mark.parametrize("document", [
-    {"a": {"b": {"c": {"coverage_include": ["src/**"]}}}},
-    "not json",
-    '{"coverage_include": ["src/**"]',
-    '{"coverage_include": NaN}',
-    [],
-])
-def test_an_unreadable_or_hintless_roots_json_is_not_a_hint(project, document):
-    _roots_json(project, document)
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
+def test_a_stale_roots_json_or_env_var_is_no_longer_read(project, monkeypatch):
+    (project / ".via" / "js" / "roots.json").write_text('{"coverage_include": ["src/**"]}')
+    monkeypatch.setenv("VIA_JS_ROOTS", '["tests"]')
 
     assert resolve_import_roots(str(project)).roots is None
-
-    assert import_js_contexts(str(project)) == EXIT_SUCCESS
-    assert edges(project) == [("t.test.js::a", "add")]
-
-
-@pytest.mark.parametrize("document", [
-    {"coverage_include": ["../**"]},
-    {"coverage_include": ["/etc/**"]},
-    {"coverage_include": ["{a,b}/**"]},
-    {"coverage_include": ["!src/**"]},
-    {"coverage_include": ["a" * 10_000]},
-    {"coverage_include": [5]},
-    {"coverage_include": "src/**"},
-    {"coverage_include": [["src/**"]]},
-    {"coverage_include": ["src/**"] * 65},
-])
-def test_a_roots_json_whose_roots_are_all_unusable_fails_closed(project, document):
-    _roots_json(project, document)
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-
-    with pytest.raises(jsimp.BundleRejected, match="no usable source root"):
-        resolve_import_roots(str(project))
-
-    assert import_js_contexts(str(project)) == EXIT_ERROR
-    assert edges(project) == []
-
-
-def test_an_oversize_roots_json_is_ignored_with_a_note(project, monkeypatch):
-    _roots_json(project, {"coverage_include": ["src/**"]})
-    monkeypatch.setattr(jsimp, "MAX_ROOTS_BYTES", 10)
-
-    result = resolve_import_roots(str(project))
-
-    assert result.roots is None
-    assert result.dropped == 1
-    assert "roots.json ignored" in result.notes[0]
-
-
-def test_a_too_deep_roots_json_is_ignored(project):
-    _roots_json(project, "[" * 10 + "]" * 10)
-
-    result = resolve_import_roots(str(project))
-
-    assert result.roots is None
-    assert result.dropped == 1
-
-
-def test_a_symlinked_roots_json_is_ignored(project, tmp_path):
-    outside = tmp_path.parent / "roots_outside.json"
-    outside.write_text('{"coverage_include": ["src/**"]}')
-    (project / ".via" / "js" / "roots.json").symlink_to(outside)
-
-    result = resolve_import_roots(str(project))
-
-    assert result.roots is None
-    assert result.dropped == 1
-
-
-@pytest.mark.parametrize("value", [
-    '["../x"]', '["/etc"]', '["a\\\\b"]', '"src"', '{"a": 1}', "not json", '[5]', '["src", 5]', "[" * 100,
-    json.dumps(["src"] * 65), '["' + "a" * 2000 + '"]', '[NaN]', "[]",
-])
-def test_hostile_via_js_roots_are_rejected(project, value):
-    with pytest.raises(jsimp.BundleRejected):
-        resolve_import_roots(str(project), env={"VIA_JS_ROOTS": value})
-
-
-def test_valid_via_js_roots_are_used_and_the_run_context_wins(project):
-    assert resolve_import_roots(str(project), env={"VIA_JS_ROOTS": '["src"]'}).roots == ["src"]
-    assert resolve_import_roots(str(project), env={"VIA_JS_ROOTS": '["."]'}).roots is None
-    assert resolve_import_roots(str(project), explicit_roots=["tests"], env={"VIA_JS_ROOTS": '["src"]'}).roots == ["tests"]
-
-
-def test_symlinked_via_js_roots_directory_outside_is_rejected(project, tmp_path_factory):
-    outside = tmp_path_factory.mktemp("outside_roots")
-    (project / "out").symlink_to(outside, target_is_directory=True)
-    with pytest.raises(jsimp.BundleRejected, match="no usable source root"):
-        resolve_import_roots(str(project), env={"VIA_JS_ROOTS": '["out"]'})
 
 
 # --- Python test_runs.json shares the loader -------------------------------------------------------
@@ -775,24 +680,22 @@ def test_python_test_runs_json_symlink_is_not_followed(tmp_path, capsys):
 
 # --- CLI ---------------------------------------------------------------------------------------------
 
-def test_cli_import_contexts_language_javascript(project):
+def test_cli_import_contexts_imports_the_javascript_data_it_finds(project):
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
 
-    result = run_via(project, "coverage", "import-contexts", "--language", "javascript")
+    result = run_via(project, "coverage", "import-contexts")
 
     assert result.returncode == 0, result.stderr
     assert "Imported JavaScript per-test covered-by relationships: 1 across 1 tests" in result.stdout
+    assert "Missing: per-test coverage data" in result.stdout  # Python input is absent, reported, not blocking
     assert edges(project) == [("t.test.js::a", "add")]
 
 
 def test_cli_default_language_is_still_python(project):
     result = run_via(project, "coverage", "import-contexts", ".coverage")
     assert result.returncode == EXIT_ERROR
-    assert "Coverage data file not found" in result.stdout
-
-
-def test_cli_rejects_unknown_language(project):
-    assert run_via(project, "coverage", "import-contexts", "--language", "cobol").returncode == 2
+    assert "Missing: per-test coverage data" in result.stdout
+    assert ".coverage not found" in result.stdout
 
 
 # --- real captures (node) -------------------------------------------------------------------------------

@@ -83,3 +83,16 @@ These were candidate targets, not a claim that all were selected or achieved. Th
 - **P30-10 — stronger walker source guard** (Trin): broaden the regression source check beyond `named_child(` to catch alternative indexed-child loops.
 - **Optional extraction fallback**: a report note for in-scope files without extractable symbols remains deferred; it was not part of delivered slices 1-6.
 - **Declined proposal**: the owner rejected scripted wheel-equals-repo enforcement. The prior manual check is historical evidence, not an actionable backlog item.
+
+### Carried forward from Sprint Coverage Inputs (CIN), 2026-12-23
+
+- **BLD-1** (Tank, L3): mise, Task and a forwarding Makefile shim, with per-target parity evidence and an SDLC update. Next in line. (The `test_js_runner` env test was fixed: it now ignores `__MISE*` vars.)
+- **BKL-CAPTURE-1**: DONE as Sprint Capture Setup (`via install` coverage setup, single `[tool.via.coverage]` config). Archive: `agents/chat_archive/CHAT_CAPTURE_SETUP.md`.
+- **Carried forward from Capture Setup**: D2 Playwright empty-project limit (now a Why/Fix Note); `via install` does not name tasks (N3); pipx `via` 0.1.0 symlink warning.
+- **Carried forward from Unittest Support** (archive: `agents/chat_archive/CHAT_UNITTEST_SUPPORT.md`):
+  - Drop `MissingInput.repair`; move the remaining builders into `core/missing_inputs.py`.
+  - Not in v1: pytest scoped fixtures and JS `beforeAll` grouping; Playwright reports from a config without `projects[]` are not imported.
+  - Native unittest cannot attribute `setUpClass` (empty context); per-test `setUp`/`tearDownClass`, inherited `setUpClass` and import-time-data tests are not covered.
+  - `via install` does not name the next tasks; pipx `via` symlink warning.
+- **Housekeeping**: 12 pre-existing C901 complexity warnings; `bobp update` template/skill drift.
+- **Smith CIN-6.3 nits**: none outstanding (N1, N2 fixed; N3 stale, the 50% threshold no longer exists). The two unused-import lint errors were also fixed.

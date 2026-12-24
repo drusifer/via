@@ -44,6 +44,15 @@ test.describe('Coverage view', () => {
     await expect(page.locator('#coverage-legend')).toContainText('Outlier');
   });
 
+  test('empty index shows the missing-input guidance as plain text', async ({ page }) => {
+    await loadApp(page);
+    await page.click('#view-nav button[data-view="coverage"]');
+    const guidance = page.locator('#coverage-guidance');
+    await expect(guidance).toBeVisible();
+    await expect(guidance).toContainText('Missing: per-test coverage data');
+    await expect(guidance).toContainText('via coverage import-contexts');
+  });
+
   test('Efficiency subnav switches to the efficiency table', async ({ page }) => {
     await loadApp(page);
     await page.click('#view-nav button[data-view="coverage"]');

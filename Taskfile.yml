@@ -1,0 +1,290 @@
+# VIA build tasks (go-task v3). The Makefile is a thin shim that forwards here.
+# Optional inputs arrive as environment variables set by `make`: FILE, ARGS,
+# E2E_ARGS, DIR, PORT, PI_PATCH.
+version: '3'
+
+silent: true
+run: once
+
+env:
+  PATH: '{{.HOME}}/.local/share/mise/shims:{{.HOME}}/.local/bin:/snap/bin:{{.PATH}}'
+
+vars:
+  PYTHON_VERSION: '3.15'
+  ACTIVATE: export VIRTUAL_ENV="$PWD/.venv" PATH="$PWD/.venv/bin:$PATH"
+
+tasks:
+  default:
+    aliases: [help]
+    desc: Show available tasks
+    cmds:
+      - task --list
+
+  setup:
+    desc: Install the project toolchain from mise.toml (python, uv, node, task, gitleaks)
+    cmds:
+      - mise install
+
+  all:
+    desc: install + test
+    cmds:
+      - task: install
+      - task: test
+
+  # --- Environment ---
+
+  venv:
+    desc: Create .venv with uv
+    status: [test -f .venv/venv.stamp]
+    cmds:
+      - uv venv --seed --python {{.PYTHON_VERSION}} .venv
+      - touch .venv/venv.stamp
+
+  install:
+    desc: Install the runtime package into .venv
+    deps: [venv]
+    method: timestamp
+    sources: [pyproject.toml]
+    generates: [.venv/installed.stamp]
+    cmds:
+      - .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -e .
+      - touch .venv/installed.stamp
+
+  install-dev:
+    desc: Install runtime plus dev/lint/test/audit extras into .venv
+    deps: [venv]
+    method: timestamp
+    sources: [pyproject.toml]
+    generates: [.venv/installed-dev.stamp]
+    cmds:
+      - '{{.ACTIVATE}} && pip install -e ".[dev]"'
+      - touch .venv/installed-dev.stamp
+
+  install-hooks:
+    desc: Enable .githooks/pre-commit (gitleaks on staged changes) via core.hooksPath
+    preconditions:
+      - sh: command -v gitleaks >/dev/null
+        msg: "gitleaks is not installed: run 'bobp make setup' (or https://github.com/gitleaks/gitleaks#installing)"
+    cmds:
+      - git config core.hooksPath .githooks
+      - echo "git hooks enabled .githooks/pre-commit (gitleaks)"
+
+  install-system:
+    desc: Install via globally using pipx (makes 'via' available system-wide)
+    cmds:
+      - pipx install --editable . --force
+
+  clean:
+    desc: Remove .via, .venv, caches and coverage output (destructive)
+    cmds:
+      - rm -rf .via/
+      - rm -rf .venv
+      - find . -type d -name "__pycache__" -exec rm -r {} +
+      - rm -rf .pytest_cache .coverage htmlcov coverage
+
+  # --- Run ---
+
+  via:
+    desc: Run the via CLI in .venv (ARGS="...")
+    deps: [install-dev]
+    cmds:
+      - .venv/bin/via $ARGS
+
+  via-watch:
+    desc: Watch mode plus web UI (DIR=. PORT=7891)
+    deps: [install-dev]
+    cmds:
+      - '{{.ACTIVATE}} && via index -w ${DIR:-.} --port ${PORT:-7891}'
+
+  via-mcp-serve:
+    desc: MCP stdio server plus watch plus web UI (DIR=. PORT=7891)
+    deps: [install-dev]
+    cmds:
+      - '{{.ACTIVATE}} && via mcp serve ${DIR:-.} --port ${PORT:-7891}'
+
+  # --- Tests ---
+
+  test:
+    desc: Python tests (FILE=path ARGS="...")
+    deps: [install-dev]
+    cmds:
+      - rm -f .coverage .coverage.*
+      - '{{.ACTIVATE}} && pytest ${FILE:-tests/} $ARGS'
+
+  coverage:
+    desc: Python tests with terminal coverage plus LCOV export
+    deps: [install-dev]
+    cmds:
+      - rm -f .coverage .coverage.*
+      - mkdir -p coverage
+      - '{{.ACTIVATE}} && pytest ${FILE:-tests/} --cov=via --cov-report=term-missing --cov-report=lcov:coverage/lcov.info $ARGS'
+
+  test-coverage:
+    desc: Per-test coverage into the via index plus the test-quality HTML report
+    deps: [install-dev]
+    cmds:
+      - '{{.ACTIVATE}} && python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/'
+
+  test-js:
+    desc: Vitest unit tests
+    cmds:
+      - npm test
+
+  test-e2e:
+    desc: Playwright E2E tests (E2E_ARGS=spec)
+    cmds:
+      - npx playwright test $E2E_ARGS
+
+  ux-screenshots:
+    desc: Refresh the tracked ux-*.png baselines
+    cmds:
+      - UX_SNAPSHOTS=1 npx playwright test
+
+  test-all:
+    desc: Python + JavaScript + E2E tests
+    cmds:
+      - task: test
+      - task: test-js
+      - task: test-e2e
+
+  # --- Static analysis ---
+
+  lint-fast:
+    desc: Ruff hygiene only (unused imports/vars, dead code)
+    deps: [install-dev]
+    cmds:
+      - 'echo "=== RUFF: Hygiene (unused imports/vars, dead code) ==="'
+      - '{{.ACTIVATE}} && ruff check via/ --select F401,F841,ERA'
+
+  fix:
+    desc: Auto-fix ruff findings
+    deps: [install-dev]
+    cmds:
+      - 'echo "=== RUFF: fix ==="'
+      - '{{.ACTIVATE}} && ruff check --fix via/'
+
+  lint:
+    desc: Ruff hygiene plus Bandit security
+    cmds:
+      - task: install-dev
+      - task: fix
+      - 'echo "=== RUFF: Hygiene (unused imports/vars, dead code) ==="'
+      - cmd: '{{.ACTIVATE}} && ruff check via/ --select F401,F841,ERA'
+        ignore_error: true
+      - echo ""
+      - 'echo "=== BANDIT: Security Analysis ==="'
+      - '{{.ACTIVATE}} && bandit -r via/ -c pyproject.toml'
+
+  duplicates:
+    desc: Duplicate code check
+    deps: [install-dev]
+    cmds:
+      - '{{.ACTIVATE}} && pylint via/ --disable=all --enable=duplicate-code'
+
+  security:
+    desc: Bandit static security scan
+    deps: [install-dev]
+    cmds:
+      - '{{.ACTIVATE}} && bandit -r via/ -c pyproject.toml'
+
+  dead-code:
+    desc: Vulture dead code detection
+    deps: [install-dev]
+    cmds:
+      - '{{.ACTIVATE}} && vulture via/ --min-confidence 80'
+
+  lint-slow:
+    desc: Full analysis (ruff complexity, pylint duplicates, bandit, vulture)
+    cmds:
+      - task: install-dev
+      - task: duplicates
+      - task: security
+      - task: dead-code
+      - 'echo "=== RUFF: Complexity, Dead Code, Unused Imports ==="'
+      - cmd: '{{.ACTIVATE}} && ruff check via/'
+        ignore_error: true
+      - echo ""
+      - 'echo "=== PYLINT: Duplicate Code & Design Rules ==="'
+      - cmd: '{{.ACTIVATE}} && pylint via/ --disable=all --enable=duplicate-code'
+        ignore_error: true
+      - echo ""
+      - 'echo "=== BANDIT: Security Analysis ==="'
+      - cmd: '{{.ACTIVATE}} && bandit -r via/ -c pyproject.toml'
+        ignore_error: true
+
+  # --- Security scans ---
+
+  security-scan-secrets:
+    desc: Scan git history for committed secrets (gitleaks, git-aware)
+    preconditions:
+      - sh: command -v gitleaks >/dev/null
+        msg: "gitleaks is not installed: run 'bobp make setup' (or https://github.com/gitleaks/gitleaks#installing)"
+    cmds:
+      - gitleaks detect --source . --no-banner
+
+  security-scan-python:
+    desc: Audit installed Python dependencies with pip-audit
+    deps: [install-dev]
+    preconditions:
+      - sh: test -x .venv/bin/pip-audit
+        msg: "pip-audit is not installed in .venv: run 'make install-dev' (requires pip-audit>=2.7.0 in pyproject.toml)"
+    cmds:
+      - '{{.ACTIVATE}} && pip-audit'
+
+  security-scan-npm:
+    desc: Audit JS dev dependencies (high and above) against package-lock.json
+    preconditions:
+      - sh: command -v npm >/dev/null
+        msg: "npm is not installed: run 'bobp make setup' (or install Node.js/npm)"
+    cmds:
+      - npm audit --audit-level=high
+
+  security-scan-js:
+    desc: SAST for JS/TS/JSX/TSX (ESLint + eslint-plugin-security)
+    preconditions:
+      - sh: command -v npm >/dev/null
+        msg: "npm is not installed: run 'bobp make setup' (or install Node.js/npm)"
+      - sh: test -d node_modules/eslint-plugin-security
+        msg: "ESLint security plugins are not installed: run 'npm ci' (nothing is installed at scan time)"
+    cmds:
+      - node scripts/security-scan-js.mjs
+
+  security-scan:
+    desc: All build-time security scans (secrets, Python deps, npm deps, JS/TS SAST)
+    cmds:
+      - task: security-scan-secrets
+      - task: security-scan-python
+      - task: security-scan-npm
+      - task: security-scan-js
+
+  # --- Build and publish ---
+
+  dist:
+    desc: Build sdist and wheel into dist/ and validate with twine
+    deps: [install-dev]
+    cmds:
+      - rm -rf dist
+      - '{{.ACTIVATE}} && python -m build && twine check dist/*'
+
+  release:
+    desc: Tag v<version>, push, and create the GitHub Release that publishes via-index to PyPI
+    vars:
+      VERSION:
+        sh: sed -n 's/^__version__ = "\(.*\)"/\1/p' via/__init__.py
+    cmds:
+      - task: dist
+      - |
+        test -n "{{.VERSION}}" || { echo "cannot read version from via/__init__.py"; exit 1; }
+        test "$(git rev-parse --abbrev-ref HEAD)" = main || { echo "release must run from main"; exit 1; }
+        git diff --quiet HEAD -- pyproject.toml via || { echo "uncommitted changes in package files"; exit 1; }
+        git fetch -q origin main && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || { echo "HEAD must match origin/main (push first)"; exit 1; }
+        git rev-parse -q --verify refs/tags/v{{.VERSION}} >/dev/null || git tag -a v{{.VERSION}} -m "via-index {{.VERSION}}"
+        git push origin v{{.VERSION}}
+        gh release view v{{.VERSION}} >/dev/null 2>&1 && { echo "release v{{.VERSION}} already exists"; exit 1; } || true
+        gh release create v{{.VERSION}} --generate-notes --title "via-index {{.VERSION}}"
+
+  deploy-forgejo:
+    desc: Build the via-index wheel/sdist and publish to pi-patch Forgejo PyPI (PI_PATCH=~/Projects/pi-patch)
+    cmds:
+      - task: dist
+      - '${PI_PATCH:-$HOME/Projects/pi-patch}/cluster/scripts/forgejo-publish.sh pypi dist'

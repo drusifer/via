@@ -17,7 +17,6 @@ import secrets
 import shlex
 import shutil
 import signal
-import stat
 import subprocess  # nosec B404 - fixed argv lists with sys.executable, no shell
 import sys
 from dataclasses import dataclass, field
@@ -35,6 +34,8 @@ from .coverage_report import (
     generate_coverage_report,
 )
 from . import js_runner
+from .capture_install import how_to_run
+from via.core.missing_inputs import missing_js_setup
 from .playwright_browser_coverage import BrowserSourceCapture, PILOT_DIR_ENV, PILOT_ID_ENV
 from .playwright_results import import_playwright_results, record_playwright_unavailable
 from .requirement_evidence import capture_requirement_revisions, requirement_revision_plan
@@ -44,7 +45,6 @@ from .source_roots import (
     WHOLE_PROJECT,
     InvalidSourceRoot,
     JsRootsResolution,
-    parse_include_patterns,
     resolve_js_roots,
     validate_source_root,
 )
@@ -211,20 +211,7 @@ def _resolve_js_sources(root: Path, requested: list[str], rel_dir: str = '') -> 
     return resolution
 
 
-def _coverage_include_from_run(root: Path) -> object:
-    """Raw `coverage.include` strings the wrapper recorded during the run (parsed here, in Python, C22)."""
-    path = root / ".via" / "js" / js_runner.ROOTS_NAME
-    try:
-        info = os.lstat(path)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
-            return None
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    include = data.get("coverage_include") if isinstance(data, dict) else None
-    return include if isinstance(include, list) and all(isinstance(v, str) for v in include) else None
-
-
+CORE_ENV = 'COVERAGE_CORE'
 _STALE_COVERAGE_FILE = re.compile(r'\.coverage(\..+)?')
 
 
@@ -325,6 +312,18 @@ def _managed_pytest_evidence(ctx: PipelineContext) -> PytestEvidenceCapture | No
     return PytestEvidenceCapture(secrets.token_hex(16), plan, revisions) if revisions else None
 
 
+def _apply_coverage_core(env: dict[str, str]) -> str | None:
+    """Pin coverage.py to the `ctrace` core and return a Note, unless the user chose a core.
+
+    The default `sysmon` core can drop per-test contexts without any error.
+    An explicit `COVERAGE_CORE` in the environment is respected.
+    """
+    if env.get(CORE_ENV):
+        return None
+    env[CORE_ENV] = 'ctrace'
+    return f"Note: using {CORE_ENV}=ctrace so every test's coverage context is recorded (set {CORE_ENV} to choose another core)"
+
+
 def _step_pytest(ctx: PipelineContext) -> int:
     pytest_cmd = [
         sys.executable, "-m", "pytest", "-p", "via.pytest_plugin",
@@ -338,6 +337,9 @@ def _step_pytest(ctx: PipelineContext) -> int:
     env = dict(ctx.child_env)
     env.pop(PYTEST_EVIDENCE_CAPTURE_ENV, None)
     env.pop(PYTEST_EVIDENCE_PLAN_ENV, None)
+    core_note = _apply_coverage_core(env)
+    if core_note:
+        print(core_note)
     if evidence is not None:
         env[PYTEST_EVIDENCE_CAPTURE_ENV] = evidence.capture_id
         env[PYTEST_EVIDENCE_PLAN_ENV] = json.dumps(evidence.plan)
@@ -364,15 +366,16 @@ def _print_large_suite_note(ctx: "PipelineContext", tests: int) -> None:
 
 
 def _step_vitest(ctx: PipelineContext) -> int:
-    explicit = None if ctx.requested_js_sources == [AUTO_SOURCE] else ctx.requested_js_sources
-    pruning = None if ctx.js_whole_project else (ctx.js_roots if explicit else None)
+    if not js_runner.setup_installed(ctx.root):
+        print(missing_js_setup(how_to_run(str(ctx.root), 1)).render())
+        return EXIT_ERROR if ctx.forced_js else EXIT_SUCCESS
     # The test count is only known from a previous run's report; later runs warn before capturing.
     _print_large_suite_note(ctx, js_runner.tests_reported(ctx.root / ".via" / "js"))
-    result = js_runner.run_vitest(
-        ctx.root, ctx.js_plan, ctx.js_args, explicit_roots=pruning, timeout=ctx.js_timeout,
-    )
+    result = js_runner.run_vitest(ctx.root, ctx.js_plan, ctx.js_args, timeout=ctx.js_timeout)
     ctx.js_result = result
     if not result.ok:
+        if result.tests_ran and not result.worker_files:
+            print(missing_js_setup(how_to_run(str(ctx.root), 1)).render())
         if ctx.forced_js:
             print(f"Error: JavaScript run failed: {safe_display(result.reason)}", file=sys.stderr)
             return EXIT_ERROR
@@ -383,16 +386,6 @@ def _step_vitest(ctx: PipelineContext) -> int:
         print(js_runner.unmapped_warning(result.unmapped_files))
     if result.exit_code == 1:
         print("Note: some JavaScript tests failed; analysing the results anyway.")
-    if explicit is None:
-        # vitest's own coverage.include outranks tsconfig/index but is only known once its config has loaded
-        roots, notes = parse_include_patterns(
-            _coverage_include_from_run(ctx.root), str(ctx.root), base=ctx.js_plan.detection.rel_dir,
-        )
-        for note in notes:
-            print(note)
-        if roots:
-            ctx.js_roots, ctx.js_whole_project = roots, False
-            print(f"Auto-detected JS sources: {safe_display_list(roots)} (from vitest coverage.include)")
     return EXIT_SUCCESS
 
 
@@ -401,6 +394,7 @@ def _step_import(ctx: PipelineContext) -> int:
         return EXIT_SUCCESS
     return import_contexts(
         str(ctx.root), str(ctx.root / ".coverage"), _pytest_evidence=ctx.pytest_evidence,
+        require_contexts=False,  # the managed run still imports outcomes when no context could be recorded
     )
 
 
@@ -412,7 +406,6 @@ def _step_import_js(ctx: PipelineContext) -> int:
         str(ctx.root),
         explicit_roots=None if ctx.js_whole_project else (ctx.js_roots or None),
         whole_project=ctx.js_whole_project,
-        rel_dir=ctx.js_plan.detection.rel_dir,
     )
 
 

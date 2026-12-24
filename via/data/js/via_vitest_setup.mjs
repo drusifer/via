@@ -1,6 +1,7 @@
-// via per-test coverage capture (Sprint 29, ADR-29-1/-2). Injected by vitest.via.config.mjs.
-// Static file: no generated content. Reads only VIA_JS_OUT and VIA_JS_ROOTS from the environment.
-// Writes only inside VIA_JS_OUT/cov, atomically (<pid>-<hex>.json.tmp renamed to <pid>-<hex>.json).
+// via per-test coverage capture (Sprint 29, ADR-29-1/-2). Installed by `via install` into <project>/.via/js and
+// listed once in the project's Vitest `setupFiles`. Static file: no generated content.
+// Its output directory is its own location. Writes only inside <that directory>/cov, atomically
+// (<pid>-<hex>.json.tmp renamed to <pid>-<hex>.json).
 import inspector from 'node:inspector';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,39 +10,16 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { coveredLines, lineStartsOf } from './via_v8_ranges.mjs';
 
-const OUT = process.env.VIA_JS_OUT ? fs.realpathSync(process.env.VIA_JS_OUT) : '';
-// VIA_JS_OUT is `<project>/.via/js`; the project root (not vitest's cwd, which may be a subdirectory such
+const OUT = fs.realpathSync(path.dirname(fileURLToPath(import.meta.url)));
+// OUT is `<project>/.via/js`; the project root (not vitest's cwd, which may be a subdirectory such
 // as web/) is the base for every recorded path, matching the index's project-relative paths.
-const ROOT = OUT ? fs.realpathSync(path.resolve(OUT, '..', '..')) : fs.realpathSync(process.cwd());
-const COV_DIR = OUT ? path.join(OUT, 'cov') : '';
-// Never recorded, even under an explicit --js-source root.
+const ROOT = fs.realpathSync(path.resolve(OUT, '..', '..'));
+// Capture is opt-in: the `via:vitest` task sets VIA_CAPTURE=1, so plain `vitest run` / `npm test` are untouched.
+const COV_DIR = process.env.VIA_CAPTURE === '1' ? path.join(OUT, 'cov') : '';
+// Never recorded. Every other exclusion (build output, hidden dirs, source roots) is applied by the importer.
 const ALWAYS_EXCLUDED = new Set(['node_modules', '.via', '.git']);
-// The single exclusion list lives in via (source_roots.JS_NON_SOURCE_DIRS) and arrives in config.json.
-function readExcludedSegments() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(OUT, 'config.json'), 'utf8'));
-    const list = Array.isArray(parsed.excluded_segments) ? parsed.excluded_segments : [];
-    return new Set(list.filter((v) => typeof v === 'string').slice(0, 256));
-  } catch {
-    return new Set();
-  }
-}
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const MAX_LINES_PER_TEST = 200000;
-
-function parseRoots() {
-  const raw = process.env.VIA_JS_ROOTS;
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw);
-    if (!Array.isArray(value)) return null;
-    return value.filter((v) => typeof v === 'string' && v.length > 0 && v.length <= 1024).slice(0, 64);
-  } catch {
-    return null;
-  }
-}
-const ROOTS = parseRoots();
-const EXCLUDED_SEGMENTS = OUT ? readExcludedSegments() : new Set();
 
 const toPosix = (p) => p.split(path.sep).join('/');
 const insideRoot = (real) => real === ROOT || real.startsWith(ROOT + path.sep);
@@ -72,12 +50,7 @@ function relativeSource(url) {
       if (insideRoot(real)) {
         const rel = toPosix(path.relative(ROOT, real));
         const parts = rel.split('/');
-        const dirs = parts.slice(0, -1);
-        const inRoots = !ROOTS || ROOTS.some((r) => rel === r || rel.startsWith(r.replace(/\/+$/, '') + '/'));
-        // An explicit root (VIA_JS_ROOTS) overrides the directory rules (build, dist, tests, hidden dirs).
-        const soft = !ROOTS && dirs.some((s) => EXCLUDED_SEGMENTS.has(s) || (s.startsWith('.') && s.length > 1));
-        const hard = TEST_FILE.test(rel) || parts.some((s) => ALWAYS_EXCLUDED.has(s));
-        if (!hard && !soft && inRoots) result = rel;
+        if (!TEST_FILE.test(rel) && !parts.some((s) => ALWAYS_EXCLUDED.has(s))) result = rel;
       }
     }
   } catch {
@@ -226,6 +199,7 @@ let started = 0;
 beforeAll(async ({}, suite) => {
   currentFile = suite?.file ?? suite;
   if (!COV_DIR) return;
+  fs.mkdirSync(COV_DIR, { recursive: true, mode: 0o700 });
   await post('Profiler.enable');
   await post('Profiler.startPreciseCoverage', { callCount: true, detailed: true });
   await post('Profiler.takePreciseCoverage'); // discard import-time baseline

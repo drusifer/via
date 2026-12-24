@@ -2409,6 +2409,15 @@ class DatabaseStore:
         ).fetchone()[0]
 
     @require_connection
+    def index_has_inputs(self) -> tuple[bool, bool]:
+        """(any measured `covered-by` edge, any recorded test run), across every language and runner."""
+        edges, runs = self.conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM symbol_references WHERE reference_type = 'covered-by'),"
+            " EXISTS(SELECT 1 FROM test_runs)"
+        ).fetchone()
+        return bool(edges), bool(runs)
+
+    @require_connection
     def get_test_run(self, test_id: str, *, include_details: bool = False) -> Optional[dict]:
         """Return the latest recorded run for a test, or None if never recorded.
 

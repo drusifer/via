@@ -24,7 +24,13 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Remaining:** Trin focused report-test restructuring preserving every assertion; final appropriate checks/dogfood; scoped reviews; CHANGELOG and ADR-30 documentation; local closeout commits.
 - **Deferred:** Optional P30-5/8/9/10 and extraction fallback unless needed for this work. No expansion to unrelated backlog.
 
+- **2026-12-22 Python 3.15 session:** `Makefile` now builds the venv with `uv venv --seed --python $(PYTHON_VERSION) $(VENV_DIR)` (`PYTHON_VERSION := 3.15` replaces `PYTHON := python3`). Added `.python-version` (3.15). `pyproject.toml`: `requires-python >=3.15`, classifiers 3.14/3.15 (3.10–3.12 removed), ruff `target-version py315`, dev dep `bobp>=0.8.1`. `via/core/constants.py` now imports `__version__` from `via`. `.venv` rebuilt on 3.15.0 and `bobp make install-dev` succeeded. Tests were NOT run on 3.15. User rule: install only through Makefile targets, never manual installs. All of this is uncommitted.
+
+- **2026-12-22 standard-format coverage import:** User wants VIA to read standard files (coverage.py `.coverage`/`coverage json --show-contexts`, JUnit XML) instead of depending on running tests, and to print what is missing and how to produce it. Per-test only; `via coverage run` stays. Conductor implemented `via/commands/coverage_inputs.py`, `import-contexts --junit`, and `tests/unit/test_coverage_inputs.py` (783 coverage tests pass); uncommitted, unreviewed. `/sprint` started: Mouse (agent in flight) is planning a Tier 2 sprint covering report/web empty-state messages, docs, and Trin/Switch/Morpheus/Tank/Smith gates.
+
 ## Next Steps
+- **Standard-format import sprint:** when Mouse returns, dispatch the next persona via `bobp handoff <persona> <Task IDs>`; Switch must review the new XML/JSON parsing. No commit unasked.
+- **Python 3.15 follow-up:** run `bobp make test-q` once to validate the suite on 3.15.0 (not yet run); then ask the user about committing Makefile, pyproject.toml, .python-version, via/core/constants.py. Do not commit unasked.
 - **Coverage common model correction:** Completed. Preserve `coverage/playwright-coverage/common-coverage/integrated.html` and both native archives. Dependency audits remain independently open under PWC-13.1. No commit or release was authorized.
 - **Playwright and DOM coverage:** The verified combined report is `coverage/playwright-coverage/trin-browser/integrated.html`, with native evidence under `final-integrated/`. Tank's closeout record is `agents/tank/PWC_SDLC_CONFORMANCE.md`. Phase 14 remains gated on the two dependency audits. Preserve the integrated report and its paired data. No commit or release was authorized for this sprint.
 - **Test cleanup:** The cleanup deliverables and clean report are verified. Keep TQC-5.1 open for a separately authorized, supported `jsdom` major upgrade and audit/test revalidation. Report bundles are under `coverage/test-cleanup-2026-12-21/`, with full reconciliation in `agents/trin/TQC_FINAL_QA.md`. Earlier sprint work is tracked independently.
@@ -34,4 +40,4 @@ State Management Protocol in `.agents/skills/bob-protocol/SKILL.md` for entry an
 - **Recovery:** Native subagents in this resumed run are `/root/neo` and `/root/mouse`; use existing agents where alive. Fresh sessions recover from current artifact and chat handoffs. Ask at most one user question at a time, only for an actual unresolved decision.
 
 ---
-*Last updated: 2026-12-17*
+*Last updated: 2026-12-22*

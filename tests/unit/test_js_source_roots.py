@@ -88,7 +88,7 @@ def test_dot_is_the_whole_project_form_only_when_allowed(project):
     ("agents/trin/shots/a.js", False), ("agents/tools/x.mjs", False), ("src/agents/planner.js", True),
     (".agents/x.js", False), (".claude/x.js", False), (".codex/x.js", False), (".continue/x.js", False),
     (".cursor/x.js", False), (".gemini/x.js", False),
-    ("via/data/js/via_vitest_setup.mjs", False), ("via/data/js/vitest.via.config.mjs", False),
+    ("via/data/js/via_vitest_setup.mjs", False), ("via/data/js/via_v8_ranges.mjs", False),
     ("vendored/pkg/via_vitest_setup.mjs", False), ("scripts/security-scan-js.mjs", True),
     ("htmlcov/c.js", False), ("playwright-report/a.js", False), ("test-results/a.js", False),
     ("storybook-static/a.js", False), ("src/htmlcov/a.js", False),
@@ -100,7 +100,7 @@ def test_production_file_classification(path, expected):
 @pytest.mark.parametrize("path,excluded", [
     ("agents/trin/shots/a.js", True), ("agents/tools/x.mjs", True), ("src/agents/planner.js", False),
     ("agents.js", False), (".agents/x.js", True), (".windsurf/x.js", True), (".kiro/x.js", True),
-    ("via/data/js/via_vitest_setup.mjs", True), ("a/b/vitest.via.config.mjs", True),
+    ("via/data/js/via_vitest_setup.mjs", True), ("a/b/via_v8_ranges.mjs", True),
     ("scripts/security-scan-js.mjs", False), ("src/app.js", False), ("tests/a.js", True), ("src/build/y.js", True),
     ("htmlcov/c.js", True), ("playwright-report/a.js", True), ("test-results/a.js", True),
     ("storybook-static/a.js", True), ("src/.hidden/a.js", True),
@@ -364,7 +364,7 @@ def _indexed(project):
 def test_explicit_js_source_wins(project):
     _indexed(project)
 
-    result = resolve_js_roots(str(project), ["web/static"], coverage_include=["src/**"])
+    result = resolve_js_roots(str(project), ["web/static"])
 
     assert (result.roots, result.tag, result.whole_project) == (["web/static"], "--js-source", False)
 
@@ -373,14 +373,6 @@ def test_dot_is_the_whole_project(project):
     result = resolve_js_roots(str(project), ["."])
 
     assert result.whole_project and result.roots == ["."] and result.tag == "--js-source"
-
-
-def test_coverage_include_beats_tsconfig_and_index(project):
-    _indexed(project)
-
-    result = resolve_js_roots(str(project), None, coverage_include=["web/static/**"])
-
-    assert (result.roots, result.tag) == (["web/static"], "vitest coverage.include")
 
 
 def test_tsconfig_beats_index(project):
@@ -397,15 +389,6 @@ def test_index_is_used_when_nothing_else_applies(project):
     result = resolve_js_roots(str(project))
 
     assert (result.roots, result.tag, result.whole_project) == (["src/ui"], "index", False)
-
-
-def test_unsupported_coverage_include_falls_through_to_the_next_tier(project):
-    _indexed(project)
-
-    result = resolve_js_roots(str(project), None, coverage_include=["src/**/*.{ts,tsx}"])
-
-    assert result.tag == "tsconfig include"
-    assert any("not understood" in n for n in result.notes)
 
 
 def test_nothing_found_falls_back_to_the_whole_project_with_the_literal_note(project):
@@ -425,7 +408,6 @@ def test_js_dir_scopes_tsconfig_and_include_to_the_subproject(tmp_path):
     result = resolve_js_roots(str(project), js_dir="web")
 
     assert (result.roots, result.tag) == (["web/src"], "index")
-    assert resolve_js_roots(str(project), None, ["src/**"], js_dir="web").roots == ["web/src"]
 
 
 # --- layouts on the fixture projects -------------------------------------------------------------
@@ -459,7 +441,7 @@ def test_nothing_found_fixture_falls_back(tmp_path):
 def test_discovery_skips_agent_folders_and_the_harness_but_keeps_scripts(tmp_path):
     _dirs(tmp_path, "agents/trin/shots", "via/data/js", "scripts", "via/web/static")
     _index(tmp_path, [
-        "agents/trin/shots/a.js", "via/data/js/via_vitest_setup.mjs", "via/data/js/vitest.via.config.mjs",
+        "agents/trin/shots/a.js", "via/data/js/via_vitest_setup.mjs", "via/data/js/via_v8_ranges.mjs",
         "scripts/s.mjs", "via/web/static/app.js",
     ])
 

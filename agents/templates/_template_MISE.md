@@ -6,31 +6,31 @@ Replace `{placeholders}`, uncomment only the tools this repository actually uses
 -->
 # Template: `mise.toml` (Project Toolchain)
 
-Declares pinned runtimes and CLI tools installed via `mise install` so local development and CI run identical versions without system-wide installs or `sudo`.
+Declares project runtimes and CLI tools (defaulting to `"latest"` unless explicitly pinned) installed via `mise install` without system-wide installs or `sudo`. Reproducibility comes from committing `mise.toml` and the language package list/manifest (and generated lockfile if used) to git.
 
 ```toml
-# Project toolchain for {Project}. Run `mise install` to install pinned runtimes and CLI tools.
+# Project toolchain for {Project}. Run `mise install` to install project runtimes and CLI tools.
 # Install any OS-managed tools not managed by mise (e.g. {gcloud, ansible-playbook, or "None"})
 # separately per docs/SDLC.md.
 
 [tools]
-task = "3"
-gitleaks = "8"
-# Language runtimes & package managers (uncomment and pin what this project uses):
-# python = "3.13"
-# uv = "0.7"
-# node = "22"
-# go = "1.24"
-# Infrastructure / ops CLIs (uncomment and pin what this project uses):
-# terraform = "1"
-# packer = "1"
+task = "latest"
+gitleaks = "latest"
+# Language runtimes & package managers (uncomment what this project uses; default to "latest" unless explicitly pinned):
+# python = "latest"
+# uv = "latest"
+# node = "latest"
+# go = "latest"
+# Infrastructure / ops CLIs (uncomment what this project uses; default to "latest" unless explicitly pinned):
+# terraform = "latest"
+# packer = "latest"
 ```
 
 <!-- RUBRIC-START -->
 ## Check — MISE
 
-- [ ] **PASS** — `PINS` (Are required tools explicitly pinned?): Declares `task` and `gitleaks` plus every project runtime and CLI tool that `mise` can manage, each with an explicit version pin (no unpinned `latest` unless justified in `docs/SDLC.md`).
-- [ ] **PASS** — `PARITY` (Do pins agree across the repo?): Every runtime and tool version in `mise.toml` matches `docs/SDLC.md` and the language manifest (`requires-python`, `engines.node`, `go.mod`, etc.).
+- [ ] **PASS** — `PINS` (Are required tools declared with latest-by-default?): Declares `task` and `gitleaks` plus every project runtime and CLI tool that `mise` can manage, defaulting to `"latest"` unless the user explicitly requested a version pin (no backward-compat pinning).
+- [ ] **PASS** — `PARITY` (Do tool declarations agree across the repo?): Every runtime and tool entry in `mise.toml` matches `docs/SDLC.md` and the language manifest (`requires-python`, `engines.node`, `go.mod`, etc.); any explicit pin is intentional and documented.
 - [ ] **PASS** — `SCOPE` (Only real dependencies, zero secrets?): Contains only tools this project actually uses, with no commented-out boilerplate left over, no secrets/tokens, and no machine-local paths.
 - [ ] **PASS** — `EXTERNAL` (Are non-mise prerequisites documented?): Any tool `mise` cannot install (OS packages, cloud SDKs) is noted in comments and in `docs/SDLC.md` Setup prerequisites.
 - [ ] **PASS** — `CLEAN` (Does clean install work?): On a clean checkout, `mise install` succeeds without `sudo` and makes `task` and `gitleaks` available via `mise` shims.

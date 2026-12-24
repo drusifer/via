@@ -60,3 +60,17 @@ D4, D6, D2 all PASS by literal grep. Gate 2 verdict: APPROVE. Next: Mouse builds
 ## Sprint 29 Task 4.4 Gate 4 re-check (done)
 - B1, B2, N3, N4, N6, N8 closed; flagged_total deviation ACCEPTED. Verdict APPROVED. See SPRINT29_GATE4.md.
 - Open non-blocking: N1, N2, N5, N7, N9. Next: Trin Task 4.7 real-browser screenshots.
+
+## CIN-0.2 Gate 1/2 (done, 2026-12-22): APPROVE with wording changes W1-W6 for Neo
+- W1 explicit/unreadable coverage path: call missing_coverage(searched=path); never say "no coverage file found (looked for ...)" when a file exists but is unreadable.
+- W2 don't print both "Error:" and "Missing:" for the same fact; one headline.
+- W3 missing_contexts: JSON -> "rerun coverage json --show-contexts"; SQLite -> "--cov-context=test".
+- W4 split Fix block: "Fix:" (pytest --cov=<pkg> --cov-context=test) and "For a CI artifact:" (coverage json ...); say replace <your_package>.
+- W5 Note states outcome ("imported coverage without pass/fail or duration"), use "To add them:" not "Fix:", shorten candidate list, mention --junit PATH.
+- W6 unmatched-id Warning -> MissingInput Note (Why/Fix per AC1); explicit --junit path missing is blocking so render "Missing:" naming that path.
+Next: Neo applies W1-W6 (CIN wording), Mouse/Morpheus CIN-0.3.
+
+## CIN-6.3 live user test (done, 2026-12-23): APPROVE
+- Ran 9 probes in scratchpad throwaway projects (u3, u3b), project-owned pytest, no VIA-run tests. All Missing:/Note: blocks carry Why and Fix; web missing_inputs equals CLI text.
+- Non-blocking nits (not new features): N1 `via coverage report` on an empty index prints `Error: ... Run via coverage run first ... --cov-branch` AND then `Missing:`; two headlines for one fact, and the Error line points to VIA-run tests with a different command than the Fix line. N2 corrupt data file Missing text is cut mid-path with `...` (reason unreadable). N3 partial import (1 of 3) warns at import but `report`/web stay silent below the 50% threshold (by design, but unannounced).
+- Next: Mouse marks CIN-6.3 done; CIN-6.4 retrospective.

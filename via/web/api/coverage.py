@@ -23,6 +23,7 @@ import os
 from statistics import mean, pstdev
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 
+from via.core.missing_inputs import index_missing_inputs
 from via.db.store import test_runner_for_language
 
 if TYPE_CHECKING:
@@ -204,9 +205,18 @@ def build_coverage_hierarchy(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def get_coverage_hierarchy(db_store: "DatabaseStore") -> Dict[str, Any]:
-    """Build the coverage-intensity hierarchy tree from the live index."""
+    """Build the coverage-intensity hierarchy tree from the live index.
+
+    When the index lacks per-test coverage or test results, the tree also carries
+    `missing_inputs` (the CLI's guidance, via the shared builder). The key is absent
+    when nothing is missing, so a complete index returns the same payload as before.
+    """
     rows = db_store.get_symbol_coverage_counts()
-    return build_coverage_hierarchy(rows)
+    tree = build_coverage_hierarchy(rows)
+    missing = index_missing_inputs(db_store)
+    if missing:
+        tree['missing_inputs'] = [item.to_dict() for item in missing]
+    return tree
 
 
 _MOCK_CONSTRUCTORS = frozenset({

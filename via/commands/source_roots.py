@@ -259,11 +259,10 @@ AGENT_TOOL_DIRS = frozenset({
     '.windsurf', '.aider', '.roo', '.cline', '.kiro',
 })
 # via's own Vitest harness (shipped in via/data/js); matched by basename at any depth so it is excluded wherever
-# the package is vendored. `js_runner.SETUP_NAME`/`WRAPPER_NAME` import these (one definition).
+# the package is vendored. `js_runner.SETUP_NAME` imports the setup name (one definition).
 HARNESS_SETUP_NAME = 'via_vitest_setup.mjs'
-HARNESS_WRAPPER_NAME = 'vitest.via.config.mjs'
 HARNESS_RANGES_NAME = 'via_v8_ranges.mjs'
-TOOL_HARNESS_FILES = frozenset({HARNESS_SETUP_NAME, HARNESS_WRAPPER_NAME, HARNESS_RANGES_NAME})
+TOOL_HARNESS_FILES = frozenset({HARNESS_SETUP_NAME, HARNESS_RANGES_NAME})
 MAX_PATTERNS = 64
 MAX_PATTERN_LENGTH = 256
 MAX_TSCONFIG_BYTES = 256 * 1024
@@ -604,22 +603,16 @@ def tsconfig_roots(project_root: str, js_dir: str = '') -> tuple[list[str], list
 def resolve_js_roots(
     project_root: str,
     explicit: list[str] | None = None,
-    coverage_include: object = None,
     discover: Callable[[str], DiscoveryResult] = discover_js_roots_ex,
     js_dir: str = '',
 ) -> JsRootsResolution:
-    """Choose JS roots: `--js-source` > vitest `coverage.include` > tsconfig `include` > index > whole project.
+    """Choose JS roots: `--js-source` > tsconfig `include` > index > whole project.
 
-    *js_dir* is the project-relative directory of the JS project (`''` for the project root);
-    `coverage.include` patterns are relative to it.
+    *js_dir* is the project-relative directory of the JS project (`''` for the project root).
     """
     if explicit:
         return JsRootsResolution(explicit, '--js-source', whole_project=explicit == [WHOLE_PROJECT])
     notes: list[str] = []
-    roots, more = parse_include_patterns(coverage_include, project_root, base=js_dir)
-    notes += more
-    if roots:
-        return JsRootsResolution(roots, 'vitest coverage.include', notes=notes)
     roots, more = tsconfig_roots(project_root, js_dir)
     notes += more
     if roots:

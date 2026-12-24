@@ -464,7 +464,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     #coverage-heatmap-svg { background: #fff; border-radius: 10px; padding: 8px; }
     #coverage-heatmap-svg svg { width: 100%; height: auto; display: block; }
     #coverage-heatmap-svg .node-outlier rect { stroke: #202124; stroke-width: 2px; stroke-dasharray: 3,2; }
-    #coverage-heatmap-fallback {
+    #coverage-guidance { margin-bottom: 12px; }
+    #coverage-heatmap-fallback, #coverage-guidance {
       display: none;
       background: var(--md-sys-color-surface-variant);
       padding: 16px;
@@ -777,6 +778,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <span class="legend-swatch" id="legend-high"></span><span>Hotspot (300%+)</span>
       <span class="legend-outlier-swatch"></span><span>Outlier (unusual vs. peers)</span>
     </div>
+    <pre id="coverage-guidance" style="display:none"></pre>
     <div id="coverage-heatmap-svg"></div>
     <pre id="coverage-heatmap-fallback" style="display:none"></pre>
     <div id="coverage-symbol-detail" style="display:none"></div>

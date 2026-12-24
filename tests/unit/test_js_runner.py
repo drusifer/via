@@ -12,6 +12,7 @@ import pytest
 
 from tests.coverage_projects import NODE_AVAILABLE
 from via.commands import js_runner
+from via.commands.capture_install import vitest_flags
 from via.commands.js_runner import (
     InvalidJsArg,
     JsDetection,
@@ -118,7 +119,6 @@ def test_vitest_config_without_package_json_is_intent(tmp_path, name):
     detection = detect_javascript(tmp_path)
 
     assert detection.vitest_intent is True
-    assert detection.user_config == os.path.realpath(tmp_path / name)
 
 
 @pytest.mark.parametrize("framework", ["jest", "mocha"])
@@ -305,33 +305,27 @@ def test_module_spawns_only_the_version_probe_and_the_vitest_argv():
 
 # --- argv, env, --js-arg (C2, C3, C4) -----------------------------------------------------------
 
-def test_argv_is_run_subcommand_with_wrapper_config_first(tmp_path):
+def test_argv_is_run_subcommand_with_the_task_flags_and_no_config(tmp_path):
     tooling = JsTooling("/usr/bin/node", "/p/node_modules/vitest/vitest.mjs")
 
-    argv = build_argv(tooling, tmp_path / "w.mjs", ["tests/a.test.js", "--bail"])
+    argv = build_argv(tooling, tmp_path, ["tests/a.test.js", "--bail"])
 
-    assert argv == [
-        "/usr/bin/node", "/p/node_modules/vitest/vitest.mjs", "run", "--config", str(tmp_path / "w.mjs"),
-        "tests/a.test.js", "--bail",
-    ]
+    assert argv[:3] == ["/usr/bin/node", "/p/node_modules/vitest/vitest.mjs", "run"]
+    assert argv[3:-2] == list(vitest_flags(str(tmp_path / "results.json")))
+    assert argv[-2:] == ["tests/a.test.js", "--bail"]
+    assert "--config" not in argv
 
 
 def test_env_adds_only_via_variables_and_drops_stale_ones(tmp_path, monkeypatch):
-    monkeypatch.setenv("VIA_JS_ROOTS", "stale")
+    monkeypatch.setenv("VIA_JS_OUT", "stale")
+    monkeypatch.setenv("VIA_CAPTURE", "0")
     monkeypatch.setenv("SOME_SECRET", "s3cret")
     before = dict(os.environ)
 
-    env = build_env(tmp_path, None, None)
+    env = build_env(tmp_path)
 
-    assert {k: v for k, v in env.items() if k not in before} == {"VIA_JS_OUT": str(tmp_path)}
-    assert "VIA_JS_ROOTS" not in env and "VIA_USER_CONFIG" not in env
-    assert {k: v for k, v in env.items() if k != "VIA_JS_OUT"} == {
-        k: v for k, v in before.items() if k != "VIA_JS_ROOTS"
-    }
-    with_all = build_env(tmp_path, ["src"], "/p/vitest.config.ts")
-    assert with_all["VIA_JS_ROOTS"] == '["src"]'
-    assert with_all["VIA_USER_CONFIG"] == "/p/vitest.config.ts"
-    assert {k: v for k, v in with_all.items() if not k.startswith("VIA_")} == {
+    assert env["VIA_CAPTURE"] == "1" and env["VIA_JS_OUT"] == str(tmp_path)
+    assert {k: v for k, v in env.items() if not k.startswith("VIA_")} == {
         k: v for k, v in before.items() if not k.startswith("VIA_")
     }
 
@@ -398,22 +392,21 @@ def test_run_uses_argv_list_run_subcommand_and_expected_env(tmp_path, monkeypatc
 
     monkeypatch.setattr(js_runner.subprocess, "Popen", spy)
 
-    result = run_vitest(root, _plan(root), ["--bail"], explicit_roots=["src"])
+    result = run_vitest(root, _plan(root), ["--bail"])
 
     assert result.ok and result.tests_ran == 2 and result.worker_files == 1
     assert isinstance(seen["argv"], list)
     assert seen["kwargs"]["shell"] is False and seen["kwargs"]["start_new_session"] is True
-    assert seen["argv"][0].endswith("node") and seen["argv"][2:4] == ["run", "--config"]
-    assert seen["argv"][4] == str(root / ".via" / "js" / "vitest.via.config.mjs")
+    assert seen["argv"][0].endswith("node") and seen["argv"][2] == "run" and "--config" not in seen["argv"]
+    assert seen["argv"][3:-1] == list(vitest_flags(str(root / ".via" / "js" / "results.json")))
     assert seen["argv"][-1] == "--bail"
     child = json.loads((root / ".via" / "js" / "fake-run.json").read_text())
     assert child["argv"][0] == "run"
     child_env = child["env"]
-    added = {k for k in child_env if k not in before}
-    assert added <= {"VIA_JS_OUT", "VIA_JS_ROOTS", "VIA_USER_CONFIG"}
+    added = {k for k in child_env if k not in before and not k.startswith("__MISE")}  # a mise `node` shim adds its own
+    assert added <= {"VIA_JS_OUT", "VIA_CAPTURE"}
     assert child_env["VIA_JS_OUT"] == str(root / ".via" / "js")
-    assert child_env["VIA_JS_ROOTS"] == '["src"]'
-    assert child_env["VIA_USER_CONFIG"] == os.path.realpath(root / "vitest.config.js")
+    assert child_env["VIA_CAPTURE"] == "1"
     assert child_env["CANARY_SECRET"] == "canary-value"  # inherited, never copied into artifacts
     assert not any("canary-value" in p.read_text() for p in (root / ".via" / "js").rglob("*.json")
                    if p.name != "fake-run.json")
@@ -570,20 +563,30 @@ def test_a_detached_sleeper_does_not_survive_a_timeout(tmp_path, monkeypatch):
 
 # --- workspace (C6, C7, C12) --------------------------------------------------------------------
 
-def test_prepare_workspace_regenerates_setup_and_wrapper_every_run(tmp_path):
+def test_prepare_workspace_empties_cov_and_results_but_never_copies_files(tmp_path):
     js_dir = prepare_workspace(tmp_path)
     setup = js_dir / js_runner.SETUP_NAME
-    setup.write_text("// tampered\n")
+    setup.write_text("// the owner's installed copy\n")
     stale = js_dir / "cov" / "1-aa.json"
     stale.write_text("{}")
     (js_dir / "results.json").write_text("{}")
 
     prepare_workspace(tmp_path)
 
-    assert setup.read_bytes() == (js_runner.DATA_DIR / js_runner.SETUP_NAME).read_bytes()
+    assert setup.read_text() == "// the owner's installed copy\n"
     assert not stale.exists() and not (js_dir / "results.json").exists()
-    assert oct(os.stat(setup).st_mode & 0o777) == "0o600"
+    assert sorted(p.name for p in js_dir.iterdir()) == ["cov", js_runner.SETUP_NAME]
     assert oct(os.stat(js_dir).st_mode & 0o777) == "0o700"
+
+
+def test_setup_installed_needs_a_regular_file(tmp_path):
+    assert not js_runner.setup_installed(tmp_path)
+    js_dir = prepare_workspace(tmp_path)
+    (js_dir / js_runner.SETUP_NAME).symlink_to(tmp_path)
+    assert not js_runner.setup_installed(tmp_path)
+    (js_dir / js_runner.SETUP_NAME).unlink()
+    (js_dir / js_runner.SETUP_NAME).write_text("//")
+    assert js_runner.setup_installed(tmp_path)
 
 
 def test_symlinked_js_dir_is_refused_and_victim_untouched(tmp_path):
@@ -613,13 +616,12 @@ def test_symlinked_via_dir_is_refused(tmp_path):
     assert list(victim_dir.iterdir()) == []
 
 
-@pytest.mark.parametrize("name", ["vitest.via.config.mjs", "via_vitest_setup.mjs", "results.json", "roots.json"])
-def test_planted_symlink_at_a_generated_name_is_refused(tmp_path, name):
+def test_planted_symlink_at_the_results_name_is_refused(tmp_path):
     project = tmp_path / "p"
     (project / ".via" / "js").mkdir(parents=True)
     victim = tmp_path / "victim"
     victim.write_text("keep")
-    (project / ".via" / "js" / name).symlink_to(victim)
+    (project / ".via" / "js" / "results.json").symlink_to(victim)
 
     with pytest.raises(UnsafePathError):
         prepare_workspace(project)

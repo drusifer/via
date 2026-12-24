@@ -284,6 +284,20 @@ def test_coverage_safety_net_detects_newly_uncovered_regression_and_is_idempoten
     assert syms_by_key[beta_key] == []
 
 
+def test_only_assert_underscore_and_assert_camel_calls_count_as_assertions(tmp_path):
+    from via.commands.coverage_report import _analyze_test_file_ast
+
+    tf = tmp_path / "test_names.py"
+    tf.write_text(
+        "class T:\n"
+        "    def test_unittest(self):\n        self.assertEqual(1, 1)\n"
+        "    def test_lookalikes(self):\n        assertion_helper(1)\n        asserted()\n"
+    )
+    info = _analyze_test_file_ast(str(tf))
+    assert info[("T", "test_unittest")][0] == 1
+    assert info[("T", "test_lookalikes")][0] == 0 and "no-asserts" in info[("T", "test_lookalikes")][1]
+
+
 def test_ast_assertion_smell_detection_catches_false_greens_without_flagging_helpers(tmp_path):
     from via.commands.coverage_report import _analyze_test_file_ast
 

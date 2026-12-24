@@ -76,6 +76,7 @@ Run Vitest once for the whole project. `via` generates `.via/js/vitest.via.confi
 - Requires `pool: forks`; `isolate: false` and `vmThreads` are unsupported, so the wrapper forces isolation and warns when it overrides the user's setting.
 - Question OQ-8 resolved: STORY-VIA-290 (assertion analysis) stays in the sprint because the expensive branch of OQ-1 did not materialise.
 - The Python side stays free of V8 detail; the only contract is the JSON line-set artefact.
+- Superseded by BKL-CAPTURE-1 (CAP-2.1): the generated wrapper config, the per-run copy of the setup file, `config.json`, `roots.json`/`VIA_JS_ROOTS` and the `SHA256SUMS` pins are gone. `via install` writes the setup file once into `.via/js`, the owner lists it in `setupFiles`, and `VIA_CAPTURE=1` (set by the `via:vitest` task and by `via coverage run`) turns capture on; the trust boundary is the installed via version.
 
 ### Amendment A1 (2026-12-16): overhead budget is per-test
 

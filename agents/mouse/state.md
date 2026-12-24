@@ -21,6 +21,7 @@
 - **Validation:** The exact-ID Morpheus and Neo handoff packages render. `git diff --check -- task.md` passes. No tests, builds or commits performed by Mouse.
 
 ## Next Steps
+0. Sprint Coverage Inputs (CIN-0.1..CIN-6.6) planned 2026-12-22 in task.md; story doc docs/sprints/USER_STORIES_COVERAGE_INPUTS.md. Gate order: Smith CIN-0.2, Morpheus CIN-0.3, then Neo CIN-1.1 (adopt the uncommitted importer). Do not commit. Board stays legacy because PWC/TQC work is still open.
 1. Reconcile Switch's PWC-DEP.1 remediation after both audits and affected checks pass. Route Tank's PWC-13.1 recheck and keep Phase 14 gated until it clears.
 2. Preserve the canonical report and independent QA, security, architecture, user acceptance and documentation evidence. The earlier PWC-13.2/PWC-13.3 and all correction verdicts are recorded.
 3. Serialize browser runs around port 18765 and the shared scratch database. Preserve the last complete inventory across partial or rejected capture. Keep typed assertion evidence during coverage refresh.

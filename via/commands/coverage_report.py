@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from collections import defaultdict
@@ -21,10 +22,10 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import coverage
 
-from .coverage_metrics import classify_test as _classify_test
 from coverage.results import Numbers
 
 from via.commands import coverage_history
+from via.commands.coverage_inputs import SHARED_RUN
 from via.commands.source_roots import (
     ALWAYS_EXCLUDED_SEGMENTS,
     is_excluded_path,
@@ -234,7 +235,7 @@ def _record_call_check(
     node: ast.Call, helpers: Set[str], state: Dict[str, Any], in_cf: bool
 ) -> None:
     name = _call_name(node)
-    if name in _ASSERT_CALL_NAMES or name.startswith('assert_') or name in helpers:
+    if name in _ASSERT_CALL_NAMES or re.match(r'assert(_|[A-Z])', name) or name in helpers:  # `assert_x` and unittest's `assertEqual`, not `assertion_x`
         state['total'] += 1
         if not in_cf:
             state['top'] += 1
@@ -331,18 +332,22 @@ def _analyze_test_file_ast(
     file_helpers, class_helpers = _collect_assert_helpers(tree)
     mod_fx, cls_fx = _collect_fixture_graph(tree)
     info: Dict[Tuple[Optional[str], str], Tuple[int, List[str], str, Set[str]]] = {}
+    defs = (ast.FunctionDef, ast.AsyncFunctionDef)
+    # A unittest shared run is marked by name: `setUpModule` for the file, `<Class>.setUpClass` for a class.
+    module_run = {'setUpModule'} if any(isinstance(s, defs) and s.name == 'setUpModule' for s in tree.body) else set()
     for stmt in tree.body:
-        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(stmt, defs):
             cnt, smells, detail = _inspect_test_ast(stmt, file_helpers)
-            shared = _resolve_shared_fixtures(_param_names(stmt), mod_fx)
+            shared = _resolve_shared_fixtures(_param_names(stmt), mod_fx) | module_run
             info[(None, stmt.name)] = (cnt, smells, detail, shared)
         elif isinstance(stmt, ast.ClassDef):
             helpers = file_helpers | class_helpers[stmt.name]
             fixtures = {**mod_fx, **cls_fx[stmt.name]}
+            class_run = {f'{stmt.name}.setUpClass'} if any(isinstance(i, defs) and i.name == 'setUpClass' for i in stmt.body) else set()
             for item in stmt.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if isinstance(item, defs):
                     cnt, smells, detail = _inspect_test_ast(item, helpers)
-                    shared = _resolve_shared_fixtures(_param_names(item), fixtures)
+                    shared = _resolve_shared_fixtures(_param_names(item), fixtures) | module_run | class_run
                     info[(stmt.name, item.name)] = (cnt, smells, detail, shared)
     return info
 
@@ -356,6 +361,8 @@ def _lookup_test_ast_info(
     if parsed is None:
         return None, [], '', set()
     rel_path, class_name, func_name = parsed
+    if test_id.endswith(f'::{SHARED_RUN}'):  # the group row owns its class's (or module's) shared run
+        return None, [], '', {f'{class_name}.setUpClass' if class_name else 'setUpModule'}
     resolved = _resolve_under_root(index_root, rel_path)
     if resolved is None or not os.path.isfile(resolved):
         return None, [], '', set()
@@ -380,6 +387,8 @@ def _resolve_shared_fixture_attribution(
             continue
         tfile = tid.split('::', 1)[0]
         for fx in ast_by_tid[tid][3]:
+            if fx.endswith(('.setUpClass', 'setUpModule')) and not tid.endswith(f'::{SHARED_RUN}'):
+                continue  # a member never owns its shared run: only the group row does
             prev = best_owner.get((tfile, fx))
             if prev is None or cov > prev[1]:
                 best_owner[(tfile, fx)] = (tid, cov)
@@ -400,7 +409,10 @@ def _resolve_shared_fixture_attribution(
         if matches:
             fx, (owner_tid, owner_cov) = max(matches, key=lambda item: item[1][1])
             owner_short = owner_tid.split('::', 1)[-1]
-            attributed[tid] = f"{fx} → {owner_short} ({owner_cov} syms)"
+            if owner_tid.endswith(f'::{SHARED_RUN}'):
+                attributed[tid] = f"shared run: {owner_short} ({owner_cov} syms)"
+            else:
+                attributed[tid] = f"{fx} → {owner_short} ({owner_cov} syms)"
     return attributed
 
 
@@ -789,6 +801,11 @@ def generate_coverage_report(
         current_summary: Dict[str, Any] = {}
         with DatabaseStore(str(db_path), str(root)) as store:
             store.initialize_schema()
+            if run_info is None:  # the managed pipeline already accounts for what it ran
+                from via.core.missing_inputs import index_missing_inputs
+
+                for missing in index_missing_inputs(store):
+                    print(missing.render())
             payload = build_unified_quality_data(
                 store,
                 branch_data_file=resolved_cov,

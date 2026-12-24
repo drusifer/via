@@ -278,7 +278,7 @@ def test_refresh_and_reindex_preserve_typed_edges_and_durable_association(repo, 
                   "last_run_at": "2026-12-21T20:00:00", "evidence_complete": True, "expected_failure": False,
                   "evidence_revisions": capture_requirement_revisions(str(root), "pytest")},
     }))
-    monkeypatch.setattr(coverage, "_covered_lines_by_test", lambda path: {})
+    monkeypatch.setattr(coverage, "_covered_lines_by_test", lambda path, groups: {PY_TEST: {}})  # a context with no lines; empty data is rejected
     assert coverage.import_contexts(str(root), str(artifact)) == 0
     assert store.get_symbol_id(PY_TEST, "test", "<test>", None) == symbol
     assert {row[0] for row in store.conn.execute("SELECT id FROM symbol_references")} == {typed}
@@ -340,7 +340,7 @@ def test_pytest_records_start_revision_and_does_not_attest_a_filtered_session(re
         assert data["evidence_revisions"] != capture_requirement_revisions(str(root), "pytest")
     artifact = root / ".coverage"
     artifact.write_bytes(b"fixture")
-    monkeypatch.setattr(coverage, "_covered_lines_by_test", lambda path: {})
+    monkeypatch.setattr(coverage, "_covered_lines_by_test", lambda path, groups: {PY_TEST: {}})  # a context with no lines; empty data is rejected
     assert coverage.import_contexts(str(root), str(artifact)) == 0
     assert _requirements(store)["query-run-control"]["status"] == "not-run"
 
@@ -354,7 +354,7 @@ def test_standalone_import_does_not_attest_fabricated_pytest_metadata(repo, monk
                   "evidence_complete": True, "expected_failure": False, "evidence_capture_id": "fabricated",
                   "evidence_revisions": capture_requirement_revisions(str(root), "pytest")},
     }))
-    monkeypatch.setattr(coverage, "_covered_lines_by_test", lambda path: {})
+    monkeypatch.setattr(coverage, "_covered_lines_by_test", lambda path, groups: {PY_TEST: {}})  # a context with no lines; empty data is rejected
     assert coverage.import_contexts(str(root), str(artifact)) == 0
     assert store.get_test_run(PY_TEST, include_details=True)["details"] is None
     assert store.get_test_run(PY_TEST)["status"] == "pass"
