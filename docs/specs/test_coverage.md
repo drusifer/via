@@ -1,6 +1,6 @@
 # Test Coverage & Quality Visualization
 
-TL;DR: Run your pytest and Vitest tests with per-test coverage, then `via coverage import-contexts` and `via coverage report` for one HTML report. Playwright results import from `.via/js/playwright.json`. Use Coverage to inspect indexed symbols and the tests that cover them. Query execution links with `-Vcovered-by` or browse the web UI's Coverage view.
+TL;DR: Run your pytest and Vitest tests with per-test coverage, then `via coverage report` for one HTML report. Playwright results import from `.via/js/playwright.json`. Use Coverage to inspect indexed symbols and the tests that cover them. Query execution links with `-Vcovered-by` or browse the web UI's Coverage view.
 
 ## Table of Contents
 
@@ -25,19 +25,18 @@ VIA never runs your tests. You run them the way your project needs, with per-tes
 via install                                   # once: Python source root and the Vitest capture setup
 pytest --cov=<pkg> --cov-branch --cov-context=test --junitxml=junit.xml
 task via:vitest                               # JavaScript, when the project has Vitest
-via coverage import-contexts .coverage --junit junit.xml
 via coverage report -o coverage/via-test-quality-report.html
 ```
 
-`via coverage report` first brings the index in line with the files on disk (the same pass as `via index .`), so deleted files and removed symbols never reach the report. Index runs never queue: a `via index` or report refresh that finds another run in progress, or one that finished less than 30 seconds ago, does nothing, prints `Index is already fresh` and exits 0. Delete `.via/index.db` (or run `via index --force`) to rebuild at once. `via index .` does the same on its own: it removes files that no longer exist or are newly excluded and re-parses any file whose size or modification time changed.
+`via coverage report` is the only step after your tests. It re-indexes first (the same pass as `via index .`, so contexts map onto current symbols and deleted files and removed symbols never reach the report), imports what your runs wrote, and writes the report. Name the Python data with `--coverage-file PATH` and the JUnit XML with `--junit PATH` when they are not at the default locations. Index runs never queue: a `via index` or report refresh that finds another run in progress, or one that finished less than 30 seconds ago, does nothing, prints `Index is already fresh` and exits 0. Delete `.via/index.db` (or run `via index --force`) to rebuild at once. `via index .` does the same on its own: it removes files that no longer exist or are newly excluded and re-parses any file whose size or modification time changed.
 
-**Trust model.** Only your own test runs execute project code. VIA treats runner output and `.via/` and `.coverage*` artifacts as untrusted input. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never launch the test runners. The generated HTML report is a data artifact.
+**Trust model.** Only your own test runs execute project code. VIA treats runner output and `.via/` and `.coverage*` artifacts as untrusted input. `via index`, `query`, `serve` and `coverage report` never launch the test runners. The generated HTML report is a data artifact.
 
-**What is imported.** `import-contexts` reads the Python `.coverage` file (or `coverage json --show-contexts` output) and an optional JUnit XML report, the Vitest data under `.via/js`, and Playwright results from `.via/js/playwright.json`, then prints what is missing. Set `COVERAGE_CORE=ctrace` when you run pytest yourself: the default `sysmon` core can silently record only some tests' contexts.
+**What is imported.** `coverage report` reads the Python `.coverage` file (or `coverage json --show-contexts` output) and an optional JUnit XML report, the Vitest data under `.via/js`, and Playwright results from `.via/js/playwright.json`, then prints what is missing. Set `COVERAGE_CORE=ctrace` when you run pytest yourself: the default `sysmon` core can silently record only some tests' contexts.
 
 ### Adding Playwright to the report
 
-Run Playwright in your project with its JSON reporter and write the report to `.via/js/playwright.json` (for example `PLAYWRIGHT_JSON_OUTPUT_FILE=.via/js/playwright.json npx playwright test --reporter=json`). `via coverage import-contexts` then imports outcomes, durations and attempt details into the same results table as pytest and Vitest. Use **Runner** to find browser results or **Language** to find Python or JavaScript results. Result-only rows display **Not collected** for code coverage and stay out of code coverage classification. An unusable report is printed as a Note and nothing is imported.
+Run Playwright in your project with its JSON reporter and write the report to `.via/js/playwright.json` (for example `PLAYWRIGHT_JSON_OUTPUT_FILE=.via/js/playwright.json npx playwright test --reporter=json`). `via coverage report` then imports outcomes, durations and attempt details into the same results table as pytest and Vitest. Use **Runner** to find browser results or **Language** to find Python or JavaScript results. Result-only rows display **Not collected** for code coverage and stay out of code coverage classification. An unusable report is printed as a Note and nothing is imported.
 
 ### Reading the Coverage section
 
@@ -126,20 +125,19 @@ isolation is needed even for large suites.
 make test-coverage
 ```
 
-This is a three-step pipeline (see `Makefile`):
+This is two steps (see `Taskfile.yml`):
 
 ```bash
 pytest --cov=via --cov-branch --cov-context=test -v tests/
-via coverage import-contexts .coverage
 via coverage report -o coverage/via-test-quality-report.html
 ```
 
-- `import-contexts` reads `.coverage` (including per-test subprocess coverage via `coverage.py`'s `patch = ["subprocess"]` and `conftest.py` context propagation), replaces stale `covered-by` edges and `test_runs` rows cleanly, and matches only executable body lines (skipping import-time `def`/`class` headers).
-- Set `COVERAGE_CORE=ctrace` (or `[run] core = ctrace`) when you run pytest yourself. The default `sysmon` core can silently record only some tests' contexts. `import-contexts` validates its inputs: if the results list tests that ran but the coverage file has no context for them, it names how many and how to record them. It never judges how much code is covered.
-- Re-running `import-contexts` without a JUnit report replaces the earlier status and duration rows and prints a Note with how many were removed; add `--junit PATH` to restore them.
+- The import inside `coverage report` reads `.coverage` (including per-test subprocess coverage via `coverage.py`'s `patch = ["subprocess"]` and `conftest.py` context propagation), replaces stale `covered-by` edges and `test_runs` rows cleanly, and matches only executable body lines (skipping import-time `def`/`class` headers).
+- Set `COVERAGE_CORE=ctrace` (or `[run] core = ctrace`) when you run pytest yourself. The default `sysmon` core can silently record only some tests' contexts. `coverage report` validates its inputs: if the results list tests that ran but the coverage file has no context for them, it names how many and how to record them. It never judges how much code is covered.
+- Re-running `coverage report` without a JUnit report replaces the earlier status and duration rows and prints a Note with how many were removed; add `--junit PATH` to restore them.
 - `via coverage report` writes a self-contained HTML **Test Quality Report** (`coverage/via-test-quality-report.html` by default, configurable via `-o`, `--slow-threshold`, and `--coverage-file`). When supplying Python coverage data, use branch collection (`--cov-branch` or `branch = true`) for Python's native diagnostics. Current code coverage, audit flags, and comparisons use the shared symbol measurement described above.
 
-`import-contexts` reads the coverage.py data file (`.coverage` by default)
+The import step of `coverage report` reads the coverage.py data file (`.coverage` by default, or `--coverage-file`)
 and:
 - Links every covered symbol to a synthetic `test` symbol per test id via
   the `covered-by` relationship (many-to-many — a symbol can be covered by
@@ -154,13 +152,13 @@ and:
   test, or one that only asserts on a shared class fixture) is not an error. There is no percentage and no
   pass/fail judgment of coverage.
 
-Re-running `import-contexts` replaces the prior pytest per-test data. Each
+Re-running `coverage report` replaces the prior pytest per-test data. Each
 `covered-by` relationship identifies the specific test that exercised the symbol.
 
 ### Files the project must produce
 
 VIA never runs your tests for an import. The project runs them (its own Task, make or CI), and VIA reads the
-standard files they produce. If one is missing, `import-contexts` names it and says how to produce it. VIA
+standard files they produce. If one is missing, `coverage report` names it and says how to produce it. VIA
 validates its inputs; it does not judge how much is covered.
 
 - **Python:** `.coverage` (or `coverage.json`) from `pytest --cov=<pkg> --cov-context=test` with
@@ -182,7 +180,7 @@ validates its inputs; it does not judge how much is covered.
   Run `via install` once (coverage is the default target). It regenerates `.via/js/via_vitest_setup.mjs`,
   `via_v8_ranges.mjs` and `Taskfile.via.yml` (tasks `via:pytest`, `via:vitest`, `via:playwright`), and adds one
   `includes:` entry to an existing `Taskfile.yml`. Add `setupFiles: ['./.via/js/via_vitest_setup.mjs']` to your
-  Vitest config once. `import-contexts` then imports Python, Vitest and Playwright in one run.
+  Vitest config once. `coverage report` then imports Python, Vitest and Playwright in one run.
 
 ## Querying Coverage
 

@@ -326,3 +326,104 @@ def test_cli_coverage_report_refreshes_a_stale_index(tmp_path):
     assert "doomed" not in names
     assert "beta" not in names
     assert "alpha" in names
+
+
+def _write_coverage_and_junit(tmp_path, src, lines):
+    """What the project's own test run leaves behind: `.coverage` with one per-test context, and junit.xml."""
+    cov = coverage.CoverageData(basename=str(tmp_path / ".coverage"))
+    cov.set_context("tests/test_app.py::test_fast_alpha")
+    cov.add_lines({str(src): lines})
+    cov.write()
+    write_junit(tmp_path / "junit.xml", {
+        "tests/test_app.py::test_fast_alpha": {
+            "status": "pass", "duration_seconds": 0.01, "last_run_at": "2026-11-25T00:00:00",
+        },
+    })
+
+
+def _covered_symbols(tmp_path):
+    with sqlite3.connect(tmp_path / ".via" / "index.db") as conn:
+        return {row[0] for row in conn.execute(
+            "SELECT s.symbol_name FROM symbol_references r JOIN symbols s ON s.id = r.from_symbol_id "
+            "WHERE r.reference_type = 'covered-by'")}
+
+
+def test_report_alone_imports_what_the_tests_wrote_and_writes_the_report(tmp_path):
+    src = _seed_project(tmp_path)
+    _write_coverage_and_junit(tmp_path, src, {1, 2, 3})
+    out = tmp_path / "out" / "quality.html"
+
+    result = _run(tmp_path, "coverage", "report", "-o", str(out))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Imported per-test covered-by relationships" in result.stdout
+    assert out.is_file() and "test_fast_alpha" in out.read_text(encoding="utf-8")
+    assert "alpha" in _covered_symbols(tmp_path)
+
+
+def test_report_reindexes_before_it_imports(tmp_path):
+    """Code added after the last index is in the index by the time the contexts are mapped onto symbols."""
+    src = _seed_project(tmp_path)
+    src.write_text(src.read_text() + "\ndef gamma():\n    return 4\n")  # lines 9-10, new since the index
+    with sqlite3.connect(tmp_path / ".via" / "index.db") as conn:  # the index ran seconds ago; age it past the fresh window
+        conn.execute("UPDATE metadata SET value = '0' WHERE key = 'last_index_finished'")
+    _write_coverage_and_junit(tmp_path, src, {10})
+
+    result = _run(tmp_path, "coverage", "report", "-o", str(tmp_path / "quality.html"))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "gamma" in _covered_symbols(tmp_path)
+
+
+def test_report_with_nothing_to_import_names_what_is_missing_and_fails(tmp_path):
+    _seed_project(tmp_path)
+
+    result = _run(tmp_path, "coverage", "report", "-o", str(tmp_path / "quality.html"))
+
+    assert result.returncode != 0
+    assert "no coverage file found; looked for .coverage, coverage.json" in result.stdout
+    assert not (tmp_path / "quality.html").exists()
+
+
+def test_a_repeat_report_with_unchanged_inputs_skips_the_import(tmp_path):
+    src = _seed_project(tmp_path)
+    _write_coverage_and_junit(tmp_path, src, {1, 2, 3})
+    out = ["-o", str(tmp_path / "quality.html")]
+    assert "Imported per-test covered-by relationships" in _run(tmp_path, "coverage", "report", *out).stdout
+
+    repeat = _run(tmp_path, "coverage", "report", *out)
+
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert "Imports are up to date" in repeat.stdout
+    assert "Imported per-test covered-by relationships" not in repeat.stdout
+    assert "alpha" in _covered_symbols(tmp_path)  # the earlier import is still there
+
+
+def test_new_test_results_are_imported_again(tmp_path):
+    src = _seed_project(tmp_path)
+    _write_coverage_and_junit(tmp_path, src, {1, 2, 3})
+    out = ["-o", str(tmp_path / "quality.html")]
+    _run(tmp_path, "coverage", "report", *out)
+    (tmp_path / ".coverage").unlink()
+    _write_coverage_and_junit(tmp_path, src, {6, 7})  # a new run: beta only
+
+    result = _run(tmp_path, "coverage", "report", *out)
+
+    assert "Imported per-test covered-by relationships" in result.stdout
+    assert _covered_symbols(tmp_path) == {"beta"}
+
+
+def test_a_reindexed_source_file_is_imported_again(tmp_path):
+    """Re-indexing a changed file drops its covered-by edges, so identical inputs still need an import."""
+    src = _seed_project(tmp_path)
+    _write_coverage_and_junit(tmp_path, src, {1, 2, 3})
+    out = ["-o", str(tmp_path / "quality.html")]
+    _run(tmp_path, "coverage", "report", *out)
+    src.write_text(src.read_text() + "\n# touched\n")
+    with sqlite3.connect(tmp_path / ".via" / "index.db") as conn:
+        conn.execute("UPDATE metadata SET value = '0' WHERE key = 'last_index_finished'")
+
+    result = _run(tmp_path, "coverage", "report", *out)
+
+    assert "Imported per-test covered-by relationships" in result.stdout
+    assert "alpha" in _covered_symbols(tmp_path)

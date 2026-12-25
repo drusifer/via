@@ -97,7 +97,7 @@ describe('common coverage report', () => {
     expect(r.$('#coverage-test-lookup')).toBeTruthy();
     expect(r.text('#agent-instructions')).toContain('comparable source inventories');
     expect(r.text('#agent-instructions')).toContain('Apply Merge Test Method to a contained pair');
-    expect(r.text('#agent-instructions')).toContain('via coverage import-contexts');
+    expect(r.text('#agent-instructions')).toContain('via coverage report');
     expect(r.$('#files-tbody').closest('.card').querySelector('.section-head .meta').textContent)
       .toBe('Top 25 files by summed per-test duration');
     expect(r.$('#overlap-note').hidden).toBe(true);
@@ -284,6 +284,18 @@ describe('slow + low coverage zone', () => {
     expect(zones(r).map(zone => zone.dataset.zone).sort()).toEqual(['Vitest', 'pytest']);
     expect(r.text('#scatter-box')).toContain('slow + low coverage (≥0.1s)');
     expect(r.text('#scatter-box')).toContain('slow + low coverage (≥0.5s)');
+  });
+
+  it('labels the log duration axis so the slow threshold can be read off it', () => {
+    const r = mount(withScatter(undefined, [{ runner: 'pytest', roots: ['app'], status: 'measured', threshold: 0.5 }]));
+    const labels = r.$$('#scatter-box text[data-tick]').map(label => label.textContent);
+
+    expect(labels.length).toBeGreaterThanOrEqual(3);
+    expect(labels).toContain('1s');
+    expect(labels).toContain('10ms');
+    const places = r.$$('#scatter-box text[data-tick]').map(label => Number(label.getAttribute('x')));
+    expect([...places].sort((a, b) => a - b)).toEqual(places);  // left to right, increasing
+    expect(Math.max(...places)).toBeLessThanOrEqual(690);        // inside the plot
   });
 
   it('merges runners that share a threshold into one zone', () => {

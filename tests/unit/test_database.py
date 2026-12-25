@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from via.db.schema import SCHEMA_VERSION
-from via.db.store import DatabaseStore, IndexVersionError
+from via.db.store import DatabaseStore
 
 
 @pytest.fixture
@@ -92,17 +92,19 @@ class TestDatabaseStore:
             # sqlite_sequence is auto-created for AUTOINCREMENT columns
             assert all(t in tables for t in expected_tables)
 
-    def test_index_from_a_different_version_is_rejected_not_migrated(self, temp_db):
+    def test_index_from_a_different_version_is_dropped_and_recreated_empty(self, temp_db):
         db_path, index_root = temp_db
         with DatabaseStore(db_path, index_root) as store:
             store.initialize_schema()
             store.initialize_schema()  # the current version opens as often as needed
+            store.insert_file(path=os.path.join(index_root, "old.py"), language="python", size_bytes=1, mtime=1.0)
             store.set_metadata("schema_version", str(SCHEMA_VERSION - 1))
 
         with DatabaseStore(db_path, index_root) as store:
-            with pytest.raises(IndexVersionError, match="delete .via/index.db and run `via index .`"):
-                store.initialize_schema()
-            assert store.get_metadata("schema_version") == str(SCHEMA_VERSION - 1)
+            store.initialize_schema()  # no error, no migration: the old data is gone
+
+            assert store.get_metadata("schema_version") == str(SCHEMA_VERSION)
+            assert store.get_all_files() == []
 
     def test_insert_and_get_file(self, db_store):
         """Test file insertion and retrieval."""

@@ -287,7 +287,7 @@ class MatchRecordFactory:
         'string_constant': StringConstantMatchRecord,
         'link': LinkMatchRecord,
         'element': GlobalMatchRecord,
-        'test': GlobalMatchRecord,  # synthetic per-test symbol from coverage import-contexts
+        'test': GlobalMatchRecord,  # synthetic per-test symbol from the coverage import
     }
 
     def create_from_row(

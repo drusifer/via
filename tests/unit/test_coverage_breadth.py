@@ -35,7 +35,7 @@ def test_missing_or_partial_bands_are_unavailable_not_zero(value):
 def test_a_retained_selection_keeps_its_figures_but_drops_invalid_bands():
     bad = _bands()
     bad[3] = [1, -1, 0]
-    selection = {'key': 'a' * 64, 'covered': 1, 'measured': 2, 'eligible': 2, 'availability': 'measured',
+    selection = {'comparison': 'a' * 64, 'covered': 1, 'measured': 2, 'eligible': 2, 'availability': 'measured',
                  'percentage': 50, 'breadth': bad}
     cleaned = history._clean_projection({'version': 1, 'selections': {'symbols|all|all|captured': selection}})
     kept = cleaned['selections']['symbols|all|all|captured']

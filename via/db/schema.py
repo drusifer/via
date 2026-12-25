@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS line_offsets (
 );
 """
 
-# Per-test run metadata (status/duration/last-run) for `via coverage import-contexts`.
+# Per-test run metadata (status/duration/last-run) for `via coverage report`.
 # Upsert-only: one row per test id, latest run overwrites the previous one —
 # no run history is kept (test quality analysis needs current health, not a log).
 CREATE_TEST_RUNS_TABLE = """

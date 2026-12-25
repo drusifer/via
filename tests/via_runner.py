@@ -52,3 +52,19 @@ def run_via(cwd, *args, timeout=None):
         stdout=stdout.getvalue(),
         stderr=stderr.getvalue(),
     )
+
+
+def run_import(cwd, path=None, junit=None):
+    """Run just the import step of `via coverage report` in-process, as `run_via` does for a whole command.
+
+    Returns a subprocess.CompletedProcess so tests assert on .returncode/.stdout/.stderr as with `run_via`.
+    """
+    from via.commands.coverage import import_everything
+
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        returncode = import_everything(str(cwd), None if path is None else str(path), junit)
+    return subprocess.CompletedProcess(
+        args=["import", str(cwd)], returncode=returncode, stdout=stdout.getvalue(), stderr=stderr.getvalue(),
+    )

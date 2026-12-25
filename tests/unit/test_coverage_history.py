@@ -19,7 +19,7 @@ NAME = 'symbols|all|all|captured'
 
 def _projection(key='a' * 64, covered=1, **over):
     selection = {
-        'key': key, 'availability': 'measured', 'covered': covered, 'measured': 2, 'eligible': 2, 'percentage': 50,
+        'comparison': key, 'availability': 'measured', 'covered': covered, 'measured': 2, 'eligible': 2, 'percentage': 50,
         'totals': {'tests': 2, 'duration': 1.5, 'flagged': 0},
         'scopes': [{'runner': 'pytest', 'status': 'measured', 'roots': ['app']}],
         'scatter': [['["pytest","t.py::a"]', 1.0, 1, 'ok']], **over,
@@ -57,7 +57,7 @@ def test_history_keeps_only_the_latest_twenty_runs(tmp_path):
         runs = hist.update_history(tmp_path, f'capture-{i}', _projection(key=f'{i:064x}'))['history']['runs']
 
     assert len(runs) == hist.MAX_RETAINED_RUNS
-    assert runs[-1]['projection']['selections'][NAME]['key'] == f'{hist.MAX_RETAINED_RUNS + 4:064x}'
+    assert runs[-1]['projection']['selections'][NAME]['comparison'] == f'{hist.MAX_RETAINED_RUNS + 4:064x}'
 
 
 def test_a_run_without_a_valid_projection_is_dropped_not_converted(tmp_path):
@@ -135,7 +135,7 @@ def test_a_scatter_with_an_unknown_flag_is_dropped_whole_never_partly_plotted(fl
 
 
 def test_projection_history_rejects_inconsistent_target_graph_but_keeps_counts():
-    row = {'key': 'a' * 64, 'availability': 'measured', 'covered': 1, 'measured': 2, 'eligible': 2,
+    row = {'comparison': 'a' * 64, 'availability': 'measured', 'covered': 1, 'measured': 2, 'eligible': 2,
            'percentage': 50, 'targets': ['a', 'b'], 'covered_targets': ['a']}
     cases = [row, {**row, 'targets': ['a', 'a']}, {**row, 'covered_targets': ['elsewhere']},
              {**row, 'covered_targets': []}, {**row, 'targets': None}]
@@ -150,7 +150,7 @@ def test_projection_retains_native_size_default_comparison():
              for i in range(3369)]
     targets = [{'key': f'src/report.py:method_{i}_{"parameter_" * 10}'} for i in range(1357)]
     selection = {
-        'key': 'a' * 64, 'availability': 'measured', 'eligible': len(targets), 'measured': len(targets),
+        'comparison': 'a' * 64, 'availability': 'measured', 'eligible': len(targets), 'measured': len(targets),
         'covered': 1260, 'percentage': 92.9, 'totals': {}, 'scopes': [], 'breadth': [],
         'targets': list(range(len(targets))), 'measured_targets': list(range(len(targets))),
         'covered_targets': list(range(1260)),

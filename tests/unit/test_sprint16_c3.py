@@ -6,6 +6,8 @@ import sys
 
 import coverage
 
+from tests.via_runner import run_import
+
 
 def _run(cwd, *args):
     return subprocess.run(
@@ -32,7 +34,7 @@ def test_coverage_import_contexts_adds_per_test_covered_by_relationships(tmp_pat
     index = _run(tmp_path, "index", str(tmp_path))
     assert index.returncode == 0, index.stderr
 
-    imported = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    imported = run_import(tmp_path, data_file)
     assert imported.returncode == 0, imported.stderr
 
     uncovered = _run(
@@ -77,13 +79,13 @@ def test_coverage_import_contexts_cleans_up_stale_data_on_reimport(tmp_path):
     assert index.returncode == 0, index.stderr
 
     write_context("tests/test_app.py::test_alpha", {1, 2})
-    first = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    first = run_import(tmp_path, data_file)
     assert first.returncode == 0, first.stderr
 
     # Re-importing (e.g. after a suite re-run) must not accumulate duplicate
     # covered-by edges or leave stale per-test symbols behind.
     write_context("tests/test_app.py::test_bravo", {4, 5})
-    second = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    second = run_import(tmp_path, data_file)
     assert second.returncode == 0, second.stderr
 
     stale = _run(
@@ -111,13 +113,13 @@ def test_coverage_import_contexts_warns_on_dramatic_test_count_drop(tmp_path):
 
     # First import: 10 tests tracked.
     write_contexts([f"tests/test_app.py::test_{i}" for i in range(10)])
-    first = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    first = run_import(tmp_path, data_file)
     assert first.returncode == 0, first.stderr
     assert "Warning" not in first.stdout
 
     # Second import: only 1 test — a dramatic drop from 10 — should warn.
     write_contexts(["tests/test_app.py::test_0"])
-    second = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    second = run_import(tmp_path, data_file)
     assert second.returncode == 0, second.stderr
     assert "Warning: this import covers 1 tests, but 10 were previously tracked" in second.stdout
 

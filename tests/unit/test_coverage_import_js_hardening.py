@@ -434,7 +434,7 @@ def test_the_efficiency_join_ignores_a_test_symbol_of_another_language(project):
 
 
 def test_cli_help_says_where_the_javascript_scope_comes_from(project):
-    result = run_via(project, "coverage", "import-contexts", "--help")
+    result = run_via(project, "coverage", "report", "--help")
 
     assert "via:vitest" in " ".join(result.stdout.split())
 

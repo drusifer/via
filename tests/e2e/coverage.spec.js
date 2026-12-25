@@ -50,7 +50,7 @@ test.describe('Coverage view', () => {
     const guidance = page.locator('#coverage-guidance');
     await expect(guidance).toBeVisible();
     await expect(guidance).toContainText('Missing: per-test coverage data');
-    await expect(guidance).toContainText('via coverage import-contexts');
+    await expect(guidance).toContainText('via coverage report');
   });
 
   test('Efficiency subnav switches to the efficiency table', async ({ page }) => {

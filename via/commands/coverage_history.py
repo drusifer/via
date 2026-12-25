@@ -70,16 +70,16 @@ def _clean_projection(raw: Any) -> dict:
     for name, row in list(raw['selections'].items())[:128]:
         if not is_clean_string(name, 1024) or not isinstance(row, dict):
             continue
-        key = row.get('key')
+        comparison = row.get('comparison')
         counts = [row.get(k) for k in ('covered', 'measured', 'eligible')]
-        if (not isinstance(key, str) or len(key) != 64 or any(c not in '0123456789abcdef' for c in key)
+        if (not isinstance(comparison, str) or len(comparison) != 64 or any(c not in '0123456789abcdef' for c in comparison)
                 or any(type(v) is not int for v in counts) or not 0 <= counts[0] <= counts[1] <= counts[2]):
             continue
         state = row.get('availability')
         if state not in ('measured', 'unavailable', 'partial', 'stale', 'empty'):
             continue
         percentage = row.get('percentage')
-        item = {'key': key, 'covered': counts[0], 'measured': counts[1], 'eligible': counts[2],
+        item = {'comparison': comparison, 'covered': counts[0], 'measured': counts[1], 'eligible': counts[2],
                 'availability': state, 'percentage': percentage if _valid_metric(percentage, rate=True) else None}
         totals = row.get('totals')
         if isinstance(totals, dict):

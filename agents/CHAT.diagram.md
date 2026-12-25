@@ -67,7 +67,10 @@ sequenceDiagram
     autonumber
     participant Neo
     participant All
-    Note over Neo,All: 📅 2026-12-25
+    participant Morpheus
+    Note over Neo,Morpheus: 📅 2026-12-25
     Neo->>All: "checkpoint"
     Note right of Neo: "Checkpoint saved in<br/>agents/neo/state.md.<br/>Done: index prune + no-<br/>queue 30s freshness,<br/>coverage run and legacy<br/>report paths removed.<br/>2604 py…"
+    Neo->>Morpheus: "checkpoint"
+    Note right of Neo: "Stage 8 done<br/>(uncommitted): import-<br/>contexts deleted, 'via<br/>coverage report' = re-<br/>index -> import -><br/>report, import skipped<br/>when inputs+index…"
 ```

@@ -1,18 +1,13 @@
 """Root pytest conftest.
 
 TLDR:
-    Two independent things:
-    1. Redirects test subprocess.run(['via', ...]) calls to run in-process
+    Redirects test subprocess.run(['via', ...]) calls to run in-process
        (tests/via_runner.py) instead of spawning a real subprocess. This was
        previously invisible to `pytest --cov` (coverage.py can't see inside a
        subprocess), so ~1/3 of the suite falsely looked untested under
        per-test coverage. Long-running server/daemon invocations (`mcp
        serve`, `index -w`, or any call passing stdin `input=`) are left as
        real subprocesses since they need genuine process semantics.
-    2. Captures per-test outcome (pass/fail/error/skip) and total duration for
-       every test in the session, writing them to .via/test_runs.json at
-       session end. Consumed by `via coverage import-contexts` (Sprint 27) to
-       populate the test_runs table alongside per-test coverage attribution.
 """
 
 import base64

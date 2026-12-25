@@ -1,4 +1,4 @@
-"""Standard-format coverage inputs for `via coverage import-contexts`.
+"""Standard-format coverage inputs for `via coverage report`.
 
 TLDR:
     VIA never has to run a project's tests. It reads files the project's own

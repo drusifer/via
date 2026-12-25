@@ -13,7 +13,7 @@ export function row(id, lang, over = {}) {
 /** One projected selection: every listed test measured with one covered symbol, a breadth histogram and a scatter. */
 export function selection(key, indices, targets, over = {}) {
   return {
-    key, availability: 'measured', targets, measured_targets: targets, covered_targets: targets,
+    comparison: key, availability: 'measured', targets, measured_targets: targets, covered_targets: targets,
     covered: targets.length, eligible: targets.length, measured: targets.length, percentage: 100,
     scopes: [{ runner: 'all', roots: ['.'], status: 'measured', threshold: 0.5 }],
     totals: { tests: indices.length, duration: 1, measured_tests: indices.length, flagged: 0 },

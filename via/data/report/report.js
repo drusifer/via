@@ -305,13 +305,13 @@
     function historical(choice, view) {
       if (state.baseline === 'baseline') return pinned;
       if (state.baseline != null) return runs[Number(state.baseline)];
-      return [...runs].reverse().find(run => own(run.projection?.selections, choice)?.key === view.key) || runs.at(-1);
+      return [...runs].reverse().find(run => own(run.projection?.selections, choice)?.comparison === view.comparison) || runs.at(-1);
     }
 
     function renderComparison(choice, view) {
       const previous = historical(choice, view);
       const before = own(previous?.projection?.selections, choice);
-      const compatible = before?.key === view.key;
+      const compatible = before?.comparison === view.comparison;
       const beforeControl = $('history-baseline');
       const selectedIndex = runs.indexOf(previous);
       beforeControl.replaceChildren(...(pinned ? [option('baseline', 'Checked-in baseline')] : []),
@@ -335,7 +335,7 @@
         compatible && Number.isFinite(oldValue) && Number.isFinite(value) ? signed(Number((value - oldValue).toFixed(2)), '') : null,
       ])));
       const trend = [...runs.map(run => ({ date: run.recorded_at, value: own(run.projection?.selections, choice) })),
-        { date: DATA.generated_at, value: view }].filter(row => row.value?.key === view.key);
+        { date: DATA.generated_at, value: view }].filter(row => row.value?.comparison === view.comparison);
       $('history-trend').hidden = !trend.length;
       text('history-trend-title', 'Duration across comparable captures');
       $('history-trend-data').replaceChildren(...trend.map(row => cells([
@@ -351,7 +351,7 @@
       series.forEach(([cx, cy]) => trendChart.appendChild(svg('circle', { cx, cy, r: 4, fill: 'currentColor' })));
       $('history-trend-chart').replaceChildren(trendChart);
       const immediate = own(runs.at(-1)?.projection?.selections, choice);
-      const beforeFiles = immediate?.key === view.key && immediate.files;
+      const beforeFiles = immediate?.comparison === view.comparison && immediate.files;
       const fileDeltas = beforeFiles ? (view.files || []).filter(row => Object.hasOwn(beforeFiles, row.path)).map(row =>
         [row.path, beforeFiles[row.path], row.dur, Number((row.dur - beforeFiles[row.path]).toFixed(2))]) : [];
       fileDeltas.sort((a, b) => Math.abs(b[3]) - Math.abs(a[3]));
@@ -362,7 +362,7 @@
       const currentTargets = new Set(view.measured_targets.map(index => inventory[index].key));
       const earlierCovered = new Set(Array.isArray(immediate?.covered_targets) ? immediate.covered_targets : []);
       const earlierTargets = new Set(Array.isArray(immediate?.targets) ? immediate.targets : []);
-      const graph = immediate?.key === view.key && Array.isArray(immediate.targets) && Array.isArray(immediate.covered_targets)
+      const graph = immediate?.comparison === view.comparison && Array.isArray(immediate.targets) && Array.isArray(immediate.covered_targets)
         && earlierTargets.size === immediate.measured && earlierCovered.size === immediate.covered
         && earlierTargets.size === immediate.targets.length && earlierCovered.size === immediate.covered_targets.length
         && [...earlierCovered].every(key => earlierTargets.has(key));
@@ -498,7 +498,12 @@
       graph.appendChild(svg('path', { d: 'M48 18V236H690', stroke: 'currentColor', fill: 'none' }));
       [...slowThresholds].forEach(([threshold, runners], row) => slowLowZone(threshold, runners, row)
         .forEach(node => graph.appendChild(node)));
-      graph.appendChild(svg('text', { x: 390, y: 261, 'text-anchor': 'middle', fill: 'currentColor' }, 'Recorded duration (log scale)'));
+      [0.001, 0.01, 0.1, 1, 10, 100, 1000].filter(seconds => xOf(seconds) <= 690).forEach(seconds => {
+        graph.appendChild(svg('line', { x1: xOf(seconds), y1: 236, x2: xOf(seconds), y2: 240, stroke: 'currentColor' }));
+        graph.appendChild(svg('text', { x: xOf(seconds), y: 251, 'text-anchor': 'middle', 'font-size': 9, fill: 'currentColor', 'data-tick': '' },
+          seconds < 1 ? `${seconds * 1000}ms` : `${seconds}s`));
+      });
+      graph.appendChild(svg('text', { x: 390, y: 265, 'text-anchor': 'middle', fill: 'currentColor' }, 'Recorded duration (log scale)'));
       graph.appendChild(svg('text', { x: 14, y: 26, fill: 'currentColor' }, maxCovered));
       graph.appendChild(svg('text', { x: 21, y: 236, fill: 'currentColor' }, '0'));
       const locations = [];

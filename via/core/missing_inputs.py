@@ -22,7 +22,7 @@ HOW_COVERAGE_CI = "coverage json --show-contexts -o coverage.json"
 HOW_COVERAGE_JSON = "coverage json --show-contexts -o coverage.json   (run it on a .coverage recorded with --cov-context=test)"
 HOW_JUNIT = "pytest --junitxml=junit.xml"
 HOW_BOTH = "pytest --cov=<pkg> --cov-context=test --junitxml=junit.xml   (one run writes both files)\n" + CORE_NOTE
-IMPORT_STEP = "Then import it: via coverage import-contexts"
+IMPORT_STEP = "Then import it and write the report: via coverage report"
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ def index_missing_inputs(store) -> List[MissingInput]:
     """What the index lacks for a useful report, from stored state alone (no files are read).
 
     The report and the web UI know database state, not files, so both call this one function and
-    differ only in the store they pass. Every Fix ends with the `via coverage import-contexts` step.
+    differ only in the store they pass. Every Fix ends with the `via coverage report` step.
     Returns [] when per-test coverage and test results are both present.
     """
     has_edges, has_runs = store.index_has_inputs()

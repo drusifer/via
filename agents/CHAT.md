@@ -106,3 +106,21 @@ Sprints 1-7 coordination: Bob Protocol setup, VIA dogfood protocol, Sprints 1-7 
 ---
 [<small>2026-12-25 00:44:22</small>] [**Neo**]->[**all**] *checkpoint*:
  Checkpoint saved in agents/neo/state.md. Done: index prune + no-queue 30s freshness, coverage run and legacy report paths removed. 2604 py / 151 js green, uncommitted (~120 files). Next: user review/commit decision. Ready for /clear; restore with /unpack.
+
+---
+[<small>2026-12-25 02:15:02</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 2610 passed, 2 skipped, 1 warning in 91.61s (0:01:31) =============
+
+---
+[<small>2026-12-25 02:15:26</small>] [**Neo**]->[**Morpheus**] *checkpoint*:
+ Stage 8 done (uncommitted): import-contexts deleted; 'via coverage report' = re-index -> import -> report; import skipped when inputs+index unchanged (repeat 11s -> 3.6s on 54k edges); schema mismatch rebuilds. py 2610 / js 151 / e2e 11 green. State in agents/neo/state.md. @Morpheus *lead review
+
+---
+[<small>2026-12-25 11:41:03</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 2611 passed, 1 skipped, 1 warning in 95.30s (0:01:35) =============

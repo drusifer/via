@@ -34,10 +34,6 @@ from .schema import ALL_TABLES, CREATE_INDEXES, CREATE_METADATA_TABLE, SCHEMA_VE
 F = TypeVar('F', bound=Callable[..., Any])
 
 
-class IndexVersionError(ValueError):
-    """The index file was written by a different via version."""
-
-
 def test_runner_for_language(language: Optional[str]) -> str:
     """Return the legacy collector for an existing language-based test caller."""
     return 'vitest' if language in ('javascript', 'typescript') else 'pytest'
@@ -131,14 +127,13 @@ class DatabaseStore:
 
     @require_connection
     def initialize_schema(self) -> None:
-        """Create the schema in a new index; refuse an index written by a different via version."""
+        """Create the schema. An index written by a different via version is dropped and rebuilt by the next run."""
         cursor = self.conn.cursor()
         cursor.execute(CREATE_METADATA_TABLE)
         stored = cursor.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
         if stored is not None and stored[0] != str(SCHEMA_VERSION):
-            raise IndexVersionError(
-                "index was built by a different via version: delete .via/index.db and run `via index .`"
-            )
+            self._drop_all_tables(cursor)
+            cursor.execute(CREATE_METADATA_TABLE)
 
         for table_sql in ALL_TABLES:
             cursor.execute(table_sql)
@@ -153,6 +148,17 @@ class DatabaseStore:
             ("schema_version", str(SCHEMA_VERSION))
         )
         self._commit_if_needed()
+
+    @staticmethod
+    def _drop_all_tables(cursor: sqlite3.Cursor) -> None:
+        """Drop every table (an empty index is rebuilt from the files by the next `via index`)."""
+        names = [row[0] for row in cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()]
+        cursor.execute("PRAGMA foreign_keys = OFF")
+        for name in names:
+            cursor.execute(f'DROP TABLE IF EXISTS "{name}"')
+        cursor.execute("PRAGMA foreign_keys = ON")
 
     @require_connection
     def set_metadata(self, key: str, value: str) -> None:

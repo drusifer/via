@@ -46,6 +46,7 @@ coverage/*
 .nox/
 .coverage
 .coverage.*
+junit.xml
 .cache
 nosetests.xml
 coverage.xml

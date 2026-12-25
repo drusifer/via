@@ -1,4 +1,4 @@
-"""CAP-2.2: one `via coverage import-contexts` imports every language it finds and prints every Missing/Note."""
+"""CAP-2.2: one `via coverage report` imports every language it finds and prints every Missing/Note."""
 
 import pytest
 
@@ -141,10 +141,10 @@ def test_a_failing_import_makes_the_whole_command_fail_but_the_others_still_run(
 
 
 def test_the_cli_names_its_inputs_and_has_no_language_or_source_option(project):
-    assert run_via(project, "coverage", "import-contexts", "--language", "javascript").returncode == 2
-    assert run_via(project, "coverage", "import-contexts", "--source", "pkg").returncode == 2
+    assert run_via(project, "coverage", "report", "--language", "javascript").returncode == 2
+    assert run_via(project, "coverage", "report", "--source", "pkg").returncode == 2
 
-    help_text = " ".join(run_via(project, "coverage", "import-contexts", "--help").stdout.split())
+    help_text = " ".join(run_via(project, "coverage", "report", "--help").stdout.split())
 
     assert "--language" not in help_text and "--source" not in help_text
     assert "via:vitest" in help_text and "playwright.json" in help_text

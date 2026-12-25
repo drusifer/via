@@ -14,7 +14,7 @@ import coverage
 import pytest
 
 from tests.junit_runs import write_junit
-from tests.via_runner import run_via
+from tests.via_runner import run_import, run_via
 from via.commands import coverage as cov
 from via.commands import coverage_js_import as jsimp
 from via.commands.coverage_js_import import check_coverage_path, import_js_contexts
@@ -565,10 +565,10 @@ def test_every_production_file_in_the_capture_is_linked(project):
 
 # --- CLI ---------------------------------------------------------------------------------------------
 
-def test_cli_import_contexts_imports_the_javascript_data_it_finds(project):
+def test_the_import_imports_the_javascript_data_it_finds(project):
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
 
-    result = run_via(project, "coverage", "import-contexts")
+    result = run_import(project)
 
     assert result.returncode == 0, result.stderr
     assert "Imported JavaScript per-test covered-by relationships: 1 across 1 tests" in result.stdout
@@ -576,8 +576,8 @@ def test_cli_import_contexts_imports_the_javascript_data_it_finds(project):
     assert edges(project) == [("t.test.js::a", "add")]
 
 
-def test_cli_default_language_is_still_python(project):
-    result = run_via(project, "coverage", "import-contexts", ".coverage")
+def test_a_named_python_coverage_file_that_is_missing_is_reported(project):
+    result = run_import(project, project / ".coverage")
     assert result.returncode == EXIT_ERROR
     assert "Missing: per-test coverage data" in result.stdout
     assert ".coverage not found" in result.stdout

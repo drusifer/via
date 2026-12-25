@@ -160,14 +160,14 @@ def test_history_uses_published_browser_digest_and_keys_runs_by_runner_scope(mix
     _build(root, data)
     _record_browser_result(root, "a" * 64)
     added = _build(root, data)
-    first, second = [run['projection']['selections']['symbols|all|all|captured']['key']
+    first, second = [run['projection']['selections']['symbols|all|all|captured']['comparison']
                      for run in added['coverage']['history']['runs'][-2:]]
     assert first != second  # adding a runner changes the comparison key: the runs are not comparable
     _record_browser_result(root, "b" * 64, duration=4.0)
     changed = _build(root, data)
     runs = changed['coverage']['history']['runs']
     before, after = [run['projection']['selections']['symbols|all|all|captured'] for run in runs[-2:]]
-    assert before['key'] == after['key']
+    assert before['comparison'] == after['comparison']
     assert (before['totals']['duration'], after['totals']['duration']) == (3.43, 4.43)
     assert json.loads(after['scatter'][0][0])[0] in {'pytest', 'vitest'}
     _record_browser_result(root, "b" * 64, duration=4.0, latest={
@@ -321,7 +321,7 @@ def test_importer_footer_and_parse_warnings_reach_the_projection_notes(root):
 
 
 def test_no_results_at_all_is_an_error_with_a_fix(root):
-    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store, pytest.raises(ValueError, match="import-contexts"):
+    with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store, pytest.raises(ValueError, match="via coverage report"):
         build_unified_quality_data(store, str(root / ".coverage"))
 
 

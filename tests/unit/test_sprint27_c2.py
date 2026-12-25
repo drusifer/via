@@ -8,6 +8,7 @@ import sys
 import coverage
 
 from tests.junit_runs import write_junit
+from tests.via_runner import run_import
 from via.commands.coverage import import_contexts
 from via.db.store import DatabaseStore
 
@@ -72,7 +73,7 @@ def test_import_contexts_populates_test_runs_from_conftest_json(tmp_path):
         },
     })
 
-    imported = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    imported = run_import(tmp_path, data_file)
     assert imported.returncode == 0, imported.stderr
     assert "Imported test run metadata: 2 tests" in imported.stdout
 
@@ -97,7 +98,7 @@ def test_import_contexts_without_test_runs_json_does_not_error(tmp_path):
     cov_data.add_lines({str(src): {1, 2}})
     cov_data.write()
 
-    imported = _run(tmp_path, "coverage", "import-contexts", str(data_file))
+    imported = run_import(tmp_path, data_file)
     assert imported.returncode == 0, imported.stderr
     assert "Imported test run metadata: 0 tests" in imported.stdout
 

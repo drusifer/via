@@ -82,10 +82,10 @@ def test_read_commands_run_without_spawning(no_spawn, indexed_project, args):
     assert result.returncode in (0, 1)  # report needs coverage data; either way nothing is spawned
 
 
-def test_import_contexts_runs_without_spawning(no_spawn, indexed_project):
+def test_the_report_import_runs_without_spawning(no_spawn, indexed_project):
     conn = sqlite3.connect(indexed_project / ".coverage")
     conn.close()
 
-    result = run_via(indexed_project, "coverage", "import-contexts", ".coverage")
+    result = run_via(indexed_project, "coverage", "report", "--coverage-file", ".coverage")
 
     assert "a process was spawned" not in result.stdout + result.stderr

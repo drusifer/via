@@ -1,4 +1,4 @@
-"""Coverage import support for VIA.
+"""Coverage import and report command for VIA (`via coverage report`).
 
 TLDR:
     Imports coverage.py's per-test dynamic-context data (produced by
@@ -11,6 +11,8 @@ TLDR:
 """
 
 import ast
+import hashlib
+import json
 import os
 import sqlite3
 from bisect import bisect_left
@@ -321,13 +323,12 @@ def refresh_index(root: str) -> None:
     """Bring `.via/index.db` in line with the files on disk (same pass as `via index .`).
 
     The report reads the index, so it must never see deleted files or removed symbols.
-    Does nothing when there is no index yet; the report reports that itself.
+    Creates the index when there is none yet.
     """
     from via.services.indexing import IndexingService
 
     db_path = Path(root) / '.via' / 'index.db'
-    if not db_path.exists():
-        return
+    db_path.parent.mkdir(exist_ok=True)
     try:
         with DatabaseStore(str(db_path), root) as store:
             store.initialize_schema()
@@ -568,6 +569,38 @@ def _has_javascript(root: Path) -> bool:
             or any(root.glob('playwright.config.*')))
 
 
+IMPORT_STAMP_KEY = 'last_import_stamp'
+
+
+def _import_stamp(root: Path, files: List[Path]) -> tuple[str, str | None]:
+    """(the state an import would read, the state of the last successful import).
+
+    The state is each input file's size and mtime plus the code files the index holds: re-indexing a file drops its
+    `covered-by` edges, so a change there means the data must be imported again. Only the languages that tests
+    cover count; the report's own HTML output or a doc edit must not force an import.
+    """
+    db_path = root / '.via' / 'index.db'
+    index_state, previous = [0, 0], None
+    if db_path.exists():
+        languages = list(ADAPTERS)
+        with DatabaseStore(str(db_path), str(root)) as store:
+            store.initialize_schema()
+            index_state = list(store.conn.execute(
+                "SELECT COUNT(*), COALESCE(MAX(indexed_at), 0) FROM files "
+                f"WHERE language IN ({','.join('?' * len(languages))})", languages,
+            ).fetchone())
+            previous = store.get_metadata(IMPORT_STAMP_KEY)
+    parts = [[str(p), p.stat().st_size, p.stat().st_mtime_ns] for p in files] + [index_state]
+    return hashlib.sha256(json.dumps(parts).encode('utf-8')).hexdigest(), previous
+
+
+def _record_import_stamp(root: Path, stamp: str) -> None:
+    (root / '.via').mkdir(exist_ok=True)
+    with DatabaseStore(str(root / '.via' / 'index.db'), str(root)) as store:
+        store.initialize_schema()
+        store.set_metadata(IMPORT_STAMP_KEY, stamp)
+
+
 def import_everything(project_root: str, path: str | None = None, junit_path: str | None = None) -> int:
     """Import every language's data it finds, then print every Missing/Note item in one block.
 
@@ -581,22 +614,35 @@ def import_everything(project_root: str, path: str | None = None, junit_path: st
     from .js_detect import count_worker_files
 
     root = Path(project_root)
-    guidance, results = [], []
+    guidance, steps, read = [], [], []
     python_file = path or inputs.find_input(root, inputs.COVERAGE_CANDIDATES)
     if python_file:
-        results.append(import_contexts(project_root, str(python_file), junit_path=junit_path))
+        steps.append(lambda: import_contexts(project_root, str(python_file), junit_path=junit_path))
+        read += [Path(python_file), Path(junit_path) if junit_path else inputs.find_input(root, inputs.JUNIT_CANDIDATES)]
     else:
         guidance.append(inputs.missing_coverage())
     has_js = _has_javascript(root)
-    if count_worker_files(root / '.via' / 'js'):
-        results.append(import_js_contexts(project_root))
+    js_dir = root / '.via' / 'js'
+    if count_worker_files(js_dir):
+        steps.append(lambda: import_js_contexts(project_root))
+        read += [js_dir / 'results.json', *sorted((js_dir / 'cov').glob('*.json'))]
     elif has_js:
         guidance.append(missing_js_setup(how_to_run(project_root, 1)))
-    playwright = root / '.via' / 'js' / 'playwright.json'
+    playwright = js_dir / 'playwright.json'
     if playwright.is_file():
-        results.append(_import_playwright(root, playwright))
+        steps.append(lambda: _import_playwright(root, playwright))
+        read.append(playwright)
     elif has_js:
         guidance.append(missing_playwright(how_to_run(project_root, 2)))
+
+    stamp, previous = _import_stamp(root, [p for p in read if p is not None and p.is_file()])
+    if steps and stamp == previous:
+        print("Imports are up to date: the inputs and the index are unchanged since the last import.")
+        results = [EXIT_SUCCESS]
+    else:
+        results = [step() for step in steps]
+        if steps and not any(results):
+            _record_import_stamp(root, stamp)
     if guidance:
         print('\n\n'.join(item.render() for item in guidance))
     return EXIT_SUCCESS if results and not any(results) else EXIT_ERROR
@@ -608,28 +654,13 @@ class CoverageCommandHandler(CommandHandlerABC):
     @classmethod
     def add_arguments(cls, parser: argparse.ArgumentParser):
         coverage_sub = parser.add_subparsers(dest="coverage_command")
-        import_help = (
-            "Import every language's per-test data it finds and say what is missing: a coverage.py data "
-            "file or `coverage json --show-contexts` output (pytest --cov-context=test) plus an optional "
-            "JUnit XML report; Vitest data from .via/js (the `via:vitest` task); Playwright results from "
-            ".via/js/playwright.json. " + CORE_NOTE
+        report_help = (
+            "Re-index, import every language's per-test data it finds and say what is missing, then write one "
+            "standalone HTML test quality report. Reads a coverage.py data file or `coverage json "
+            "--show-contexts` output (pytest --cov-context=test) plus an optional JUnit XML report; Vitest data "
+            "from .via/js (the `via:vitest` task); Playwright results from .via/js/playwright.json. " + CORE_NOTE
         )
-        coverage_import = coverage_sub.add_parser("import-contexts", help=import_help, description=import_help)
-        coverage_import.add_argument(
-            "path", nargs="?", default=None,
-            help="coverage.py data file (.coverage, written by pytest --cov-context=test) or `coverage json "
-                 "--show-contexts` output (default: .coverage, then coverage.json). "
-                 + CORE_NOTE,
-        )
-        coverage_import.add_argument(
-            "--junit", default=None,
-            help="JUnit XML test report (e.g. from `pytest --junitxml=junit.xml`) for per-test status and "
-                 "duration (default: auto-detect junit.xml, report.xml, test-results/junit.xml, ...)",
-        )
-        coverage_report = coverage_sub.add_parser(
-            "report",
-            help="Generate a standalone HTML test quality report (slow, low-coverage, and overlapping tests)",
-        )
+        coverage_report = coverage_sub.add_parser("report", help=report_help, description=report_help)
         coverage_report.add_argument(
             "-o", "--output", default=DEFAULT_REPORT_PATH,
             help=f"Output HTML file path (default: {DEFAULT_REPORT_PATH})",
@@ -643,25 +674,33 @@ class CoverageCommandHandler(CommandHandlerABC):
             help=f"Duration threshold in seconds for slow JavaScript tests (default: {DEFAULT_SLOW_THRESHOLD_JS})",
         )
         coverage_report.add_argument(
-            "--coverage-file", default=".coverage",
-            help="Optional coverage.py file for branch-arc overlap analysis (default: .coverage)",
+            "--coverage-file", default=None,
+            help="coverage.py data file (.coverage, written by pytest --cov-context=test) or `coverage json "
+                 "--show-contexts` output (default: .coverage, then coverage.json)",
+        )
+        coverage_report.add_argument(
+            "--junit", default=None,
+            help="JUnit XML test report (e.g. from `pytest --junitxml=junit.xml`) for per-test status and "
+                 "duration (default: auto-detect junit.xml, report.xml, test-results/junit.xml, ...)",
         )
 
     @classmethod
     def get_help(cls) -> str:
-        return "Import per-test coverage data and generate test quality HTML reports"
+        return "Import per-test coverage data and generate the test quality HTML report"
 
     def run(self, args: argparse.Namespace) -> int:
         cmd = getattr(args, 'coverage_command', None)
-        if cmd == 'import-contexts':
-            return import_everything(str(Path('.').resolve()), args.path, args.junit)
         if cmd == 'report':
-            refresh_index(str(Path('.').resolve()))
+            root = str(Path('.').resolve())
+            refresh_index(root)  # the import maps contexts onto symbols, so the index must be current first
+            imported = import_everything(root, args.coverage_file, args.junit)
+            if imported != EXIT_SUCCESS:
+                return imported
             return generate_coverage_report(
-                str(Path('.').resolve()),
+                root,
                 output_path=args.output,
                 slow_threshold=args.slow_threshold,
-                coverage_file=args.coverage_file,
+                coverage_file=args.coverage_file or '.coverage',
                 slow_threshold_js=args.slow_threshold_js,
             )
         print("Error: coverage requires a subcommand", file=sys.stderr)

@@ -664,7 +664,7 @@
     <h3>3. Verify Idempotently &amp; Know When to Stop</h3>
     <ol>
       <li>Run the modified cases first, inspect per-test durations, and confirm zero failures and no new runner warnings. Verify the regression guard can still detect the defect; a smaller fixture must preserve that evidence.</li>
-      <li>At a verification checkpoint, rerun the project's tests with per-test coverage, then run <code>via coverage import-contexts</code> and <code>via coverage report</code> to import the results and regenerate this report. Compare equivalent report scopes.</li>
+      <li>At a verification checkpoint, rerun the project's tests with per-test coverage, then run <code>via coverage report</code> to import the results and regenerate this report. Compare equivalent report scopes.</li>
       <li>Compare duration, flagged counts and coverage under equivalent source scopes and thresholds; investigate any coverage loss or regression, and confirm every distinct behavioral assertion survived. Once <code>Smelly Asserts = 0</code>, <code>Slow + 0 Cov = 0</code>, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.</li>
     </ol>
     <h3>4. Runner-Specific Examples</h3>

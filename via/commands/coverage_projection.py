@@ -181,7 +181,7 @@ def symbol_selection(
     policy = [(key, value.status, value.scope, value.threshold) for key, value in sorted(captures.items())]
     return {
         **_measurement(eligible, measured, set(owners), status),
-        'key': _comparison_key('symbols', (runner, language, source), policy),
+        'comparison': _comparison_key('symbols', (runner, language, source), policy),
         'scopes': [{'runner': key, 'status': cap.status, 'roots': list(cap.scope), 'threshold': cap.threshold}
                    for key, cap in captures.items()],
         'tests': test_metrics, 'scatter': scatter, 'breadth': bands,
@@ -221,7 +221,7 @@ def projection_snapshot(projection: dict, cases: list[dict]) -> dict:
         row[0] != DEFAULT_SELECTION, not row[0].endswith('|captured'), row[0],
     ))
     for name, selection in ordered:
-        snapshot = {key: selection[key] for key in ('key', 'availability', 'eligible', 'measured',
+        snapshot = {key: selection[key] for key in ('comparison', 'availability', 'eligible', 'measured',
                                                   'covered', 'percentage', 'totals', 'scopes', 'breadth')}
         detail = {
             'scatter': [[json.dumps([cases[r['index']]['runner'], cases[r['index']]['test_id']],

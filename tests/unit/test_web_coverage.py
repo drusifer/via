@@ -353,7 +353,7 @@ class TestHierarchyMissingInputs:
         (item,) = tree['missing_inputs']
         assert item['blocking'] is True
         assert item['text'].startswith('Missing: per-test coverage data')
-        assert 'via coverage import-contexts' in item['text']
+        assert 'via coverage report' in item['text']
         assert set(item) == {'what', 'why', 'how', 'blocking', 'also', 'text'}
 
     def test_partial_index_reports_only_the_missing_part(self, tmp_db):

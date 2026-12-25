@@ -18,7 +18,7 @@ VIA is a command-line tool for indexing and searching Python, JavaScript, TypeSc
 - **Full-Path Matching**: `-Q` flag enables path-based file queries (`via -mg 'via/core/*' -tF -Q`)
 - **Watch Mode**: Auto re-index on file changes (`via index . -w`)
 - **MCP Server**: Expose `via_query` and `via_ask` to Claude Code and other MCP clients via JSON-RPC 2.0
-- **Test Coverage & Quality Report**: `via coverage import-contexts` and `via coverage report` turn your own per-test coverage runs (pytest, Vitest) into one HTML report, with optional Playwright results (see [Test Coverage Analysis](#test-coverage-analysis))
+- **Test Coverage & Quality Report**: `via coverage report` turns your own per-test coverage runs (pytest, Vitest) into one HTML report, with optional Playwright results (see [Test Coverage Analysis](#test-coverage-analysis))
 - **Streaming Architecture**: O(1) memory usage for large result sets
 - **Result Cap Warning**: Notifies when results hit `--limit` with total match count
 
@@ -32,7 +32,7 @@ pipx install via-index
 
 # Index current directory (re-run any time: it mirrors the files on disk)
 via index .
-# An index written by a different via version is rejected; delete .via/index.db and re-index.
+# An index written by a different via version is dropped and rebuilt automatically.
 
 # Search
 via -mg '*' -tc                        # All classes (default limit: 10)
@@ -177,13 +177,12 @@ VIA never runs your tests. You run them the way your project needs, with per-tes
 via install                                                        # once: the Vitest capture files and Taskfile include
 pytest --cov=<pkg> --cov-branch --cov-context=test --junitxml=junit.xml
 task via:vitest                                                    # JavaScript, if the project has Vitest
-via coverage import-contexts .coverage --junit junit.xml           # imports Python, Vitest and Playwright data it finds
-via coverage report                                                # re-indexes first, then writes the report
+via coverage report                                                # re-indexes, imports Python, Vitest and Playwright data it finds, writes the report
 ```
 
 - **The report always reads a current index.** `via coverage report` (like `via index`) first removes files that were deleted or excluded and re-parses files whose size or modification time changed.
-- **JavaScript is optional.** The Python side needs `pip install "via-index[coverage]"` (pytest and pytest-cov). Vitest support needs Node.js and Vitest 4 or newer in the project, with the setup file `via install` writes listed once in `setupFiles`; no coverage provider package is needed. `import-contexts` says what is missing.
-- **Playwright results import too.** Write a JSON report to `.via/js/playwright.json` (`task via:playwright`) and `import-contexts` adds browser outcomes to the same test table as pytest and Vitest. See [importing Playwright results](docs/specs/test_coverage.md#adding-playwright-to-the-report).
+- **JavaScript is optional.** The Python side needs `pip install "via-index[coverage]"` (pytest and pytest-cov). Vitest support needs Node.js and Vitest 4 or newer in the project, with the setup file `via install` writes listed once in `setupFiles`; no coverage provider package is needed. `via coverage report` says what is missing.
+- **Playwright results import too.** Write a JSON report to `.via/js/playwright.json` (`task via:playwright`) and `via coverage report` adds browser outcomes to the same test table as pytest and Vitest. See [importing Playwright results](docs/specs/test_coverage.md#adding-playwright-to-the-report).
 - **Coverage shares one source selection.** The Runner, Source language, and Source scope controls drive the symbol tally, Test Pyramid, duration chart, audit, and like-for-like run comparisons. [Reading the Coverage section](docs/specs/test_coverage.md#reading-the-coverage-section)
 - **JS auto scope skips tooling and output.** A top-level `agents/`, hidden agent folders, via's Vitest harness and test/coverage output directories are omitted; `scripts/` and `src/agents/` remain eligible. See [source scope details](docs/specs/test_coverage.md#choosing-what-is-measured).
 - **JS module patterns count as symbols.** IIFE/UMD and revealing modules, assigned function expressions, object-literal methods, export assignments and one level of functions nested inside IIFE/UMD modules are recognized. Existing indexes refresh JS symbols once after upgrade. See [supported shapes and limits](docs/specs/test_coverage.md#which-javascript-symbols-count).

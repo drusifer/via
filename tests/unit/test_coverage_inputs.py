@@ -86,7 +86,7 @@ def test_s5_non_ascii_or_huge_line_keys_are_skipped_not_a_traceback(tmp_path, ke
 def test_s5_cli_does_not_traceback_on_a_hostile_line_key(proj):
     (proj / ".via").mkdir()
     (proj / "coverage.json").write_text(json.dumps({"files": {"m.py": {"contexts": {"\u00b2": ["t.py::a|run"]}}}}))
-    result = _via(proj, "coverage", "import-contexts", "coverage.json")
+    result = _via(proj, "coverage", "report", "--coverage-file", "coverage.json")
     assert "Traceback" not in result.stderr and result.returncode == EXIT_ERROR
 
 
@@ -369,7 +369,7 @@ def test_a_fix_lines_tell_python_314_users_to_set_the_core():
 
 
 def test_a_help_and_docs_tell_python_314_users_to_set_the_core(proj):
-    flat = " ".join(_via(proj, "coverage", "import-contexts", "--help").stdout.split())
+    flat = " ".join(_via(proj, "coverage", "report", "--help").stdout.split())
     assert "COVERAGE_CORE=ctrace" in flat and "core = ctrace" in flat
     spec = (ci.Path(__file__).resolve().parents[2] / "docs" / "specs" / "test_coverage.md").read_text()
     assert "COVERAGE_CORE=ctrace" in spec
@@ -415,14 +415,14 @@ _via = run_via
 
 
 def test_help_describes_the_standard_inputs(proj):
-    out = _via(proj, "coverage", "import-contexts", "--help").stdout
+    out = _via(proj, "coverage", "report", "--help").stdout
     flat = " ".join(out.split())
     assert "--junit" in flat and "JUnit XML" in flat and "pytest --junitxml=junit.xml" in flat
     assert "coverage json --show-contexts" in flat and "coverage.json" in flat
 
 
 def test_cli_without_any_file_says_what_was_looked_for(proj):
-    result = _via(proj, "coverage", "import-contexts")
+    result = _via(proj, "coverage", "report")
     assert result.returncode == EXIT_ERROR
     assert "no coverage file found; looked for .coverage, coverage.json" in result.stdout
 
@@ -451,7 +451,7 @@ def _store(edges, runs):
 def test_index_missing_inputs_cases_end_with_the_import_step(edges, runs, needle, blocking):
     (item,) = index_missing_inputs(_store(edges, runs))
     assert needle in item.what and item.blocking is blocking
-    assert item.render().rstrip().endswith("via coverage import-contexts")
+    assert item.render().rstrip().endswith("via coverage report")
 
 
 def test_index_missing_inputs_empty_when_complete():
@@ -470,7 +470,7 @@ def test_report_prints_guidance_for_an_empty_index(proj, capsys):
     _indexed(proj)
     generate_coverage_report(str(proj), str(proj / "r.html"))
     out = capsys.readouterr().out
-    assert "Missing: per-test coverage data" in out and "via coverage import-contexts" in out
+    assert "Missing: per-test coverage data" in out and "via coverage report" in out
 
 
 def test_report_is_silent_about_inputs_when_complete(proj, capsys):

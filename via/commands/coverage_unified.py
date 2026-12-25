@@ -328,7 +328,7 @@ def build_unified_quality_data(
     if not browser_capture and not any(item['rows'] for item in plan):
         raise ValueError(
             'No imported test results to report. For Python per-test coverage, '
-            'capture with `--cov-branch --cov-context=test` and import with `via coverage import-contexts`.'
+            'capture with `--cov-branch --cov-context=test`, then run `via coverage report`.'
         )
     browser = _browser_rows(store, root) if browser_capture else []
     if browser_capture and (not branch_data_file or not os.path.isfile(branch_data_file)):
