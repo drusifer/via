@@ -174,7 +174,7 @@ def test_the_real_report_js_yields_module_pattern_symbols():
     assert first.parse_error is None
     assert time.monotonic() - started < 5
     keys = {(f.name, f.parent_name) for f in first.functions}
-    assert {("parseHash", None), ("bannerText", None), ("initReport", None), ("safeLang", None)} <= keys
+    assert {("builders", None), ("initReport", None)} <= keys
     assert any(parent == "initReport" for _, parent in keys)
     assert len(first.functions) >= 20
     assert [(f.name, f.parent_name, f.line_start) for f in first.functions] == [

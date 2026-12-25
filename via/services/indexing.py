@@ -28,12 +28,10 @@ from typing import Callable, Optional
 from via.core.constants import DEFAULT_MAX_FILE_SIZE, PROGRESS_UPDATE_INTERVAL
 from via.core.discovery import DiscoveredFile, FileDiscovery
 from via.core.parse_warnings import parse_warning_message
-from via.core.playwright_source import APP_PATH, APP_SOURCE_LIMIT, read_app_source, source_digest
-from via.core.pytest_evidence import MAX_EVIDENCE_SOURCE_BYTES
 from via.core.safe_display import safe_display
 from via.core.untrusted_json import UntrustedJsonError, read_file_under
 from via.db.store import DatabaseStore
-from via.parsers.html_parser import QUERY_TEMPLATE_PATH, REPORT_DOCUMENT, parse_owned_template
+from via.parsers.html_parser import MAX_SOURCE_BYTES
 from via.parsers.registry import ParserRegistry
 
 logger = logging.getLogger(__name__)
@@ -71,7 +69,9 @@ def _has_entities(parse_result) -> bool:
 
 PARSE_WARNINGS_KEY = 'parse_warnings'
 PARSER_VERSIONS_KEY = 'parser_versions'
-APP_PARSE_FAILURE_KEY = 'playwright_app_parse_failure_sha256'
+LAST_INDEX_FINISHED_KEY = 'last_index_finished'  # time.time() when the latest run committed
+INDEX_FRESH_SECONDS = 30.0  # a run inside this window of the last one is skipped; delete .via/index.db to force a rebuild
+ALREADY_FRESH_MESSAGE = "Index is already fresh: another `via index` run is in progress or just finished."
 BASELINE_SYMBOL_VERSION = 1  # what an index with no stamp (built before versions were recorded) was made with
 
 
@@ -82,6 +82,8 @@ class IndexingStats:
     total_files: int = 0
     indexed_files: int = 0
     skipped_files: int = 0
+    removed_files: int = 0  # indexed files that no longer exist (or are no longer discovered)
+    already_fresh: bool = False  # another run is in progress or just finished, so this one did nothing
     oversized_files: int = 0
     failed_files: int = 0
     parse_warnings: list = field(default_factory=list)  # (path, message) pairs
@@ -131,16 +133,37 @@ class IndexingService:
         progress_callback: Optional[Callable[[str, int, int], None]] = None,
     ) -> IndexingStats:
         """
-        Index a directory tree.
+        Index a directory tree so the index mirrors the file system.
+
+        The index is already fresh, and nothing is done, when another run holds the write lock or the
+        last run finished less than `INDEX_FRESH_SECONDS` ago. Runs never queue and never fail for it.
 
         Args:
             root_dir: Root directory to index
-            force: If True, re-index all files (ignore mtime)
+            force: If True, re-index all files (ignore mtime) regardless of freshness
             progress_callback: Optional callback(message, current, total)
 
         Returns:
-            IndexingStats with results
+            IndexingStats with results (`already_fresh` when nothing was run)
         """
+        if not self.db_store.try_begin_exclusive():
+            return IndexingStats(already_fresh=True)
+        try:
+            if not force and time.time() - float(self.db_store.get_metadata(LAST_INDEX_FINISHED_KEY) or 0) < INDEX_FRESH_SECONDS:
+                self.db_store.rollback_transaction()
+                return IndexingStats(already_fresh=True)
+            return self._index_tree(root_dir, force, progress_callback)
+        except Exception:
+            self.db_store.rollback_transaction()
+            raise
+
+    def _index_tree(
+        self,
+        root_dir: str,
+        force: bool,
+        progress_callback: Optional[Callable[[str, int, int], None]],
+    ) -> IndexingStats:
+        """Index inside the write transaction `index` holds, then commit it."""
         start_time = time.time()
         stats = IndexingStats()
         self._parse_warnings = stats.parse_warnings
@@ -170,9 +193,6 @@ class IndexingService:
             progress_callback("Discovering files", 0, stats.total_files)
 
         reindexed: set = set()
-
-        # Begin database transaction for batch operations
-        self.db_store.begin_transaction()
 
         try:
             # Index each file
@@ -219,11 +239,15 @@ class IndexingService:
                         f"Indexing files", idx + 1, stats.total_files
                     )
 
+            # The index mirrors the file system: drop files that were deleted, moved or newly excluded
+            stats.removed_files = self.db_store.delete_files_not_in(f.path for f in discovered)
+
             stats.parse_warnings = self._merge_persisted_parse_warnings(
                 {f.path for f in discovered}, reindexed, stats.parse_warnings
             )
 
             self.db_store.set_metadata(PARSER_VERSIONS_KEY, json.dumps(current_versions))
+            self.db_store.set_metadata(LAST_INDEX_FINISHED_KEY, repr(time.time()))
 
             # Resolve pending relationships before committing
             resolved = self.db_store.resolve_pending_relationships()
@@ -280,7 +304,7 @@ class IndexingService:
 
         Unchanged files are not re-parsed on an incremental run, so their warnings
         are persisted in the index metadata; otherwise a second `via index` (or
-        `via coverage run` step 1) would silently stop reporting a broken file.
+        the re-index `via coverage report` does first) would silently stop reporting a broken file.
         """
         try:
             previous = json.loads(self.db_store.get_metadata(PARSE_WARNINGS_KEY) or '{}')
@@ -299,7 +323,7 @@ class IndexingService:
 
     def _should_index_file(self, file_info: DiscoveredFile) -> bool:
         """
-        Check if file needs indexing based on mtime.
+        Check if file needs indexing: new, or its mtime or size differs from the indexed copy.
 
         Args:
             file_info: Discovered file information
@@ -314,23 +338,14 @@ class IndexingService:
             # New file, needs indexing
             return True
 
-        if file_info.is_parseable and self._relative_path(file_info) == APP_PATH:
-            eligible = file_info.size_bytes <= min(self.size_limit, APP_SOURCE_LIMIT)
-            revision = source_digest(read_app_source(self.db_store.index_root)) if eligible else None
-            rejected = revision is not None and revision == self.db_store.get_metadata(APP_PARSE_FAILURE_KEY)
-            if revision != existing.get('indexed_sha256') and not rejected:
-                return True
-
         # A parser upgrade changes what the same bytes yield: re-parse those files even though they are unchanged
         if self._stale_languages:
-            if 'html' in self._stale_languages and self._relative_path(file_info) == QUERY_TEMPLATE_PATH:
-                return True
             parser = self.parser_registry.get_parser(file_info.path)
             if parser is not None and parser.language_name in self._stale_languages:
                 return True
 
-        # Check if file was modified since last index
-        return file_info.mtime > existing.get('mtime', 0)
+        # Changed means different, not newer: git checkout, restores and copies can roll an mtime back
+        return file_info.mtime != existing.get('mtime') or file_info.size_bytes != existing.get('size_bytes')
 
     def reindex_file(self, file_info: DiscoveredFile) -> dict:
         """Re-index a single file — deletes existing data then indexes fresh.
@@ -352,9 +367,6 @@ class IndexingService:
     def _relative_path(self, file_info: DiscoveredFile) -> str:
         return os.path.relpath(file_info.path, self.db_store.index_root).replace(os.sep, '/')
 
-    def _is_owned_template(self, relative_path: str) -> bool:
-        return relative_path == QUERY_TEMPLATE_PATH and self.parser_registry.get_parser(REPORT_DOCUMENT) is not None
-
     def _index_file(self, file_info: DiscoveredFile) -> dict:
         """
         Index a single file.
@@ -375,8 +387,8 @@ class IndexingService:
 
         relative = self._relative_path(file_info)
         html_file = parser.language_name == 'html'
-        if html_file or self._is_owned_template(relative) or relative == APP_PATH:
-            limit = min(self.size_limit, MAX_EVIDENCE_SOURCE_BYTES) if html_file else self.size_limit
+        if html_file:
+            limit = min(self.size_limit, MAX_SOURCE_BYTES)
             try:
                 content = read_file_under(self.db_store.index_root, relative, limit)
             except UntrustedJsonError as exc:
@@ -403,7 +415,7 @@ class IndexingService:
                 parse_warning_message(parse_result.parse_error, parse_result.parse_error_line),
             ))
             if not _has_entities(parse_result):
-                self._upsert_raw_file(file_info, rejected_content=content)
+                self._upsert_raw_file(file_info)
                 return {'functions': 0, 'classes': 0, 'imports': 0, 'globals': 0}
 
         # Store in database (pass content for line offset indexing)
@@ -421,23 +433,13 @@ class IndexingService:
         Returns:
             Dict with entity counts
         """
-        html = parse_result
-        relative = self._relative_path(file_info)
-        owned_template = self._is_owned_template(relative)
-        browser_source = relative == APP_PATH
-        if owned_template:
-            html = parse_owned_template(content)
-        atomic = owned_template or html.html_document or browser_source
-        document = self.db_store.index_document() if atomic else nullcontext()
+        document = self.db_store.index_document() if parse_result.elements else nullcontext()
         with document:
             file_id = self._upsert_file(file_info, parse_result)
             self._store_symbols(file_info, parse_result)
-            if html.html_document and html.html_revision:
-                self._store_element_symbols(file_info, file_id, html)
+            self._store_element_symbols(file_info, parse_result)
             if content:
                 self._index_line_offsets(file_id, content)
-            if browser_source:
-                self._record_app_parse(file_id, content, success=not parse_result.parse_error)
 
         return {
             'functions': len(parse_result.functions) + sum(len(c.methods) for c in parse_result.classes),
@@ -508,8 +510,7 @@ class IndexingService:
         self._store_markdown_headers(file_info, parse_result)
         self._store_declares_relationships(file_info, parse_result)
 
-    def _store_element_symbols(self, file_info: DiscoveredFile, file_id: int, result) -> None:
-        self.db_store.insert_dom_document(result.html_document, file_id, result.html_revision)
+    def _store_element_symbols(self, file_info: DiscoveredFile, result) -> None:
         for element in result.elements:
             name = element.tag
             if element.tokens:
@@ -522,7 +523,7 @@ class IndexingService:
                 byte_length=element.byte_length, mtime=file_info.mtime,
                 language='html', symbol_subtype=element.tag,
             )
-            self.db_store.insert_element_metadata(symbol_id, result.html_document, element.control, element.tokens)
+            self.db_store.insert_element_tokens(symbol_id, element.tokens)
 
     def _store_class_symbols(self, file_info: DiscoveredFile, parse_result) -> None:
         """Insert class and method symbols."""
@@ -854,14 +855,7 @@ class IndexingService:
             pos += len(line)
         self.db_store.upsert_line_offsets(file_id, offsets)
 
-    def _record_app_parse(self, file_id: int, content: bytes | None, *, success: bool) -> None:
-        revision = source_digest(content) if content is not None and len(content) <= APP_SOURCE_LIMIT else None
-        self.db_store.set_indexed_source_digest(file_id, revision if success else None)
-        self.db_store.set_metadata(APP_PARSE_FAILURE_KEY, revision if revision and not success else '')
-
-    def _upsert_raw_file(
-        self, file_info: DiscoveredFile, *, oversized: bool = False, rejected_content: bytes | None = None,
-    ) -> None:
+    def _upsert_raw_file(self, file_info: DiscoveredFile, *, oversized: bool = False) -> None:
         """Upsert a file record without symbol data (unparsed, oversized, or error).
 
         Args:
@@ -869,28 +863,21 @@ class IndexingService:
             oversized: If True, marks the file as oversized on insert; on update, the
                        existing oversized flag is preserved and parsed is not changed.
         """
-        relative = self._relative_path(file_info)
-        browser_source = relative == APP_PATH
-        transaction = self.db_store.index_document() if browser_source else nullcontext()
-        with transaction:
-            existing = self.db_store.get_file_by_path(file_info.path)
-            if existing:
-                file_id = existing['id']
-                if existing.get('language') == 'html' or relative == QUERY_TEMPLATE_PATH:
-                    self.db_store.delete_dom_document(file_info.path)
-                self.db_store.update_file(
-                    file_id=file_id,
-                    size_bytes=file_info.size_bytes,
-                    mtime=file_info.mtime,
-                    parsed=None if oversized else False,
-                )
-            else:
-                file_id = self.db_store.insert_file(
-                    path=file_info.path,
-                    size_bytes=file_info.size_bytes,
-                    mtime=file_info.mtime,
-                    parsed=False,
-                    oversized=oversized,
-                )
-            if browser_source:
-                self._record_app_parse(file_id, rejected_content, success=False)
+        existing = self.db_store.get_file_by_path(file_info.path)
+        if existing:
+            if existing.get('language') == 'html':
+                self.db_store.delete_symbols_by_file(file_info.path)
+            self.db_store.update_file(
+                file_id=existing['id'],
+                size_bytes=file_info.size_bytes,
+                mtime=file_info.mtime,
+                parsed=None if oversized else False,
+            )
+        else:
+            self.db_store.insert_file(
+                path=file_info.path,
+                size_bytes=file_info.size_bytes,
+                mtime=file_info.mtime,
+                parsed=False,
+                oversized=oversized,
+            )

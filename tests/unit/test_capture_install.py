@@ -1,4 +1,4 @@
-"""CAP-1.1: `via install coverage` (source seeding, Taskfile include, safe writes) and the config reader."""
+"""CAP-1.1: `via install coverage` (generated capture files, Taskfile include, safe writes)."""
 
 import json
 import os
@@ -9,21 +9,17 @@ from pathlib import Path
 import pytest
 
 from via.commands import capture_install
-from via.commands.capture_install import CoverageInstallTarget, load_capture_config, write_generated
-from via.commands.source_roots import InvalidSourceRoot
+from via.commands.capture_install import CoverageInstallTarget, write_generated
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.missing_inputs import missing_js_setup, missing_playwright
 from via.core.safe_write import UnsafePathError
 
 INCLUDE = "includes:\n  via:\n    taskfile: .via/js/Taskfile.via.yml\n"
 SETUP_LINE = "setupFiles: ['./.via/js/via_vitest_setup.mjs']"
-needs_non_root = pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root ignores file modes')
 
 
-def make_project(tmp_path: Path, pyproject: str | None = '[tool.coverage.run]\nsource = ["pkg"]\n') -> Path:
+def make_project(tmp_path: Path) -> Path:
     (tmp_path / 'pkg').mkdir()
-    if pyproject is not None:
-        (tmp_path / 'pyproject.toml').write_text(pyproject)
     return tmp_path
 
 
@@ -31,126 +27,7 @@ def install(root: Path) -> int:
     return CoverageInstallTarget(str(root)).install()
 
 
-def table(root: Path) -> str:
-    return (root / 'pyproject.toml').read_text()
-
-
-# --- source seeding (AC2) -----------------------------------------------------------------------
-
-def test_seeds_source_from_coverage_run_and_keeps_owner_text(tmp_path, capsys):
-    original = '[project]\nname = "x"\n\n[tool.coverage.run]\nsource = ["pkg"]'  # no trailing newline
-    root = make_project(tmp_path, original)
-    assert install(root) == EXIT_SUCCESS
-    text = table(root)
-    assert text.startswith(original)
-    assert text.endswith('\n[tool.via.coverage]\nsource = ["pkg"]\n')
-    assert load_capture_config(str(root)) == ['pkg']
-
-
-def test_seeds_from_source_pkgs_then_setuptools_then_index_guess(tmp_path, monkeypatch):
-    root = make_project(tmp_path, '[tool.coverage.run]\nsource_pkgs = ["pkg"]\n')
-    install(root)
-    assert 'source = ["pkg"]' in table(root)
-
-    root2 = tmp_path / 'b'
-    root2.mkdir()
-    make_project(root2, '[tool.setuptools.packages.find]\ninclude = ["pkg*"]\n')
-    install(root2)
-    assert 'source = ["pkg"]' in table(root2)
-
-    root3 = tmp_path / 'c'
-    root3.mkdir()
-    make_project(root3, '[project]\nname = "x"\n')
-    monkeypatch.setattr(capture_install, 'discover_source_packages', lambda _root: ['pkg'])
-    install(root3)
-    assert 'source = ["pkg"]' in table(root3)
-
-
-def test_unseeded_writes_nothing_and_says_how_to_set_source(tmp_path, capsys, monkeypatch):
-    root = make_project(tmp_path, '[project]\nname = "x"\n')
-    monkeypatch.setattr(capture_install, 'discover_source_packages', lambda _root: [])
-    assert install(root) == EXIT_SUCCESS
-    assert table(root) == '[project]\nname = "x"\n'
-    assert 'set [tool.via.coverage] source' in capsys.readouterr().out
-
-
-def test_invalid_seed_values_are_dropped(tmp_path, monkeypatch):
-    root = make_project(tmp_path, '[tool.coverage.run]\nsource = ["../outside", "pkg"]\n')
-    install(root)
-    assert 'source = ["pkg"]' in table(root)
-
-
-def test_existing_table_is_a_note_not_a_failure_and_stays_byte_identical(tmp_path, capsys):
-    original = '[tool.via.coverage]\nsource = ["mine"]\n'
-    root = make_project(tmp_path, original)
-    assert install(root) == EXIT_SUCCESS
-    assert table(root) == original
-    assert 'Note: [tool.via.coverage] already present, left unchanged.' in capsys.readouterr().out
-
-
-def test_table_is_detected_by_parsing_not_by_substring(tmp_path):
-    root = make_project(tmp_path, '# [tool.via.coverage] is not set yet\n[tool.coverage.run]\nsource = ["pkg"]\n')
-    install(root)
-    assert table(root).count('\n[tool.via.coverage]\n') == 1
-
-
-def test_second_install_leaves_every_file_unchanged(tmp_path):
-    root = make_project(tmp_path)
-    (root / 'Taskfile.yml').write_text("version: '3'\ntasks: {}\n")
-    install(root)
-    first = (table(root), (root / 'Taskfile.yml').read_text())
-    install(root)
-    assert (table(root), (root / 'Taskfile.yml').read_text()) == first
-
-
-def test_unparseable_pyproject_is_left_alone_and_instructions_are_printed(tmp_path, capsys):
-    root = make_project(tmp_path, '[tool.coverage.run\nsource = ')
-    assert install(root) == EXIT_SUCCESS
-    assert table(root) == '[tool.coverage.run\nsource = '
-    assert '[tool.via.coverage]' in capsys.readouterr().out
-
-
-def test_append_that_would_make_invalid_toml_writes_nothing_and_prints_the_lines(tmp_path, capsys):
-    original = '[tool]\nvia = { other = 1 }\n[tool.coverage.run]\nsource = ["pkg"]\n'
-    root = make_project(tmp_path, original)
-    assert install(root) == EXIT_SUCCESS
-    assert table(root) == original
-    out = capsys.readouterr().out
-    assert '[tool.via.coverage]' in out and 'source = ["pkg"]' in out
-
-
-def test_missing_pyproject_is_not_created(tmp_path, capsys):
-    root = make_project(tmp_path, None)
-    assert install(root) == EXIT_SUCCESS
-    assert not (root / 'pyproject.toml').exists()
-    assert '[tool.via.coverage]' in capsys.readouterr().out
-
-
 # --- safe writes (AC6, H1) ---------------------------------------------------------------------
-
-@needs_non_root
-def test_read_only_pyproject_fails_with_the_exact_error_and_leaves_nothing_behind(tmp_path, capsys):
-    root = make_project(tmp_path)
-    path = root / 'pyproject.toml'
-    path.chmod(0o444)
-    assert install(root) == EXIT_ERROR
-    err = capsys.readouterr().err
-    assert err.startswith(f'Error: cannot write {path}: ')
-    assert err.strip().endswith('Fix: make it writable, or set [tool.via.coverage] source by hand.')
-    assert path.read_text() == '[tool.coverage.run]\nsource = ["pkg"]\n'
-    assert sorted(p.name for p in root.iterdir()) == ['pkg', 'pyproject.toml']
-
-
-def test_symlinked_pyproject_is_refused_and_target_untouched(tmp_path, capsys):
-    real = tmp_path / 'real.toml'
-    real.write_text('[tool.coverage.run]\nsource = ["pkg"]\n')
-    root = tmp_path / 'proj'
-    (root / 'pkg').mkdir(parents=True)
-    (root / 'pyproject.toml').symlink_to(real)
-    assert install(root) == EXIT_ERROR
-    assert 'symlink' in capsys.readouterr().err
-    assert real.read_text() == '[tool.coverage.run]\nsource = ["pkg"]\n'
-
 
 def test_failed_replace_removes_the_temp_file(tmp_path, monkeypatch):
     root = make_project(tmp_path)
@@ -160,7 +37,7 @@ def test_failed_replace_removes_the_temp_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(capture_install.os, 'replace', boom)
     assert install(root) == EXIT_ERROR
-    assert sorted(p.name for p in root.iterdir()) == ['pkg', 'pyproject.toml']
+    assert list((root / '.via' / 'js').iterdir()) == []
 
 
 def test_write_generated_replaces_atomically_and_refuses_symlinked_via(tmp_path):
@@ -178,6 +55,21 @@ def test_write_generated_replaces_atomically_and_refuses_symlinked_via(tmp_path)
     with pytest.raises(UnsafePathError):
         write_generated(str(evil), 'a.mjs', 'x')
     assert list(other.iterdir()) == []
+
+
+def test_unwritable_generated_dir_fails_with_the_exact_error(tmp_path, capsys):
+    root = make_project(tmp_path)
+    install(root)
+    (root / '.via' / 'js').chmod(0o500)
+    try:
+        if os.access(root / '.via' / 'js', os.W_OK):
+            pytest.skip('directory modes are not enforced for this user')
+        assert install(root) == EXIT_ERROR
+        err = capsys.readouterr().err
+        assert err.startswith(f'Error: cannot write {root / ".via" / "js"}')
+        assert err.strip().endswith('Fix: make `.via/js` writable.')
+    finally:
+        (root / '.via' / 'js').chmod(0o700)
 
 
 # --- Taskfile include (AC4, H2) ----------------------------------------------------------------
@@ -213,6 +105,17 @@ def test_commented_includes_does_not_count_as_present(tmp_path):
     assert (root / 'Taskfile.yml').read_text() == owner + INCLUDE
 
 
+def test_symlinked_taskfile_is_refused_and_target_untouched(tmp_path, capsys):
+    real = tmp_path / 'real.yml'
+    real.write_text("version: '3'\ntasks: {}\n")
+    root = tmp_path / 'proj'
+    root.mkdir()
+    (root / 'Taskfile.yml').symlink_to(real)
+    assert install(root) == EXIT_ERROR
+    assert 'symlink' in capsys.readouterr().err
+    assert real.read_text() == "version: '3'\ntasks: {}\n"
+
+
 def test_no_taskfile_prints_the_commands_and_creates_nothing(tmp_path, capsys):
     root = make_project(tmp_path)
     install(root)
@@ -229,39 +132,28 @@ def test_setup_files_line_is_printed_on_every_run(tmp_path, capsys):
     assert capsys.readouterr().out.count(SETUP_LINE) == 2
 
 
-# --- config reader (AC2 runtime, H4) -----------------------------------------------------------
-
-def test_load_capture_config_absent_or_empty_is_none(tmp_path):
-    root = make_project(tmp_path, '[project]\nname = "x"\n')
-    assert load_capture_config(str(root)) is None
-    assert load_capture_config(str(tmp_path / 'nowhere')) is None
-    (root / 'pyproject.toml').write_text('[tool.via.coverage]\nsource = []\n')
-    assert load_capture_config(str(root)) is None
-
-
-def test_load_capture_config_accepts_string_or_list(tmp_path):
-    root = make_project(tmp_path, '[tool.via.coverage]\nsource = "pkg"\n')
-    assert load_capture_config(str(root)) == ['pkg']
-
-
-@pytest.mark.parametrize('value', ['"../x"', '"/etc"', '["pkg", "../x"]', '5', '[1]', '"missing"'])
-def test_load_capture_config_rejects_untrusted_source(tmp_path, value):
-    root = make_project(tmp_path, f'[tool.via.coverage]\nsource = {value}\n')
-    with pytest.raises(InvalidSourceRoot):
-        load_capture_config(str(root))
-
-
 # --- wiring ------------------------------------------------------------------------------------
 
 def test_via_install_with_no_target_installs_coverage_only(tmp_path, monkeypatch):
-    from via.__main__ import _create_parser, _run_install_command
+    from via.__main__ import _create_parser, _dispatch_subcommand
     root = make_project(tmp_path)
     monkeypatch.chdir(root)
-    args = _create_parser().parse_args(['install'])
+    parser = _create_parser()
+    args = parser.parse_args(['install'])
     assert args.target == 'coverage'
-    assert _run_install_command(args) == EXIT_SUCCESS
+    assert _dispatch_subcommand(args, parser) == EXIT_SUCCESS
     assert not (root / '.mcp.json').exists()
-    assert '[tool.via.coverage]' in table(root)
+    assert (root / '.via' / 'js' / 'via_vitest_setup.mjs').is_file()
+
+
+def test_status_reports_whether_the_capture_files_exist(tmp_path, capsys):
+    root = make_project(tmp_path)
+    target = CoverageInstallTarget(str(root))
+    assert target.status() == EXIT_ERROR
+    assert 'absent' in capsys.readouterr().out
+    install(root)
+    assert target.status() == EXIT_SUCCESS
+    assert 'present' in capsys.readouterr().out
 
 
 # --- generated artifacts (CAP-1.2, AC3/AC5) ----------------------------------------------------
@@ -302,21 +194,6 @@ def test_generated_taskfile_is_accepted_by_task_through_the_include(tmp_path):
     install(root)
     listing = subprocess.run(['task', '--list-all'], cwd=root, capture_output=True, text=True, check=True).stdout
     assert 'via:pytest' in listing and 'via:vitest' in listing and 'via:playwright' in listing and 'mine' in listing
-
-
-def test_unwritable_generated_dir_fails_with_the_exact_error(tmp_path, capsys):
-    root = make_project(tmp_path)
-    install(root)
-    (root / '.via' / 'js').chmod(0o500)
-    try:
-        if os.access(root / '.via' / 'js', os.W_OK):
-            pytest.skip('directory modes are not enforced for this user')
-        assert install(root) == EXIT_ERROR
-        err = capsys.readouterr().err
-        assert err.startswith(f'Error: cannot write {root / ".via" / "js"}')
-        assert err.strip().endswith('Fix: make it writable, or set [tool.via.coverage] source by hand.')
-    finally:
-        (root / '.via' / 'js').chmod(0o700)
 
 
 def test_missing_setup_guidance_says_install_and_the_one_setup_files_line():

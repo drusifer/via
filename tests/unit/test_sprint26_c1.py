@@ -122,15 +122,12 @@ def test_cli_ask_parser_integration():
 
 
 def test_run_ask_command_dry_run(capsys):
-    """Verify _run_ask_command correctly outputs compiled parameters on dry-run."""
-    import argparse
-    from via.__main__ import _run_ask_command
+    """Verify the ask command outputs compiled parameters on dry-run."""
+    from via.__main__ import _create_parser, _dispatch_subcommand
 
-    args = argparse.Namespace(
-        query="find functions calling classes matching *Widget*",
-        dry_run=True
-    )
-    code = _run_ask_command(args)
+    parser = _create_parser()
+    args = parser.parse_args(["ask", "find functions calling classes matching *Widget*", "-d"])
+    code = _dispatch_subcommand(args, parser)
     assert code == 0
     captured = capsys.readouterr()
     assert captured.out.strip() == 'via -mg "*" -tf --via calls -mg "*Widget*" -tc -fm'

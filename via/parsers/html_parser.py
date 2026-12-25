@@ -1,21 +1,16 @@
-"""Passively index authored HTML tags in files and the owned Query template."""
+"""Passively index authored HTML tags in `.html` and `.htm` files."""
 
-import ast
 import re
 from collections import Counter
 from html.parser import HTMLParser as _HTMLParser
 from pathlib import PurePath
 
-from via.core.pytest_evidence import MAX_EVIDENCE_SOURCE_BYTES, evidence_revision
 from .base import ElementEntity, ParseResult, ParserABC
 
-QUERY_TEMPLATE_PATH = 'via/web/template.py'
-QUERY_DOCUMENT = f'{QUERY_TEMPLATE_PATH}::HTML_TEMPLATE'
-REPORT_DOCUMENT = 'via/data/report/template.html'
+MAX_SOURCE_BYTES = 2 * 1024 * 1024
 _MAX_ELEMENTS = 10_000
 _TOKEN = re.compile(r'[^\s\x00-\x1f\x7f{}<>\\]{1,256}\Z')
 _CLASS_SPACE = re.compile(r'[\t\n\f\r ]+')
-_QUOTES = re.compile(rb'''(?:[rRuU])?(\"\"\"|\'\'\')''')
 _CONTROL_TAGS = {'button', 'select', 'textarea', 'summary'}
 _CONTROL_ROLES = {
     'button', 'checkbox', 'combobox', 'link', 'listbox', 'menuitem', 'menuitemcheckbox',
@@ -81,8 +76,7 @@ class _Occurrences(_HTMLParser):
             source_line = self.line_base + line - 1
             key = f'{self.document}#{ident}' if tokens and tokens[0][0] == 'id' and not self.in_template else ''
             self.elements.append(ElementEntity(
-                tag, key, source_line, source_line + raw.count('\n'), offset, len(raw.encode()),
-                control, tuple(tokens),
+                tag, key, source_line, source_line + raw.count('\n'), offset, len(raw.encode()), tuple(tokens),
             ))
 
     def handle_starttag(self, tag, attrs):
@@ -113,57 +107,19 @@ class _Occurrences(_HTMLParser):
         return self.elements
 
 
-def _parse_body(result: ParseResult, content: bytes, document: str, start: int, end: int) -> None:
-    if len(content) > MAX_EVIDENCE_SOURCE_BYTES:
+def _parse_elements(result: ParseResult, content: bytes) -> None:
+    if len(content) > MAX_SOURCE_BYTES:
         result.parse_error = 'HTML element index exceeds source size limit'
         return
     try:
-        body = content[start:end].decode('utf-8')
-        parser = _Occurrences(document, body, start, 1 + content.count(b'\n', 0, start))
+        body = content.decode('utf-8')
+        parser = _Occurrences(result.file_path, body, 0, 1)
         parser.feed(body)
         parser.close()
     except (UnicodeError, ValueError, AssertionError) as exc:
         result.parse_error = str(exc)
         return
     result.elements = parser.get_elements()
-    result.html_document = document
-    result.html_revision = evidence_revision((result.file_path,), lambda _: content)
-
-
-def parse_owned_template(content: bytes) -> ParseResult:
-    """Index the single static literal whose decoded bytes match the source body."""
-    result = ParseResult(QUERY_TEMPLATE_PATH, 'html')
-    if len(content) > MAX_EVIDENCE_SOURCE_BYTES:
-        result.parse_error = 'HTML element index exceeds source size limit'
-        return result
-    try:
-        tree = ast.parse(content)
-    except (SyntaxError, ValueError, RecursionError):
-        return result  # Python parser reports its own diagnostics
-    assignments = [node for node in tree.body if isinstance(node, ast.Assign) and any(
-        isinstance(target, ast.Name) and target.id == 'HTML_TEMPLATE' for target in node.targets
-    )]
-    if len(assignments) != 1:
-        return result
-    node = assignments[0].value
-    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
-        return result
-    starts = [0, *(match.end() for match in re.finditer(b'\n', content))]
-    start = starts[node.lineno - 1] + node.col_offset
-    end = starts[node.end_lineno - 1] + node.end_col_offset
-    quote = _QUOTES.match(content, start, end)
-    if not quote or content[end - 3:end] != quote[1]:
-        return result
-    start, end = quote.end(), end - 3
-    # Matching the bytes excludes escapes and concatenation that change physical offsets.
-    try:
-        logical_body = node.value.encode('utf-8')
-    except UnicodeEncodeError:
-        return result
-    if content[start:end].replace(b'\r\n', b'\n') != logical_body:
-        return result
-    _parse_body(result, content, QUERY_DOCUMENT, start, end)
-    return result
 
 
 class HTMLParser(ParserABC):
@@ -178,5 +134,5 @@ class HTMLParser(ParserABC):
 
     def parse(self, file_path: str, content: bytes) -> ParseResult:
         result = ParseResult(file_path, self.language_name)
-        _parse_body(result, content, file_path, 0, len(content))
+        _parse_elements(result, content)
         return result

@@ -103,7 +103,7 @@ def test_every_element_the_script_looks_up_exists_in_the_template():
     created = {"empty-state", "coverage-target-status", "coverage-test-lookup"}  # built by the script itself
 
     assert wanted - present - created == set()
-    assert {"lang-filter", "lang-banners", "scope-note", "parse-warnings", "tool-footer", "filter-live"} <= present
+    assert {"lang-filter", "parse-warnings", "tool-footer", "filter-live"} <= present
 
 
 def test_the_template_markup_declares_the_filter_group_accessibly():

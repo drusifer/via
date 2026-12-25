@@ -11,21 +11,17 @@ Author: Oracle
 License: GPL-3.0
 """
 import argparse
+import sqlite3
 import sys
 import logging
 from pathlib import Path
 
 from .base import CommandHandlerABC
 from ..core.constants import DEFAULT_INDEX_DIR, DEFAULT_DB_NAME, EXIT_ERROR, EXIT_SUCCESS, EXIT_KEYBOARD_INTERRUPT
-from ..db.store import DatabaseStore
-from ..parsers.registry import ParserRegistry
-from ..parsers.python_parser import PythonParser
-from ..parsers.markdown_parser import MarkdownParser
-from ..parsers.javascript_parser import JavaScriptParser
-from ..parsers.dart_parser import DartParser
-from ..parsers.html_parser import HTMLParser
+from ..db.store import DatabaseStore, database_is_locked
+from ..parsers.default_registry import build_default_registry
 from ..core.parse_warnings import format_parse_warnings
-from ..services.indexing import IndexingService
+from ..services.indexing import ALREADY_FRESH_MESSAGE, IndexingService
 from .stats import StatsCommand
 
 
@@ -134,12 +130,7 @@ class IndexCommandHandler(CommandHandlerABC):
                 db_store.initialize_schema()
 
                 # Initialize parser registry and register parsers
-                parser_registry = ParserRegistry()
-                parser_registry.register(PythonParser())
-                parser_registry.register(MarkdownParser())
-                parser_registry.register(JavaScriptParser())
-                parser_registry.register(DartParser())
-                parser_registry.register(HTMLParser())
+                parser_registry = build_default_registry()
 
                 # Initialize indexing service
                 indexing_service = IndexingService(db_store, parser_registry)
@@ -155,6 +146,10 @@ class IndexCommandHandler(CommandHandlerABC):
                 # Print newline after progress
                 print()
 
+                if stats.already_fresh:
+                    print(ALREADY_FRESH_MESSAGE)
+                    return EXIT_SUCCESS
+
                 # Print summary
                 print("\n" + "=" * 60)
                 print("INDEXING COMPLETE")
@@ -162,6 +157,7 @@ class IndexCommandHandler(CommandHandlerABC):
                 print(f"Total files discovered:  {stats.total_files}")
                 print(f"Files indexed:           {stats.indexed_files}")
                 print(f"Files skipped:           {stats.skipped_files}")
+                print(f"Files removed:           {stats.removed_files}")
                 print(f"Oversized files:         {stats.oversized_files}")
                 print(f"Failed files:            {stats.failed_files}")
                 print(f"Duration:                {stats.duration_seconds:.2f}s")
@@ -193,6 +189,9 @@ class IndexCommandHandler(CommandHandlerABC):
             return EXIT_KEYBOARD_INTERRUPT
 
         except Exception as e:
+            if isinstance(e, sqlite3.OperationalError) and database_is_locked(e):
+                print(ALREADY_FRESH_MESSAGE)  # another run holds the write lock: nothing to do, never wait
+                return EXIT_SUCCESS
             logging.exception("Indexing failed with exception")
             print(f"\nError: Indexing failed: {e}", file=sys.stderr)
             return EXIT_ERROR
@@ -214,12 +213,7 @@ class IndexCommandHandler(CommandHandlerABC):
                 handler.setLevel(logging.INFO)
         with DatabaseStore(str(db_path), str(target_dir)) as db_store:
             db_store.initialize_schema()
-            parser_registry = ParserRegistry()
-            parser_registry.register(PythonParser())
-            parser_registry.register(MarkdownParser())
-            parser_registry.register(JavaScriptParser())
-            parser_registry.register(DartParser())
-            parser_registry.register(HTMLParser())
+            parser_registry = build_default_registry()
             indexing_service = IndexingService(db_store, parser_registry)
             watch_service = WatchService(
                 indexing_service=indexing_service,

@@ -73,3 +73,36 @@ Sprints 1-7 coordination: Bob Protocol setup, VIA dogfood protocol, Sprints 1-7 
 ---
 [<small>2026-12-23 20:26:36</small>] [**Bob**]->[**all**] *checkpoint*:
  Bob checkpoint saved in agents/bob/state.md: sprints CIN/CAP/UT + BLD-1 closed, pushed as 23bf20c; all personas packed. Next: ask user which open item to take (see BACKLOG.md) or what to do with understudy's uncommitted pytest workaround. Ready for /clear; restore with /unpack.
+
+---
+[<small>2026-12-23 23:49:11</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 3075 passed, 2 skipped, 1 warning in 98.48s (0:01:38) =============
+
+---
+[<small>2026-12-24 02:47:01</small>] [**Morpheus**]->[**Neo**] *lead refactor*:
+ Refactor plan (user rule: no legacy modes, no back-compat, one way): S1 Python legacy_metrics/languages/build_test_quality_data removal (fork running); S2 delete legacy initReport half of report.js + legacy-payload JS tests; S3 restore slow+low zone on projected scatter; S4 drop alias wrappers (build_registry, _build_registry). Intentionally deletes legacy tests; parity rule overridden by user. @Neo *swe refactor
+
+---
+[<small>2026-12-24 04:20:10</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 2599 passed, 2 skipped, 1 warning in 87.62s (0:01:27) =============
+
+---
+[<small>2026-12-24 04:20:27</small>] [**Neo**]->[**Morpheus**] *swe handoff*:
+ Refactor LOOP done (user rule: one mode, no legacy): index prunes deleted files + size/mtime change detection; coverage run, legacy_metrics, legacy report renderer, pytest_plugin, pilot, requirements/DOM evidence, schema migrations, scope options removed; slow+low zone restored from classify_test constants. 108 files, +1485/-17067. py 2599 pass, js 151, e2e 4. Uncommitted. Review: two inline-python edits + one sed -i (rule 11). @Trin *qa verify @Morpheus *lead review
+
+---
+[<small>2026-12-25 00:32:35</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 2604 passed, 2 skipped, 1 warning in 97.73s (0:01:37) =============
+
+---
+[<small>2026-12-25 00:44:22</small>] [**Neo**]->[**all**] *checkpoint*:
+ Checkpoint saved in agents/neo/state.md. Done: index prune + no-queue 30s freshness, coverage run and legacy report paths removed. 2604 py / 151 js green, uncommitted (~120 files). Next: user review/commit decision. Ready for /clear; restore with /unpack.

@@ -8,7 +8,6 @@ Covers:
 """
 
 import os
-import sqlite3
 import tempfile
 
 import pytest
@@ -58,35 +57,11 @@ def test_schema_version_is_4(tmp_db):
     assert version == str(SCHEMA_VERSION)
 
 
-# ── P1-7b: Migration — existing DB at version 3 migrates to 4 cleanly ────────
-
-def test_migration_v3_to_v4(tmp_db_path):
-    db_path, root = tmp_db_path
-
-    # Build a version-3 database (no line_offsets table)
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at REAL NOT NULL, description TEXT)")
-    conn.execute("CREATE TABLE files (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT UNIQUE NOT NULL, language TEXT, size_bytes INTEGER, mtime REAL, indexed_at REAL, parsed BOOLEAN DEFAULT 0, oversized BOOLEAN DEFAULT 0)")
-    conn.execute("INSERT INTO metadata VALUES ('schema_version', '3')")
-    conn.commit()
-    conn.close()
-
-    # Now open with DatabaseStore and initialize_schema (should migrate to v4)
-    store = DatabaseStore(db_path, root)
-    store.connect()
-    store.initialize_schema()
-
-    # Table should now exist
-    cursor = store.conn.execute(
+def test_fresh_schema_has_line_offsets_table(tmp_db):
+    cursor = tmp_db.conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='line_offsets'"
     )
-    assert cursor.fetchone() is not None, "line_offsets table should be created during migration"
-
-    version = store.get_metadata("schema_version")
-    assert version == str(SCHEMA_VERSION)
-    store.close()
+    assert cursor.fetchone() is not None
 
 
 # ── P1-7c: upsert_line_offsets idempotent ─────────────────────────────────────
@@ -202,17 +177,6 @@ def test_fk_cascade_delete_removes_line_offsets(tmp_db):
         "SELECT COUNT(*) FROM line_offsets WHERE file_id = ?", (file_id,)
     ).fetchone()[0]
     assert count_after == 0, "line_offsets should cascade-delete with file"
-
-
-# ── P1: get_line_count ────────────────────────────────────────────────────────
-
-def test_get_line_count(tmp_db):
-    path, _ = _insert_sample_file(tmp_db)
-    assert tmp_db.get_line_count(path) == 3
-
-
-def test_get_line_count_unknown_file(tmp_db):
-    assert tmp_db.get_line_count("/no/such/file.py") == 0
 
 
 # ── P1: IndexingService integration — line offsets populated after index ──────

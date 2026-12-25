@@ -2,6 +2,13 @@
 
 via: enabled
 
+## Code Rules (override generic skill guidance)
+
+- **One way, one mode.** Each behavior has exactly one implementation and one mode of operation. No legacy modes, no backward compatibility, no compatibility shims, and no flags, options or parameters that select between behaviors or that nothing needs.
+- **Replace, don't add.** When a mechanism is replaced, delete the old code, its wrappers and its tests in the same change. Never keep both "for now".
+- **Compose, don't copy.** Two pieces of code doing the same job become one abstraction that callers compose. Delete aliases and wrappers that only forward to another function.
+- **Tests follow behavior.** Deleting a behavior deletes its tests. The refactor work-loop's "tests unchanged" parity rule does not apply to removing a mode; it applies to the behavior that remains.
+
 ## MCP Tool
 
 Use `mcp__via__via_query` to query the indexed codebase instead of Grep/Glob/Read where possible.

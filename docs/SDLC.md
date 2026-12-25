@@ -51,7 +51,7 @@ The [Makefile](../Makefile) is a thin shim: every target below is a task in [Tas
 | `install-system` | `pipx install --editable . --force` | optional global editable `via` CLI install |
 | `test` | `pytest $(or $(FILE),tests/) $(ARGS)` | full Python suite or targeted `FILE=... ARGS=...` |
 | `coverage` | `pytest --cov=via --cov-report=lcov:coverage/lcov.info` | terminal + LCOV export |
-| `test-coverage` | `python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/` (in `.venv`) | self-contained pipeline: index, pytest per-test coverage (branch-aware `covered-by` + `test_runs`), optional Vitest, import, and `coverage/via-test-quality-report.html`. Passes `--source via`, so JavaScript stays on `--source auto` and Vitest runs here when Node and local Vitest 4+ are present (otherwise it is skipped with a note; `--no-js` opts out). Executes project test code: see the trust-model note below |
+| `test-coverage` | `via index .`, pytest with `--cov-context=test --junitxml`, `via coverage import-contexts`, `via coverage report -o coverage/via-test-quality-report.html` (in `.venv`) | the project runs pytest with per-test coverage; via only reads the files it wrote and writes `coverage/via-test-quality-report.html`. Executes project test code: see the trust-model note below |
 | `test-js` | `npm test` | Vitest + jsdom unit tests for `via/web/static/` |
 | `test-e2e` | `npx playwright test $(E2E_ARGS)` | Playwright browser E2E suite for the web UI; optional selection, e.g. `bobp make test-e2e E2E_ARGS=tests/e2e/report.spec.js`. Omitted `E2E_ARGS` runs the full suite as before |
 | `ux-screenshots` | `UX_SNAPSHOTS=1 npx playwright test` | Playwright run that also writes UX review screenshots; Smith review aid, not a gate |
@@ -77,7 +77,7 @@ The [Makefile](../Makefile) is a thin shim: every target below is a task in [Tas
 | `clean` | removes `.via/`, `.venv/`, `__pycache__`, `.pytest_cache`, `.coverage`, `htmlcov`, `coverage` | destructive clean (also removes `.venv/`) |
 | `help` | `task --list` | default goal; lists each task with its `desc` |
 
-**`test-coverage` trust model.** The Make target runs pytest and includes Vitest when Node.js and local Vitest 4+ are available. Managed Playwright is opt-in through `via coverage run` and also launches the configured web server. Run these commands only with trusted project tests, configuration and setup code, which execute unsandboxed with the inherited environment. VIA treats runner output, `.via/` and `.coverage*` as untrusted input. The generated HTML is a data artifact. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never execute project code. See [Running the Full Analysis](specs/test_coverage.md#running-the-full-analysis-via-coverage-run) for runner options and prerequisites.
+**`test-coverage` trust model.** The Make target runs pytest, which executes project tests, configuration and setup code unsandboxed with the inherited environment. Run it only with trusted project code. VIA treats runner output, `.via/` and `.coverage*` as untrusted input. The generated HTML is a data artifact. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never execute project code. See [Running the Analysis](specs/test_coverage.md#running-the-analysis) for prerequisites.
 
 Standard targets deliberately absent:
 - `format` — formatting is handled through `make fix` (`ruff check --fix via/`).

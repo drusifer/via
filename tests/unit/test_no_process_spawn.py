@@ -1,7 +1,7 @@
 """T-NOEXEC: reading and serving commands never start another process (Sprint 29, Switch C1/C3).
 
-Only `via coverage run` (coverage_run.py + js_runner.py) may spawn children: indexing, querying,
-serving, importing contexts and reporting must stay pure.
+VIA never starts another process: indexing, querying, serving, importing contexts and reporting
+must stay pure. Tests, not the package, run the test runners.
 """
 
 import ast
@@ -15,7 +15,6 @@ import pytest
 from tests.via_runner import run_via
 
 VIA_DIR = Path(__file__).resolve().parent.parent.parent / "via"
-ALLOWED_SPAWNERS = {"via/commands/coverage_run.py", "via/commands/js_runner.py"}
 SPAWN_MODULES = {"subprocess", "multiprocessing", "pty"}
 SPAWN_OS_ATTRS = {"system", "popen", "execv", "execve", "execl", "execlp", "execvp", "spawnl", "spawnv", "fork", "posix_spawn"}
 
@@ -34,12 +33,12 @@ def _spawn_mentions(path):
     return found
 
 
-def test_only_the_coverage_run_modules_can_spawn_processes():
+def test_no_module_can_spawn_processes():
     spawners = {
         str(p.relative_to(VIA_DIR.parent)) for p in VIA_DIR.rglob("*.py") if _spawn_mentions(p)
     }
 
-    assert spawners == ALLOWED_SPAWNERS
+    assert spawners == set()
 
 
 @pytest.fixture

@@ -596,27 +596,6 @@ def _extract_var_declaration(node, content: bytes, result: ParseResult, emit_glo
             ))
 
 
-def _extract_from_export(node, content: bytes, result: ParseResult) -> None:
-    """Strip export wrapper and recurse into the inner declaration."""
-
-    for child in node.children:
-        ntype = child.type
-        if ntype == 'function_declaration':
-            name_node = child.child_by_field_name('name')
-            if name_node:
-                result.functions.append(FunctionEntity(
-                    name=_node_text(name_node, content),
-                    line_start=_node_line_start(child),
-                    line_end=_node_line_end(child),
-                    byte_offset=child.start_byte,
-                    byte_length=child.end_byte - child.start_byte,
-                ))
-        elif ntype == 'class_declaration':
-            _extract_class(child, content, result)
-        elif ntype in ('lexical_declaration', 'variable_declaration'):
-            _extract_var_declaration(child, content, result)
-
-
 # ---------------------------------------------------------------------------
 # Call extraction — body analysis delegated to _js_body analyzers
 # ---------------------------------------------------------------------------

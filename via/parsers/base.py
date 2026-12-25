@@ -42,8 +42,6 @@ class ParseResult:
     string_constants: List["StringConstantEntity"] = field(default_factory=list)
     links: List["LinkEntity"] = field(default_factory=list)
     elements: List["ElementEntity"] = field(default_factory=list)
-    html_document: Optional[str] = None
-    html_revision: Optional[str] = None
     parse_error: Optional[str] = None
     parse_error_line: Optional[int] = None
 @dataclass
@@ -176,7 +174,6 @@ class ElementEntity:
     line_end: int
     byte_offset: int
     byte_length: int
-    control: bool
     tokens: tuple[tuple[str, str], ...]
 
 

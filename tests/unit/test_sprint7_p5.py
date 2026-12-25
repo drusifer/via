@@ -25,6 +25,7 @@ class TestMcpServeColdStart:
         """via mcp serve should not require a separate via index process."""
         from via import __main__ as cli
 
+        parser = cli._create_parser()
         calls = {}
 
         def fake_run_mcp_server(root_dir, db_path, port=7891, no_web=False):
@@ -36,7 +37,8 @@ class TestMcpServeColdStart:
 
         monkeypatch.setattr("via.mcp.server.run_mcp_server", fake_run_mcp_server)
 
-        result = cli._run_mcp_serve(str(tmp_path), port=7892)
+        args = parser.parse_args(["mcp", "serve", str(tmp_path), "--port", "7892"])
+        result = cli._dispatch_subcommand(args, parser)
 
         assert result == 0
         assert (tmp_path / ".via").is_dir()

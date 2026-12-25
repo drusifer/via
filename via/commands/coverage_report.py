@@ -14,11 +14,10 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import coverage
 
@@ -26,13 +25,9 @@ from coverage.results import Numbers
 
 from via.commands import coverage_history
 from via.commands.coverage_inputs import SHARED_RUN
-from via.commands.source_roots import (
-    ALWAYS_EXCLUDED_SEGMENTS,
-    is_excluded_path,
-    is_in_python_roots,
-    is_js_auto_excluded,
-)
+from via.commands.exclusions import is_excluded_path, is_js_production_path
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
+from via.core.missing_inputs import index_missing_inputs
 from via.core.safe_display import safe_display
 from via.db.store import DatabaseStore, test_runner_for_language
 from via.web.api.coverage import (
@@ -53,17 +48,7 @@ _MOCK_ASSERT_PREFIXES = (
     'assert_any_call',
     'assert_has_calls',
 )
-_FLAG_RANK = {
-    'failed': -1,
-    'slow-zero': 0,
-    'slow-low': 1,
-    'slow-overlap': 2,
-    'slow-0uniq': 3,
-    'mocks-only': 4,
-    'smelly-assert': 5,
-    'ok': 6,
-    'skipped': 7,
-}
+_FLAG_RANK = {'failed': 0, 'ok': 1, 'skipped': 2}
 
 
 def _call_name(call: ast.Call) -> str:
@@ -416,113 +401,11 @@ def _resolve_shared_fixture_attribution(
     return attributed
 
 
-def _load_branch_arc_sets(data_file: str) -> Dict[str, Set[Tuple[int, int, int]]]:
-    """Load per-test branch arc sets from a coverage.py file; fail if arcs are absent."""
-    if not data_file or not os.path.isfile(data_file):
-        raise ValueError(
-            f"Coverage data file not found: {data_file}. "
-            "Run pytest with --cov-branch --cov-context=test first."
-        )
-    cov_data = coverage.CoverageData(basename=data_file)
-    cov_data.read()
-    if not cov_data.has_arcs():
-        raise ValueError(
-            f"Branch coverage data required, but {data_file} has line-only data. "
-            "Re-run pytest with --cov-branch (or set `branch = true` under [tool.coverage.run])."
-        )
-    arc_sets: Dict[str, Set[Tuple[int, int, int]]] = defaultdict(set)
-    conn = sqlite3.connect(f"file:{data_file}?mode=ro", uri=True)
-    try:
-        rows = conn.execute(
-            """
-            SELECT c.context, a.file_id, a.fromno, a.tono
-            FROM arc a
-            JOIN context c ON c.id = a.context_id
-            WHERE c.context != ''
-            """
-        )
-        for ctx, file_id, fromno, tono in rows:
-            arc_sets[ctx.rsplit('|', 1)[0]].add((file_id, fromno, tono))
-    finally:
-        conn.close()
-    return dict(arc_sets)
-
-
-def _nearest_faster_overlap(
-    tid: str,
-    dur: float,
-    overlap_sets: Dict[str, Set[Any]],
-    fast_pool: List[Tuple[str, Set[Any], float]],
-) -> Tuple[Optional[str], float, bool]:
-    """Return `(faster_test_id, jaccard_pct, is_strict_subset)` for `tid`."""
-    target = overlap_sets.get(tid)
-    if not target:
-        return None, 0.0, False
-    best_j = 0.0
-    best_other: Optional[str] = None
-    best_sub = False
-    for other_id, other_set, other_dur in fast_pool:
-        if other_id == tid or other_dur >= dur:
-            continue
-        inter = len(target & other_set)
-        if not inter:
-            continue
-        jaccard = inter / len(target | other_set)
-        subsumed = target.issubset(other_set)
-        if (subsumed and not best_sub) or (subsumed == best_sub and jaccard > best_j):
-            best_sub = subsumed
-            best_j = jaccard
-            best_other = other_id
-    if best_other is None:
-        return None, 0.0, False
-    return best_other, round(best_j * 100.0, 1), best_sub
-
-
-def _compute_unique_counts(cov_sets: Dict[str, Set[int]]) -> Dict[str, int]:
-    """Return `{test_id: count_of_symbols_covered_only_by_this_test}`."""
-    fanin: Dict[int, int] = defaultdict(int)
-    for sids in cov_sets.values():
-        for sid in sids:
-            fanin[sid] += 1
-    return {
-        tid: sum(1 for sid in sids if fanin[sid] == 1)
-        for tid, sids in cov_sets.items()
-    }
-
-
-def _counts_as_flagged(test: Dict[str, Any]) -> bool:
-    """The one flagged rule, mirrored by the report front end: a failed test, or any quality flag, but never a skipped test.
-
-    Two counts exist on purpose. `kpis['flagged_count']` is quality flags only (`flag != 'ok'`) and is pinned by the golden
-    payload, so it never changes. `kpis['flagged_total']` applies this rule and is what users see (cards, chips, history,
-    comparison).
-    """
-    if test.get('skipped'):
-        return False
-    return bool(test.get('failed')) or test['flag'] != 'ok'
-
-
 def _summarize_kpis(tests: List[Dict[str, Any]], slow_threshold: float) -> Dict[str, Any]:
+    """Per-language timing and outcome totals; the selected view's quality flags come from coverage_projection."""
     total_dur = sum(t['dur'] for t in tests)
     slow_tests = [t for t in tests if t['dur'] >= slow_threshold]
     slow_dur = sum(t['dur'] for t in slow_tests)
-
-    def _bucket(flag: str) -> Tuple[int, float]:
-        items = [t for t in tests if t['flag'] == flag]
-        return len(items), round(sum(t['dur'] for t in items), 1)
-
-    sz_n, sz_d = _bucket('slow-zero')
-    sl_n, sl_d = _bucket('slow-low')
-    so_n, so_d = _bucket('slow-overlap')
-    su_n, su_d = _bucket('slow-0uniq')
-    smell_counts: Dict[str, int] = defaultdict(int)
-    smelly_count = 0
-    for t in tests:
-        sm = t.get('smells') or ()
-        if sm:
-            smelly_count += 1
-            for code in sm:
-                smell_counts[code] += 1
     return {
         'total_tests': len(tests),
         'total_dur': round(total_dur, 1),
@@ -530,23 +413,10 @@ def _summarize_kpis(tests: List[Dict[str, Any]], slow_threshold: float) -> Dict[
         'slow_count': len(slow_tests),
         'slow_dur': round(slow_dur, 1),
         'slow_pct_time': round(100.0 * slow_dur / total_dur, 1) if total_dur else 0.0,
-        'slow_zero_count': sz_n,
-        'slow_zero_dur': sz_d,
-        'slow_low_count': sl_n,
-        'slow_low_dur': sl_d,
-        'slow_overlap_count': so_n,
-        'slow_overlap_dur': so_d,
-        'slow_0uniq_count': su_n,
-        'slow_0uniq_dur': su_d,
-        'mocks_only_count': sum(1 for t in tests if t['mocks_only']),
-        'smelly_flag_count': sum(1 for t in tests if t['flag'] == 'smelly-assert'),
         'flagged_count': sum(1 for t in tests if t['flag'] != 'ok'),
-        # Failed tests count as flagged even when their (golden-pinned) quality flag is `ok`; skipped never do.
-        'flagged_total': sum(1 for t in tests if _counts_as_flagged(t)),
+        'flagged_total': sum(1 for t in tests if t.get('failed')),
         'failed_count': sum(1 for t in tests if t.get('failed')),
         'skipped_count': sum(1 for t in tests if t.get('skipped')),
-        'smelly_count': smelly_count,
-        'smell_counts': dict(smell_counts),
     }
 
 
@@ -588,50 +458,26 @@ def _compute_module_coverage(data_file: str, index_root: str) -> Dict[str, Any]:
     }
 
 
-def _is_javascript_production_path(path: str, roots: Optional[Sequence[str]] = None, explicit: bool = False) -> bool:
-    """A JS/TS symbol file that is production source for this run (ADR-30-2).
-
-    Hard rules never bypassed: test-named files and `node_modules`, `.via`, `.git`. With *roots* the file must lie
-    under one; unless the roots are *explicit* (`--js-source`), the shared auto-exclusion predicate also applies
-    (agent folders, via's harness, output and non-source directories). Without roots the predicate applies.
-    """
-    path = path.replace('\\', '/')
-    parts = [p for p in path.split('/') if p]
-    name = parts[-1] if parts else ''
-    if '.test.' in name or '.spec.' in name or any(p in ALWAYS_EXCLUDED_SEGMENTS for p in parts):
-        return False
-    if roots is not None and not any(r == '.' or path == r or path.startswith(r + '/') for r in roots):
-        return False
-    return (explicit and roots is not None) or not is_js_auto_excluded(path)
-
-
-def _is_python_production_path(path: str, roots: Optional[Sequence[str]]) -> bool:
-    """A Python symbol file that is production source: inside the run's roots, outside the standard omits."""
+def _is_python_production_path(path: str) -> bool:
+    """A Python symbol file that is production source: outside tests and the standard omits."""
     return (
         not path.startswith('tests/')
         and not path.endswith('conftest.py')
         and path not in ('<test>', '<coverage>', '<external>')
         and not is_excluded_path(path)
-        and is_in_python_roots(path, roots)
     )
 
 
-def _production_symbol_rows(store, language, roots=None, explicit=False):
+def _production_symbol_rows(store, language):
     """Apply the source policy at the index-to-report boundary."""
-    raw_rows = store.get_symbol_coverage_counts_for(language)
-    if language == 'javascript':
-        return [
-            r for r in _drop_redundant_class_rows(raw_rows)
-            if _is_javascript_production_path(r['file_path'], roots, explicit)
-        ]
-    return [r for r in _drop_redundant_class_rows(raw_rows) if _is_python_production_path(r['file_path'], roots)]
+    is_production = is_js_production_path if language == 'javascript' else _is_python_production_path
+    return [r for r in _drop_redundant_class_rows(store.get_symbol_coverage_counts_for(language))
+            if is_production(r['file_path'])]
 
 
-def _compute_symbol_safety_net(
-    store: DatabaseStore, language: str = 'python', roots: Optional[Sequence[str]] = None, explicit: bool = False,
-) -> Dict[str, Any]:
-    """Summarize legacy production symbol coverage and top uncovered symbols by LOC."""
-    prod_rows = _production_symbol_rows(store, language, roots, explicit)
+def _compute_symbol_safety_net(store: DatabaseStore, language: str = 'python') -> Dict[str, Any]:
+    """Summarize production symbol coverage and top uncovered symbols by LOC."""
+    prod_rows = _production_symbol_rows(store, language)
     all_keys: Set[str] = set()
     covered_keys: Set[str] = set()
     uncovered: List[Dict[str, Any]] = []
@@ -688,46 +534,6 @@ def _read_symbol_edges(store: DatabaseStore, tests: List[Dict[str, Any]]) -> dic
     return {key: sorted(value) for key, value in edges_by_sym.items()}
 
 
-def _build_symbol_test_index(
-    store: DatabaseStore, prod_rows: List[Dict[str, Any]], tests: List[Dict[str, Any]], *, edges=None,
-) -> List[List[Any]]:
-    """Build compact legacy symbol lookup rows with stable test indices."""
-    edges_by_sym = _read_symbol_edges(store, tests) if edges is None else edges
-    entries: List[List[Any]] = []
-    for r in prod_rows:
-        sym_label = (
-            f"{r['parent_name']}.{r['symbol_name']}"
-            if r.get('parent_name')
-            else r['symbol_name']
-        )
-        key = f"{r['file_path']}:{sym_label}"
-        tids = edges_by_sym.get(r['id'], [])
-        entry: List[Any] = [key, r['symbol_type'], tids]
-        if r.get('lang') and r['lang'] != 'python':
-            entry.append(r['lang'])  # Python rows keep the 3-element shape of the pre-language payload
-        entries.append(entry)
-    entries.sort(key=lambda e: (-len(e[2]), e[0]))
-    return entries
-
-
-def build_test_quality_data(
-    store: DatabaseStore,
-    branch_data_file: str,
-    slow_threshold: float = DEFAULT_SLOW_THRESHOLD,
-    update_history: bool = True,
-) -> Dict[str, Any]:
-    """Python-only test-quality payload (the pre-Sprint-29 entry point; see `build_unified_quality_data`)."""
-    from via.commands.coverage_unified import build_unified_quality_data  # lazy: it imports this module
-
-    return build_unified_quality_data(
-        store,
-        branch_data_file,
-        slow_threshold=slow_threshold,
-        update_history=update_history,
-        languages=('python',),
-    )
-
-
 _REPORT_DIR = Path(__file__).resolve().parent.parent / 'data' / 'report'
 
 
@@ -771,13 +577,11 @@ def generate_coverage_report(
     slow_threshold: float = DEFAULT_SLOW_THRESHOLD,
     coverage_file: str = '.coverage',
     slow_threshold_js: float = DEFAULT_SLOW_THRESHOLD_JS,
-    run_info: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Generate a standalone HTML test quality report from `.via/index.db` and branch `.coverage`.
 
     One report covers every language that has data: Python from branch coverage,
-    JavaScript from the index. *run_info* (the pipeline's account of what ran)
-    lets the report say so when a language was skipped.
+    JavaScript from the index.
     A checked-in baseline is read-only; successful HTML output publishes only a
     runtime refresh candidate under `.via/`.
     """
@@ -798,22 +602,15 @@ def generate_coverage_report(
     resolved_cov = str(candidate if candidate.is_absolute() else root / candidate)
 
     try:
-        current_summary: Dict[str, Any] = {}
         with DatabaseStore(str(db_path), str(root)) as store:
             store.initialize_schema()
-            if run_info is None:  # the managed pipeline already accounts for what it ran
-                from via.core.missing_inputs import index_missing_inputs
-
-                for missing in index_missing_inputs(store):
-                    print(missing.render())
+            for missing in index_missing_inputs(store):
+                print(missing.render())
             payload = build_unified_quality_data(
                 store,
                 branch_data_file=resolved_cov,
                 slow_threshold=slow_threshold,
                 slow_threshold_js=slow_threshold_js,
-                run_info=run_info,
-                _current_summary_out=current_summary,
-                legacy_metrics=False,
             )
     except ValueError as exc:
         print(f"Error: {safe_display(exc)}", file=sys.stderr)
@@ -821,7 +618,8 @@ def generate_coverage_report(
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_test_quality_html(payload), encoding='utf-8')
-    if current_summary and not coverage_history.write_baseline_candidate(root, current_summary):
+    latest_run = (payload['coverage'].get('history', {}).get('runs') or [None])[-1]
+    if latest_run and not coverage_history.write_baseline_candidate(root, latest_run):
         print('Note: baseline refresh candidate could not be written safely.', file=sys.stderr)
     notice = payload['coverage'].get('baseline_notice')
     if notice:
@@ -835,6 +633,6 @@ def generate_coverage_report(
     )
     print(
         f"Wrote test quality report: {safe_display(out)} "
-        f"({tests_reported} tests, {flagged} flagged, overlap={payload['overlap_mode'] or 'unavailable'})"
+        f"({tests_reported} tests, {flagged} flagged)"
     )
     return EXIT_SUCCESS

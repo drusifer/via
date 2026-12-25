@@ -20,7 +20,7 @@ from via.core.flag_groups import (
     get_match_short_flags,
     get_type_short_flags,
 )
-from via.core.relationship_types import get_relation_names, resolve_relation
+from via.core.relationship_types import ReferenceType, get_relation_names, resolve_relation
 from via.pipeline.stage_builder import (
     build_match_stage,
     build_relationship_filter,
@@ -142,7 +142,7 @@ class PipelineParser:
 
     def _find_relationship_splits(
         self, args: List[str]
-    ) -> Optional[Tuple[List[str], List[Tuple['ReferenceType', List[str], bool, bool]]]]:
+    ) -> Optional[Tuple[List[str], List[Tuple[ReferenceType, List[str], bool, bool]]]]:
         """Find relationship clauses and split into result/filter parts.
 
         Args:
@@ -167,7 +167,7 @@ class PipelineParser:
             return None
 
         result_args = args[:first_rel_index]
-        clauses: List[Tuple['ReferenceType', List[str], bool, bool]] = []
+        clauses: List[Tuple[ReferenceType, List[str], bool, bool]] = []
         i = first_rel_index
         while i < len(args):
             arg = args[i]
@@ -217,24 +217,6 @@ class PipelineParser:
             i = next_rel_index
 
         return (result_args, clauses)
-
-    def _find_relationship_split(
-        self, args: List[str]
-    ) -> Optional[Tuple[List[str], 'ReferenceType', List[str], bool, bool]]:
-        """Find the first relationship split.
-
-        Kept as a compatibility helper for tests and callers that exercise the
-        parser internals directly. Multi-filter parsing uses
-        _find_relationship_splits().
-        """
-        rel_splits = self._find_relationship_splits(args)
-        if rel_splits is None:
-            return None
-        result_args, clauses = rel_splits
-        rel_type, filter_args, is_negative, inverted = clauses[0]
-        return (result_args, rel_type, filter_args, is_negative, inverted)
-
-        return None
 
     def _extract_not_flag(self, args: List[str]) -> Tuple[List[str], bool]:
         """Extract --not flag from args and validate it precedes a match flag.

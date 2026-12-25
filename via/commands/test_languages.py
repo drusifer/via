@@ -11,7 +11,7 @@ TLDR:
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Type
+from typing import Any, Dict, List, Optional, Set, Tuple, Type
 
 from .js_body_ranges import SAFETY_NET_NOTE
 
@@ -38,10 +38,10 @@ class TestLanguageAdapter(ABC):
     # Shown instead of an assertion count when the language has no assertion analysis (never "0 assertions").
     assertion_note: Optional[str] = None
 
-    def production_symbols(self, store, roots=None, explicit=False):
-        """Translate the collector's source scope into indexed production targets."""
+    def production_symbols(self, store):
+        """The indexed production targets of this language."""
         from via.commands.coverage_report import _production_symbol_rows
-        return _production_symbol_rows(store, self.language, roots, explicit)
+        return _production_symbol_rows(store, self.language)
 
     def native_diagnostic(self, measurement):
         return None
@@ -60,21 +60,11 @@ class TestLanguageAdapter(ABC):
         """Return (assert count|None, smells, smell detail, shared fixtures)."""
 
     @abstractmethod
-    def overlap_sets(self, data_ref: Any) -> Dict[str, Set[Any]]:
-        """Return test_id -> coverage set used for overlap detection.
+    def module_coverage(self, data_ref: Any, index_root: str) -> Dict[str, Any]:
+        """Return the language's module-level coverage summary.
 
         *data_ref* is the language's coverage source: a branch data file for
-        Python, the open `DatabaseStore` for JavaScript. Sets never mix languages.
-        """
-
-    @abstractmethod
-    def module_coverage(
-        self, data_ref: Any, index_root: str, roots: Optional[Sequence[str]] = None, explicit: bool = False
-    ) -> Dict[str, Any]:
-        """Return the language's module-level coverage summary (same *data_ref* rule as `overlap_sets`).
-
-        *roots* is the run's resolved source scope and *explicit* says it came from `--js-source`; the Python
-        adapter ignores both (its scope is applied elsewhere).
+        Python, the open `DatabaseStore` for JavaScript.
         """
 
     @abstractmethod
@@ -106,11 +96,7 @@ class PythonAdapter(TestLanguageAdapter):
         from via.commands.coverage_report import _lookup_test_ast_info
         return _lookup_test_ast_info(test_id, index_root, cache)
 
-    def overlap_sets(self, data_ref):
-        from via.commands.coverage_report import _load_branch_arc_sets
-        return _load_branch_arc_sets(data_ref)
-
-    def module_coverage(self, data_ref, index_root, roots=None, explicit=False):
+    def module_coverage(self, data_ref, index_root):
         from via.commands.coverage_report import _compute_module_coverage
         return _compute_module_coverage(data_ref, index_root)
 
@@ -170,14 +156,10 @@ class JavaScriptAdapter(TestLanguageAdapter):
         except (OSError, ImportError, RuntimeError):
             return None
 
-    def overlap_sets(self, data_ref):
-        """Covered production-symbol ids per Vitest test, from the index."""
-        return data_ref.get_test_covered_symbol_ids(self.language, runner=self.runner)
-
-    def module_coverage(self, data_ref, index_root, roots=None, explicit=False):
-        """Symbol coverage (covered / total JS production symbols in scope); V8 offers no statement or branch denominator."""
+    def module_coverage(self, data_ref, index_root):
+        """Symbol coverage (covered / total JS production symbols); V8 offers no statement or branch denominator."""
         from via.commands.coverage_report import _compute_symbol_safety_net
-        net = _compute_symbol_safety_net(data_ref, self.language, roots=roots, explicit=explicit)
+        net = _compute_symbol_safety_net(data_ref, self.language)
         total = net['total_symbols']
         return {
             'cov_pct': round(100.0 * net['covered_symbols'] / total, 1) if total else 0.0,

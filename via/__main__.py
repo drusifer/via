@@ -5,11 +5,9 @@ TLDR:
     Implements main(), the top-level dispatch function invoked by `python -m via`
     or the installed `via` console script. On startup it inspects argv to choose
     between two execution paths: pipeline syntax (flags like -mg, -tc trigger
-    PipelineParser + PipelineExecutor) and subcommand syntax (index/i and
-    stats/s dispatch to _run_index_command and _run_stats_command respectively).
-    The index subcommand supports --watch (continuous re-indexing via WatchService)
-    and --force (full re-index). Verbosity (-v through -vvvv) is forwarded to
-    setup_logging() before any command runs.
+    PipelineParser + PipelineExecutor) and subcommand syntax, which dispatches
+    through COMMAND_REGISTRY to one handler class per command. Verbosity
+    (-v through -vvvv) is forwarded to setup_logging() before any command runs.
 
 Author: Drew Gutstein
 ------------------------------------------------------------------------------
@@ -41,14 +39,7 @@ from via.core.constants import (
 from via.core.logging import setup_logging
 from via.core.utils import safe_print
 from via.db.store import DatabaseStore
-from via.parsers.dart_parser import DartParser
-from via.parsers.html_parser import HTMLParser
-from via.parsers.javascript_parser import JavaScriptParser
-from via.parsers.markdown_parser import MarkdownParser
-from via.parsers.python_parser import PythonParser
-from via.parsers.registry import ParserRegistry
 from via.pipeline.parser import PipelineParseError, PipelineParser
-from via.services.indexing import IndexingService
 
 from via.commands import (
     IndexCommandHandler,
@@ -276,226 +267,6 @@ def _create_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _progress_callback(message: str, current: int, total: int) -> None:
-    """
-    Simple progress callback that prints to stdout.
-
-    Args:
-        message: Progress message
-        current: Current item number
-        total: Total items
-    """
-    if total > 0:
-        percent = (current / total) * 100
-        print(f"\r{message}: {current}/{total} ({percent:.1f}%)", end="", flush=True)
-    else:
-        print(f"\r{message}: {current}", end="", flush=True)
-
-
-def _run_index_watch(
-    db_path: Path,
-    target_dir: Path,
-    exclude_patterns: list,
-    port: int = 7891,
-    no_web: bool = False,
-) -> int:
-    """Start index watch mode."""
-    from via.services.watch import WatchService
-    watch_logger = logging.getLogger('via.services.watch')
-    watch_logger.setLevel(logging.INFO)
-    for handler in logging.root.handlers:
-        if handler.level > logging.INFO:
-            handler.setLevel(logging.INFO)
-    with DatabaseStore(str(db_path), str(target_dir)) as db_store:
-        db_store.initialize_schema()
-        parser_registry = ParserRegistry()
-        parser_registry.register(PythonParser())
-        parser_registry.register(MarkdownParser())
-        parser_registry.register(JavaScriptParser())
-        parser_registry.register(DartParser())
-        parser_registry.register(HTMLParser())
-        indexing_service = IndexingService(db_store, parser_registry)
-        watch_service = WatchService(
-            indexing_service=indexing_service,
-            db_store=db_store,
-            root_dir=str(target_dir),
-            exclude_patterns=exclude_patterns,
-        )
-        web_server = None
-        if not no_web:
-            from via.web import WebServer
-            web_server = WebServer(port=port, db_path=str(db_path), index_root=str(target_dir))
-            watch_service.add_reindex_listener(web_server.notify_reindex)
-            web_server.start()
-            print(f"Web UI: http://localhost:{web_server.port}")
-        try:
-            watch_service.start()
-        finally:
-            if web_server:
-                web_server.stop()
-    return EXIT_SUCCESS
-
-
-def _run_index_command(args: argparse.Namespace) -> int:
-    """
-    Execute the index command.
-
-    Args:
-        args: Parsed command-line arguments
-
-    Returns:
-        Exit code
-    """
-    # Resolve directory
-    target_dir = Path(args.directory).resolve()
-
-    if not target_dir.exists():
-        print(f"Error: Directory does not exist: {target_dir}", file=sys.stderr)
-        return EXIT_ERROR
-
-    if not target_dir.is_dir():
-        print(f"Error: Not a directory: {target_dir}", file=sys.stderr)
-        return EXIT_ERROR
-
-    # Determine database path
-    if args.db:
-        db_path = Path(args.db)
-    else:
-        index_dir = target_dir / DEFAULT_INDEX_DIR
-        index_dir.mkdir(exist_ok=True)
-        db_path = index_dir / DEFAULT_DB_NAME
-
-    logging.info(f"Indexing directory: {target_dir}")
-    logging.info(f"Database path: {db_path}")
-
-    # Handle --exclude patterns
-    exclude_patterns = args.exclude or []
-
-    # Watch mode
-    if args.watch:
-        return _run_index_watch(
-            db_path, target_dir, exclude_patterns,
-            port=getattr(args, 'port', 7891),
-            no_web=getattr(args, 'no_web', False),
-        )
-
-    if exclude_patterns:
-        logging.info(f"Additional exclusion patterns: {exclude_patterns}")
-
-    try:
-        # Initialize database with context manager
-        with DatabaseStore(str(db_path), str(target_dir)) as db_store:
-            # Initialize schema
-            db_store.initialize_schema()
-
-            # Initialize parser registry and register parsers
-            parser_registry = ParserRegistry()
-            parser_registry.register(PythonParser())
-            parser_registry.register(MarkdownParser())
-            parser_registry.register(JavaScriptParser())
-            parser_registry.register(DartParser())
-            parser_registry.register(HTMLParser())
-
-            # Initialize indexing service
-            indexing_service = IndexingService(db_store, parser_registry)
-
-            # Run indexing
-            print(f"Indexing {target_dir}...")
-            stats = indexing_service.index(
-                str(target_dir),
-                force=args.force,
-                progress_callback=_progress_callback,
-            )
-
-            # Print newline after progress
-            print()
-
-            # Print summary
-            print("\n" + "=" * 60)
-            print("INDEXING COMPLETE")
-            print("=" * 60)
-            print(f"Total files discovered:  {stats.total_files}")
-            print(f"Files indexed:           {stats.indexed_files}")
-            print(f"Files skipped:           {stats.skipped_files}")
-            print(f"Oversized files:         {stats.oversized_files}")
-            print(f"Failed files:            {stats.failed_files}")
-            print(f"Duration:                {stats.duration_seconds:.2f}s")
-            print()
-            print(f"Entities extracted:")
-            print(f"  Functions:             {stats.functions}")
-            print(f"  Classes:               {stats.classes}")
-            print(f"  Methods:               {getattr(stats, 'methods', 0)}")
-            print(f"  Imports:               {stats.imports}")
-            print(f"  Globals:               {stats.globals}")
-            print(f"  Headers:               {getattr(stats, 'headers', 0)}")
-            print("=" * 60)
-
-            if stats.failed_files > 0:
-                print(f"\nWarning: {stats.failed_files} files failed to index", file=sys.stderr)
-
-            # After indexing, run stats command for normalized output
-            print("\nVIA STATS (normalized):")
-            stats_cmd = StatsCommand(db_store)
-            print(stats_cmd.execute(verbose=0, as_json=False))
-
-        return EXIT_SUCCESS
-
-    except KeyboardInterrupt:
-        print("\n\nIndexing interrupted by user", file=sys.stderr)
-        return EXIT_KEYBOARD_INTERRUPT
-
-    except Exception as e:
-        logging.exception("Indexing failed with exception")
-        print(f"\nError: Indexing failed: {e}", file=sys.stderr)
-        return EXIT_ERROR
-
-
-def _run_stats_command(args: argparse.Namespace) -> int:
-    """
-    Execute the stats command.
-
-    Args:
-        args: Parsed command-line arguments
-
-    Returns:
-        Exit code
-    """
-    # Resolve directory
-    target_dir = Path(args.directory).resolve()
-
-    if not target_dir.exists():
-        print(f"Error: Directory does not exist: {target_dir}", file=sys.stderr)
-        return EXIT_ERROR
-
-    # Determine database path
-    if args.db:
-        db_path = Path(args.db)
-    else:
-        index_dir = target_dir / DEFAULT_INDEX_DIR
-        db_path = index_dir / DEFAULT_DB_NAME
-
-    if not db_path.exists():
-        print(f"Error: Database not found: {db_path}", file=sys.stderr)
-        print(f"Run 'via index' first to create the index.", file=sys.stderr)
-        return EXIT_ERROR
-
-    try:
-        with DatabaseStore(str(db_path), str(target_dir)) as db_store:
-            cmd = StatsCommand(db_store)
-            result = cmd.execute(
-                verbose=args.verbose,
-                as_json=args.json
-            )
-            print(result)
-
-        return EXIT_SUCCESS
-
-    except Exception as e:
-        logging.exception("Stats command failed with exception")
-        print(f"\nError: Stats failed: {e}", file=sys.stderr)
-        return EXIT_ERROR
-
-
 def _print_pipeline_results(result, stages: list) -> None:
     """Print streaming pipeline records and emit a warning if capped by limit."""
     count = 0
@@ -627,58 +398,6 @@ def _is_pipeline_syntax(argv: list) -> bool:
     return False
 
 
-def _run_install_command(args: argparse.Namespace) -> int:
-    """Dispatch via install/uninstall/status <target>."""
-    from via.commands.install import INSTALL_TARGETS
-    target_cls = INSTALL_TARGETS.get(args.target)
-    if not target_cls:
-        print(f"Error: Unknown install target: {args.target}", file=sys.stderr)
-        return EXIT_ERROR
-
-    target = target_cls(project_root=str(Path('.').resolve()))
-    global_install = getattr(args, 'global_install', False)
-
-    if args.command == "install":
-        return target.install(global_install=global_install)
-    elif args.command == "uninstall":
-        return target.uninstall(global_install=global_install)
-    else:  # status
-        return target.status()
-
-
-def _run_mcp_command(args: argparse.Namespace) -> int:
-    """Dispatch via mcp <subcommand>."""
-    mcp_cmd = getattr(args, 'mcp_command', None)
-
-    if mcp_cmd == 'schema':
-        import json
-        from via.mcp.schema import build_tool_schema
-        print(json.dumps(build_tool_schema(), indent=2))
-        return EXIT_SUCCESS
-
-    if mcp_cmd == 'serve':
-        return _run_mcp_serve(
-            getattr(args, 'directory', '.'),
-            port=getattr(args, 'port', 7891),
-            no_web=getattr(args, 'no_web', False),
-        )
-
-    # No sub-command — print help
-    print("Usage: via mcp {schema,serve}", file=sys.stderr)
-    return EXIT_ERROR
-
-
-def _run_mcp_serve(directory: str, port: int = 7891, no_web: bool = False) -> int:
-    """Start the FastMCP stdio server."""
-    target_dir = Path(directory).resolve()
-    index_dir = target_dir / DEFAULT_INDEX_DIR
-    index_dir.mkdir(exist_ok=True)
-    db_path = index_dir / DEFAULT_DB_NAME
-
-    from via.mcp.server import run_mcp_server
-    return run_mcp_server(str(target_dir), str(db_path), port=port, no_web=no_web)
-
-
 def _run_canned_command(argv: list) -> int:
     """Expand and execute a --canned query."""
     canned_index = argv.index('--canned')
@@ -709,31 +428,6 @@ def _run_canned_command(argv: list) -> int:
         print(command)
         return EXIT_SUCCESS
     return _run_pipeline_command(expanded)
-
-
-def _run_ask_command(args: argparse.Namespace) -> int:
-    """Execute natural language query pre-compilation and dispatch to pipeline runner."""
-    from via.pipeline.natural_query import LarkNaturalQueryParser
-    from via.pipeline.errors import PipelineParseError
-    
-    try:
-        parser = LarkNaturalQueryParser()
-        compiled_args = parser.parse(args.query)
-    except PipelineParseError as e:
-        print(f"PipelineParseError: {e}", file=sys.stderr)
-        return EXIT_ERROR
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return EXIT_ERROR
-        
-    if args.dry_run:
-        # Double quote arguments containing wildcards for shell safety
-        quoted_args = [f'"{t}"' if any(c in t for c in "*?[]'^$()") else t for t in compiled_args]
-        command = " ".join(["via"] + quoted_args)
-        print(command)
-        return EXIT_SUCCESS
-        
-    return _run_pipeline_command(compiled_args)
 
 
 def _dispatch_subcommand(args, parser) -> int:

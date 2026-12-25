@@ -9,7 +9,7 @@ from via.core.path_filter import PathFilter
 from via.core.types import MatchOp, SymbolType
 from via.db.store import DatabaseStore
 from via.parsers.dart_parser import DartParser
-from via.mcp.server import _build_registry
+from via.parsers.default_registry import build_default_registry
 from via.parsers.registry import ParserRegistry
 from via.services.indexing import IndexingService
 
@@ -157,7 +157,7 @@ class TestDartDiscoveryAndIndexing:
             store.close()
 
     def test_mcp_registry_resolves_dart_parser(self):
-        registry = _build_registry()
+        registry = build_default_registry()
 
         assert isinstance(registry.get_parser("lib/main.dart"), DartParser)
 

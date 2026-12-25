@@ -7,7 +7,7 @@ TLDR:
     FileDiscovery and DiscoveredFile (filesystem crawling), ParserABC and
     ParseResult (parser contracts), entity dataclasses (FunctionEntity,
     ClassEntity, ImportEntity, GlobalEntity, LogStatementEntity,
-    MarkdownHeadingEntity), ParserRegistry / get_global_registry / PythonParser
+    MarkdownHeadingEntity), ParserRegistry / PythonParser
     for language-specific parsing, and ViaQueryBuilder / ViaRunner for programmatic
     queries (ViaRunner.run() for builder queries, ViaRunner.run_cli_args() for
     CLI arg lists). Import from here rather than internal modules.
@@ -40,7 +40,7 @@ from .parsers.base import (
 )
 from .parsers.dart_parser import DartParser
 from .parsers.python_parser import PythonParser
-from .parsers.registry import ParserRegistry, get_global_registry
+from .parsers.registry import ParserRegistry
 
 __all__ = [
     # Version
@@ -62,7 +62,6 @@ __all__ = [
     "MarkdownHeadingEntity",
     # Parser registry
     "ParserRegistry",
-    "get_global_registry",
     "PythonParser",
     "DartParser",
     # File discovery

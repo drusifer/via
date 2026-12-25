@@ -369,12 +369,9 @@
     <h1>VIA Test Quality Report — Slow, Low-Coverage &amp; Overlapping Tests</h1>
     <span class="meta" id="gen-meta"></span>
   </div>
-  <div class="meta" id="scope-note"></div>
   <div class="meta" id="parse-warnings" hidden></div>
 
-  <div class="lang-banners" id="lang-banners"></div>
-
-  <details class="card report-filters" id="report-filters" open hidden>
+  <details class="card report-filters" id="report-filters" open>
     <summary>Report filters</summary>
     <div class="report-filter-groups">
       <fieldset class="report-filter-group" id="report-scope-filters"><legend>Scope</legend></fieldset>
@@ -383,7 +380,7 @@
   </details>
 
   <div class="lang-filter-row" id="lang-filter-row" hidden>
-    <span class="kpi-label" id="lang-filter-label" style="margin:0">Language</span>
+    <span class="kpi-label" id="lang-filter-label" style="margin:0">Source language</span>
     <div class="seg-toggle" id="lang-filter" role="group" aria-label="Filter by language">
       <button class="seg-btn" type="button" data-lang="all" aria-pressed="true">All (0)</button>
       <button class="seg-btn" type="button" data-lang="python" aria-pressed="false">Python (0)</button>
@@ -392,63 +389,23 @@
     <span class="sr-only" id="filter-live" aria-live="polite" role="status"></span>
   </div>
 
-  <div class="lang-filter-row" id="runner-filter-row" hidden>
+  <div class="lang-filter-row" id="runner-filter-row">
     <label class="kpi-label" for="runner-filter">Runner</label>
     <select id="runner-filter"></select>
     <span class="meta" id="runner-totals" role="status"></span>
   </div>
-  <div class="note" id="playwright-freshness" role="status" hidden></div>
   <div class="note" id="coverage-capture-status" role="status" hidden></div>
-  <div class="note" id="runner-history-note" hidden></div>
 
-  <section class="card" id="coverage-section" aria-labelledby="coverage-title" hidden>
+  <section class="card" id="coverage-section" aria-labelledby="coverage-title">
     <div class="section-head">
       <h2 id="coverage-title">Coverage</h2>
       <span class="meta" id="coverage-measurement" role="status" aria-live="polite"></span>
     </div>
     <div class="controls">
-      <label for="coverage-kind">Target</label>
-      <select id="coverage-kind"></select>
       <label for="coverage-source">Source scope</label>
       <select id="coverage-source"></select>
     </div>
     <p class="note" id="coverage-scope"></p>
-  </section>
-
-  <section class="card" id="dom-card" aria-labelledby="dom-title" hidden>
-    <div class="section-head">
-      <h2 id="dom-title">Asserted DOM coverage</h2>
-      <span class="meta" id="dom-summary" role="status"></span>
-    </div>
-    <label>Page <select id="dom-page"></select></label>
-    <label><input type="checkbox" id="dom-controls"> Controls only</label>
-    <details id="dom-elements">
-      <summary>Source occurrences</summary>
-      <div class="tbl-wrap"><table>
-        <thead><tr><th>Element</th><th>Source</th><th>Assertion</th></tr></thead>
-        <tbody id="dom-tbody"></tbody>
-      </table></div>
-    </details>
-    <details id="dom-evidence">
-      <summary>Test evidence</summary>
-      <div class="tbl-wrap"><table>
-        <thead><tr><th>Target</th><th>Evidence</th><th>Test</th></tr></thead>
-        <tbody id="dom-evidence-tbody"></tbody>
-      </table></div>
-    </details>
-  </section>
-
-  <section class="card" id="requirements-card" aria-labelledby="requirements-title" hidden>
-    <div class="section-head">
-      <h2 id="requirements-title">Requirement verification</h2>
-      <span class="meta" id="requirements-summary"></span>
-    </div>
-    <div class="tbl-wrap">
-      <table>
-        <thead><tr><th>Requirement</th><th>Status</th><th>Test evidence</th></tr></thead>
-        <tbody id="requirements-tbody"></tbody>
-      </table>
-    </div>
   </section>
 
   <div class="reg-banner" id="reg-banner">
@@ -457,9 +414,8 @@
     <ul id="reg-list" class="mono"></ul>
   </div>
 
-  <div class="kpis" id="kpi-grid" data-code-coverage></div>
+  <div class="kpis" id="kpi-grid"></div>
 
-  <p class="note" id="baseline-notice" role="status" hidden></p>
   <div class="card" id="history-controls" hidden>
     <div class="controls">
       <label for="history-baseline">Before: compare an older run</label>
@@ -470,32 +426,32 @@
     <p class="note">This baseline controls both graphs, comparison metrics and trend reference. A valid checked-in baseline is selected by default and stays fixed until explicitly replaced; rolling runs remain available. Audit tables, KPIs and symbol lookup show the latest run. Coverage regression alerts and retained per-file details compare latest with the immediate previous run. Older graph data may be unavailable; older per-file details are not retained.</p>
   </div>
 
-  <div class="controls" id="graph-view-controls" hidden style="margin-bottom:12px">
+  <div class="controls" id="graph-view-controls" style="margin-bottom:12px">
     <span class="meta">View for both graphs</span>
-    <div class="seg-toggle" id="scatter-mode-toggle" style="display:none" role="group" aria-label="Before/After view for breadth and duration graphs">
+    <div class="seg-toggle" id="scatter-mode-toggle" role="group" aria-label="Before/After view for breadth and duration graphs">
       <button class="seg-btn" type="button" data-mode="before" aria-controls="coverage-spectrum scatter-box">Before</button>
       <button class="seg-btn active" type="button" data-mode="after" aria-controls="coverage-spectrum scatter-box">After</button>
     </div>
   </div>
 
-  <section class="card" id="coverage-spectrum" data-code-coverage>
+  <section class="card" id="coverage-spectrum">
     <div class="section-head">
-      <h2>Coverage breadth distribution</h2>
+      <h2>Test Pyramid · Coverage breadth distribution</h2>
       <div class="seg-toggle" id="spectrum-controls" role="group" aria-label="Coverage spectrum measure">
         <button class="seg-btn active" type="button" data-spectrum-mode="coverage" aria-pressed="true">Tests</button>
         <button class="seg-btn" type="button" data-spectrum-mode="time" aria-pressed="false">Time</button>
       </div>
     </div>
-    <p class="note">Passing tests are grouped by breadth, from narrow coverage at the bottom to broad coverage at the top. The chart uses pytest and Vitest coverage. Playwright coverage is outside its scope.</p>
+    <p class="note">Passing measured tests in the selected cohort, grouped by breadth.</p>
     <p class="note" id="spectrum-status" role="status" aria-live="polite"></p>
     <div id="spectrum-content"></div>
     <details><summary>How breadth is measured</summary>
       <p class="note">Score = 100 × square root of (fraction of in-scope symbols covered × fraction of in-scope production files covered). The complete symbol inventory includes uncovered symbols. Tests and Time use identical 5-point bands. Time sums recorded per-test durations, not suite wall-clock time.</p>
-      <p class="note">Breadth scores use current production coverage for passing tests. The calculation excludes bookkeeping in <code>via/pytest_plugin.py</code>. Compare runs with equivalent source scopes.</p>
+      <p class="note">Breadth scores use current production coverage for passing tests. Compare runs with equivalent source scopes.</p>
     </details>
   </section>
 
-  <div class="card" data-code-coverage>
+  <div class="card">
     <div class="section-head">
       <h2>Duration vs. Symbols Covered (Bottom-Right = Slow + Low Coverage)</h2>
     </div>
@@ -512,12 +468,12 @@
     <div class="scatter-box" id="scatter-box">
       <div id="scatter-tip"></div>
     </div>
-    <div class="note">X-axis uses log scale (1ms &rarr; 10s) shared across Before/After. Before is the selected baseline (the immediate previous run when no picker is shown); After is the latest run. Toggle Before/After to animate dot movement; hover any dot to inspect; click to filter the latest audit table.</div>
+    <div class="note">Duration uses a logarithmic scale. Before and After share the same bounds. Hover a point to inspect it, or select an After point to open its audit row.</div>
   </div>
 
   <div class="card" id="before-after-card" style="display:none">
     <div class="section-head">
-      <h2 id="ba-title">Before vs. After (vs. Previous Run)</h2>
+      <h2 id="ba-title">Before vs. After</h2>
       <span class="meta" id="ba-meta" role="status" aria-live="polite"></span>
     </div>
     <div id="history-trend" hidden>
@@ -609,15 +565,13 @@
         <tbody id="tests-tbody"></tbody>
       </table>
     </div>
-    <div class="note" id="overlap-lang-note" hidden></div>
-    <div class="note" id="overlap-js-note" hidden></div>
-    <div class="note" id="overlap-note" data-code-coverage></div>
+    <div class="note" id="overlap-note"></div>
   </div>
 
-  <div class="card" data-code-coverage>
+  <div class="card">
     <div class="section-head">
-      <h2>Slowest Test Files — Time Budget vs. Coverage Yield</h2>
-      <span class="meta">Top 25 files by wall-clock time</span>
+      <h2>Test files by recorded duration and coverage</h2>
+      <span class="meta">Top 25 files by summed per-test duration</span>
     </div>
     <div class="tbl-wrap">
       <table>
@@ -648,14 +602,12 @@
     </div>
   </div>
 
-  <div class="card" id="symbol-lookup-card" data-code-coverage>
+  <div class="card" id="symbol-lookup-card">
     <div class="section-head">
-      <h2>Symbol &rarr; Covering Tests Lookup</h2>
       <span class="meta" id="sym-match-meta"></span>
     </div>
     <div class="controls">
-      <input type="search" id="sym-search" style="flex:1;min-width:220px" placeholder="Type a symbol, Class.method, or file path (e.g. get_symbol_coverage_counts, DatabaseStore.connect)...">
-      <button class="copy-btn" id="copy-via-cmd-btn" type="button" style="display:none">Copy via CLI</button>
+      <input type="search" id="sym-search" style="flex:1;min-width:220px" placeholder="Find a target by name or source path">
     </div>
     <div class="sym-pills" id="sym-pills"></div>
     <div class="sym-summary" id="sym-summary"></div>
@@ -682,49 +634,6 @@
     </div>
   </div>
 
-  <div class="card" id="coverage-safety-legacy" data-code-coverage>
-    <div class="section-head">
-      <h2>Coverage Safety Net — Risky Gaps</h2>
-      <span class="meta" id="cov-net-meta"></span>
-    </div>
-    <div class="note" id="safety-net-note" hidden></div>
-    <div class="gaps-grid">
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px" id="low-mods-label">Modules Under 85% (Stmt + Branch)</div>
-        <div class="tbl-wrap" style="max-height:280px">
-          <table>
-            <colgroup>
-              <col>
-              <col style="width:54px">
-              <col style="width:52px">
-              <col style="width:52px">
-            </colgroup>
-            <thead>
-              <tr><th>Module</th><th class="num">Cover</th><th class="num">Miss St</th><th class="num">Miss Br</th></tr>
-            </thead>
-            <tbody id="low-mods-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-      <div>
-        <div class="kpi-label" style="margin-bottom:6px">Top 15 Uncovered Symbols (by LOC)</div>
-        <div class="tbl-wrap" style="max-height:280px">
-          <table>
-            <colgroup>
-              <col>
-              <col style="width:60px">
-              <col style="width:44px">
-            </colgroup>
-            <thead>
-              <tr><th>Symbol</th><th>Type</th><th class="num">LOC</th></tr>
-            </thead>
-            <tbody id="uncov-syms-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <div class="card playbook" id="agent-instructions">
     <div class="section-head">
       <h2>Agent Instructions — Resolving Slow, Overlapping &amp; Flaky Tests</h2>
@@ -733,29 +642,29 @@
     <p class="note" style="margin-top:0">Follow this repeatable workflow when using this report to speed up and harden a test suite without losing validation coverage:</p>
     <h3>1. Triage by Signal (Worst ROI First)</h3>
     <ol>
-      <li><strong><code>SLOW + 0 COV</code></strong> — Confirm whether production code runs outside the captured process or source scope, whether asynchronous work was awaited, or whether the test truly exercises no production code. Check the runner-specific guidance below before changing assertions.</li>
+      <li><strong>SLOW + 0 COV</strong> — Confirm the case has a measurement for the selected scope. Check process boundaries, source eligibility, and awaited work before changing assertions.</li>
       <li><strong><code>SLOW + LOW</code></strong> — Inspect for arbitrary delays, slow server shutdown loops, repeated heavy DB/index/HTTP setup, or unnecessary disk I/O.</li>
       <li><strong><code>SLOW + OVERLAP</code> / <code>SLOW + 0 UNIQ</code></strong> — Compare against the named faster neighbor and <strong>Asserts</strong> column. <em>Never delete a test solely because <code>Unique = 0</code></em>; different assertions on the same branches still validate distinct contracts.</li>
-      <li data-legacy-overlap><strong><code>SUB</code> is a comparison hint, not a deletion verdict:</strong> This test's captured coverage is a subset of the named faster peer's coverage; equal sets also qualify. Python compares branch arcs; JavaScript/TypeScript compares covered symbols, which can conceal different executed lines. Never rely on SUB alone.</li>
+      <li><strong>Contained coverage</strong> means the faster peer covered every selected symbol this test covered. The tests have comparable source inventories. Check their assertions before merging or deleting either test.</li>
       <li><strong><code>MOCKS ONLY</code></strong> — Tests using mocks while covering <code>0</code> symbols in their imported project modules; check for hollow tests asserting only mock wiring.</li>
       <li><strong><code>Smelly Asserts</code></strong> — Static AST checks for false-green tests, for Python and JavaScript (Vitest): <code>TAUTOLOGY</code> (<code>assert True</code> / <code>x == x</code>; JS <code>expect(x).toBe(x)</code>), <code>BROAD RAISES</code> (<code>pytest.raises(Exception)</code> without <code>match=</code>; JS <code>toThrow(Error)</code> with no message), <code>SWALLOWED</code> (assert inside a broad <code>try/except</code> or a <code>catch</code> that never rethrows), <code>LOOP/IF ONLY</code> (all assertions inside <code>for</code>/<code>if</code>/<code>catch</code> or a callback that never runs, with no non-empty guard), <code>NO ASSERTS</code> (0 assertions), <code>MOCK ASSERTS</code> (only <code>mock.assert_called*</code> / <code>toHaveBeenCalled*</code> with zero value checks), and two JavaScript-only smells: <code>NO MATCHER</code> (an <code>expect(...)</code> that never reaches a matcher call, e.g. <code>expect(add(1, 2))</code>, so it asserts nothing) and <code>NOT-THROW ONLY</code> (every assertion is <code>.not.toThrow()</code>, which only proves nothing was thrown).</li>
     </ol>
     <h3>2. Apply Fixes in Order of Preference</h3>
     <ol>
-      <li><strong>Check symbol coverage before touching a test:</strong> Use the <em data-legacy-lookup>Symbol &rarr; Covering Tests Lookup</em> above (or <code>via -mg '*' --via covers -mg '&lt;symbol&gt;' -n 0</code> / <code>--via covered-by -mg '*&lt;test&gt;*'</code>) to verify what another fast test already guards.</li>
+      <li><strong>Check symbol coverage before touching a test:</strong> Use the <em>target lookup in Coverage</em> above (or <code>via -mg '*' --via covers -mg '&lt;symbol&gt;' -n 0</code> / <code>--via covered-by -mg '*&lt;test&gt;*'</code>) to verify what another fast test already guards.</li>
       <li><strong>Harden smelly assertions (don't silence them):</strong> Guard dynamic loops with a non-empty check (<code>LOOP/IF ONLY</code>); require a specific error type/message (<code>BROAD RAISES</code>); assert observable return values, saved state, events or logs (<code>NO ASSERTS</code>); pair mock-call checks with real behavioral assertions (<code>MOCK ASSERTS</code>). Finish every expectation with a matcher (<code>NO MATCHER</code>), and replace a lone no-throw assertion with an observable result or side-effect check (<code>NOT-THROW ONLY</code>).</li>
       <li><strong>Prefer lower-resource equivalents:</strong> Test pure logic in-process with <code>:memory:</code> SQLite or direct function calls instead of booting HTTP servers or OS subprocesses when process boundaries are not under test.</li>
       <li><strong>Replace blind sleeps with event-driven waits:</strong> Await a bounded readiness event, promise or observable condition instead of a fixed delay. If faster signaling exposes a startup race (such as logging ready before installing signal handlers), fix the production race rather than re-adding sleeps.</li>
       <li><strong>Reuse expensive resources safely (prefer live sessions over pre-fetched snapshots):</strong> Share a live server, session, indexed project or daemon only when isolation allows it, while keeping each test's actual request/operation inside its test body. Avoid pre-fetching multiple responses into one fixture snapshot &mdash; setup coverage and failures can be attributed to the first test, leaving siblings with <code>0</code> covered symbols.</li>
       <li><strong>Prevent shared-resource flakiness (mandatory):</strong> Only share fixtures across strictly read-only tests, OR isolate side effects using disjoint target files plus output-buffer slicing (<code>mark()</code> / <code>output_since(mark)</code>) so no test can pass on an earlier test's output. Keep mutating, lifecycle, and shutdown tests isolated per test.</li>
       <li><strong>Don't mock away real production bottlenecks:</strong> If a single shared-fixture call stays slow (e.g. a multi-second query against a real index), profile the production code rather than faking it out.</li>
-      <li><strong>Apply Merge Test Method to a SUB pair:</strong> Compare fixture state and inputs, the action under test, and all assertions. For an identical scenario, merge the repeated setup/action and retain every distinct assertion with useful failure diagnostics. Parameterize input variants or extract shared setup when scenarios differ; keep distinct contracts as separate cases.</li>
-      <li><strong>Delete only proven duplicates:</strong> Require equivalent scenarios and behavioral assertions, supported by source review or targeted mutation testing. <span data-legacy-duplicate>Matching Python branch arcs or JavaScript covered-symbol sets is supporting evidence, never proof of equivalent assertions.</span></li>
+      <li><strong>Apply Merge Test Method to a contained pair:</strong> Compare fixture state and inputs, the action under test, and all assertions. For an identical scenario, merge the repeated setup/action and retain every distinct assertion with useful failure diagnostics. Parameterize input variants or extract shared setup when scenarios differ; keep distinct contracts as separate cases.</li>
+      <li><strong>Delete only proven duplicates:</strong> Require equivalent scenarios and behavioral assertions, supported by source review or targeted mutation testing. Matching symbol coverage supports the review. Verify that the tests make equivalent assertions.</li>
     </ol>
     <h3>3. Verify Idempotently &amp; Know When to Stop</h3>
     <ol>
       <li>Run the modified cases first, inspect per-test durations, and confirm zero failures and no new runner warnings. Verify the regression guard can still detect the defect; a smaller fixture must preserve that evidence.</li>
-      <li>At a verification checkpoint, run <code>via coverage run</code> to index sources, capture the available pytest/Vitest runs, import per-test coverage and generate this report. Check which languages actually ran before interpreting a change.</li>
+      <li>At a verification checkpoint, rerun the project's tests with per-test coverage, then run <code>via coverage import-contexts</code> and <code>via coverage report</code> to import the results and regenerate this report. Compare equivalent report scopes.</li>
       <li>Compare duration, flagged counts and coverage under equivalent source scopes and thresholds; investigate any coverage loss or regression, and confirm every distinct behavioral assertion survived. Once <code>Smelly Asserts = 0</code>, <code>Slow + 0 Cov = 0</code>, and the remaining slow tests are irreducible single-instance E2E boundaries (one daemon startup, one debounce window, one stdio handshake), stop optimizing and preserve E2E realism.</li>
     </ol>
     <h3>4. Runner-Specific Examples</h3>

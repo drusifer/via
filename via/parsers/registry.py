@@ -6,10 +6,8 @@ TLDR:
     instances and an extension-to-parser map for fast O(1) lookup. Parsers
     can be registered by instance (register) or by class (register_class).
     File-to-parser resolution first tries extension-based lookup, then falls
-    back to calling each parser's can_parse() method. A module-level singleton
-    (_global_registry) is exposed via get_global_registry(), register_parser(),
-    and register_parser_class() for application-wide use without manual
-    registry threading.
+    back to calling each parser's can_parse() method. The default parser set
+    is built by via.parsers.default_registry.build_default_registry().
 
 Author: Drew Gutstein
 ------------------------------------------------------------------------------
@@ -94,29 +92,3 @@ class ParserRegistry:
             Set of all supported extensions
         """
         return set(self._extension_map.keys())
-# Global registry instance
-_global_registry = ParserRegistry()
-def get_global_registry() -> ParserRegistry:
-    """
-    Get the global parser registry.
-
-    Returns:
-        Global ParserRegistry instance
-    """
-    return _global_registry
-def register_parser(parser: ParserABC) -> None:
-    """
-    Register a parser in the global registry.
-
-    Args:
-        parser: Parser instance to register
-    """
-    _global_registry.register(parser)
-def register_parser_class(parser_class: Type[ParserABC]) -> None:
-    """
-    Register a parser class in the global registry.
-
-    Args:
-        parser_class: Parser class to instantiate and register
-    """
-    _global_registry.register_class(parser_class)

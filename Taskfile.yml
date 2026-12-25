@@ -123,7 +123,12 @@ tasks:
     desc: Per-test coverage into the via index plus the test-quality HTML report
     deps: [install-dev]
     cmds:
-      - '{{.ACTIVATE}} && python -m via coverage run --source via -o coverage/via-test-quality-report.html -- -v tests/'
+      - rm -f .coverage .coverage.*
+      - mkdir -p coverage
+      - '{{.ACTIVATE}} && python -m via index .'
+      - '{{.ACTIVATE}} && COVERAGE_CORE=ctrace pytest --cov=via --cov-branch --cov-context=test --junitxml=junit.xml -v tests/'
+      - '{{.ACTIVATE}} && python -m via coverage import-contexts .coverage --junit junit.xml --source via'
+      - '{{.ACTIVATE}} && python -m via coverage report -o coverage/via-test-quality-report.html'
 
   test-js:
     desc: Vitest unit tests

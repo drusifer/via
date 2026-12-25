@@ -1,17 +1,19 @@
 """Unit tests for `via coverage report` (standalone HTML test quality report)."""
 
 import json
+import sqlite3
 import subprocess
 import sys
 
 import coverage
 
+from tests.junit_runs import write_junit
 from via.commands.coverage import import_contexts
 from via.commands.coverage_report import (
-    build_test_quality_data,
     generate_coverage_report,
     render_test_quality_html,
 )
+from via.commands.coverage_unified import build_unified_quality_data
 from via.db.store import DatabaseStore
 
 
@@ -50,104 +52,6 @@ def _seed_project(tmp_path):
     return src
 
 
-def test_build_test_quality_data_flags_slow_zero_and_overlap_and_counts_asserts(tmp_path):
-    src = _seed_project(tmp_path)
-
-    data_file = tmp_path / ".coverage"
-    cov_data = coverage.CoverageData(basename=str(data_file))
-    cov_data.set_context("tests/test_app.py::test_fast_alpha")
-    cov_data.add_arcs({str(src): {(1, 2), (2, 3), (2, 4)}})
-    cov_data.set_context("tests/test_app.py::test_slow_duplicate_alpha")
-    cov_data.add_arcs({str(src): {(1, 2), (2, 3)}})
-    cov_data.write()
-
-    via_dir = tmp_path / ".via"
-    (via_dir / "test_runs.json").write_text(json.dumps({
-        "tests/test_app.py::test_fast_alpha": {
-            "status": "pass", "duration_seconds": 0.01, "last_run_at": "2026-11-25T00:00:00",
-        },
-        "tests/test_app.py::test_slow_duplicate_alpha": {
-            "status": "pass", "duration_seconds": 1.2, "last_run_at": "2026-11-25T00:00:00",
-        },
-        "tests/test_app.py::test_slow_zero": {
-            "status": "pass", "duration_seconds": 0.8, "last_run_at": "2026-11-25T00:00:00",
-        },
-    }))
-    assert import_contexts(str(tmp_path), str(data_file)) == 0
-
-    with DatabaseStore(str(via_dir / "index.db"), str(tmp_path)) as store:
-        payload = build_test_quality_data(store, branch_data_file=str(data_file), slow_threshold=0.5)
-
-    by_id = {t["test_id"]: t for t in payload["tests"]}
-    assert payload["overlap_mode"] == "branches"
-    assert by_id["tests/test_app.py::test_fast_alpha"]["flag"] == "ok"
-    assert by_id["tests/test_app.py::test_fast_alpha"]["asserts"] == 2
-    assert by_id["tests/test_app.py::test_slow_zero"]["flag"] == "slow-zero"
-    assert by_id["tests/test_app.py::test_slow_duplicate_alpha"]["flag"] == "slow-low"
-    assert by_id["tests/test_app.py::test_slow_duplicate_alpha"]["subsumed"] is True
-    assert by_id["tests/test_app.py::test_slow_duplicate_alpha"]["peer"] == "tests/test_app.py::test_fast_alpha"
-    assert by_id["tests/test_app.py::test_slow_duplicate_alpha"]["asserts"] == 1
-    assert payload["kpis"]["slow_zero_count"] == 1
-
-
-def test_build_test_quality_data_uses_branch_arcs_when_available(tmp_path):
-    src = _seed_project(tmp_path)
-
-    data_file = tmp_path / ".coverage"
-    cov_data = coverage.CoverageData(basename=str(data_file))
-    # Branch 1 (flag=True): arc (2, 3)
-    cov_data.set_context("tests/test_app.py::test_fast_alpha")
-    cov_data.add_arcs({str(src): {(1, 2), (2, 3)}})
-    # Branch 2 (flag=False): arc (2, 4) — same symbol `alpha`, DIFFERENT branch!
-    cov_data.set_context("tests/test_app.py::test_slow_duplicate_alpha")
-    cov_data.add_arcs({str(src): {(1, 2), (2, 4)}})
-    cov_data.write()
-
-    via_dir = tmp_path / ".via"
-    (via_dir / "test_runs.json").write_text(json.dumps({
-        "tests/test_app.py::test_fast_alpha": {
-            "status": "pass", "duration_seconds": 0.01, "last_run_at": "2026-11-25T00:00:00",
-        },
-        "tests/test_app.py::test_slow_duplicate_alpha": {
-            "status": "pass", "duration_seconds": 1.0, "last_run_at": "2026-11-25T00:00:00",
-        },
-    }))
-    assert import_contexts(str(tmp_path), str(data_file)) == 0
-
-    with DatabaseStore(str(via_dir / "index.db"), str(tmp_path)) as store:
-        payload = build_test_quality_data(
-            store, branch_data_file=str(data_file), slow_threshold=0.5
-        )
-
-    assert payload["overlap_mode"] == "branches"
-    slow = next(t for t in payload["tests"] if t["test_id"].endswith("test_slow_duplicate_alpha"))
-    # Different branch arc means NOT subsumed (only 1 of 3 union arcs shared -> 33.3%)
-    assert slow["subsumed"] is False
-    assert slow["overlap_pct"] < 50.0
-
-
-def test_coverage_report_rejects_line_only_and_missing_coverage_file(tmp_path, capsys):
-    src = _seed_project(tmp_path)
-    data_file = tmp_path / ".coverage"
-    cov_data = coverage.CoverageData(basename=str(data_file))
-    cov_data.set_context("tests/test_app.py::test_fast_alpha")
-    cov_data.add_lines({str(src): {2, 3}})
-    cov_data.write()
-
-    out_file = tmp_path / "out" / "quality.html"
-    rc = generate_coverage_report(str(tmp_path), output_path=str(out_file), coverage_file=str(data_file))
-    assert rc == 1
-    assert not out_file.exists()
-    err = capsys.readouterr().err
-    assert "--cov-branch" in err
-
-    rc_missing = generate_coverage_report(
-        str(tmp_path), output_path=str(out_file), coverage_file=str(tmp_path / "nope.coverage")
-    )
-    assert rc_missing == 1
-    assert "--cov-branch" in capsys.readouterr().err
-
-
 def test_modern_report_accepts_imported_line_only_coverage_without_branch_diagnostics(tmp_path):
     src = _seed_project(tmp_path)
     data_file = tmp_path / '.coverage'
@@ -156,9 +60,9 @@ def test_modern_report_accepts_imported_line_only_coverage_without_branch_diagno
     cov_data.set_context(test_id)
     cov_data.add_lines({str(src): {2, 3}})
     cov_data.write()
-    (tmp_path / '.via' / 'test_runs.json').write_text(json.dumps({
+    write_junit(tmp_path / 'junit.xml', {
         test_id: {'status': 'pass', 'duration_seconds': 0.1, 'last_run_at': '2026-12-21T00:00:00'},
-    }))
+    })
     assert import_contexts(str(tmp_path), str(data_file)) == 0
     for artifact in (data_file, tmp_path / 'missing.coverage'):
         report = tmp_path / 'modern.html'
@@ -171,24 +75,10 @@ def test_modern_report_accepts_imported_line_only_coverage_without_branch_diagno
 def test_render_html_escapes_script_closing_tags():
     payload = {
         "generated_at": "2026-11-25 00:00 UTC",
-        "overlap_mode": "symbols",
-        "kpis": {
-            "total_tests": 1, "total_dur": 1.0, "slow_threshold": 0.5,
-            "slow_count": 1, "slow_dur": 1.0, "slow_pct_time": 100.0,
-            "slow_zero_count": 1, "slow_zero_dur": 1.0,
-            "slow_low_count": 0, "slow_low_dur": 0.0,
-            "slow_overlap_count": 0, "slow_overlap_dur": 0.0,
-            "slow_0uniq_count": 0, "slow_0uniq_dur": 0.0,
-            "mocks_only_count": 0,
-        },
         "tests": [{
             "test_id": "tests/t.py::test_</script><img onerror=1>",
-            "file": "tests/t.py", "status": "pass", "dur": 1.0, "cov": 0,
-            "imp": None, "uniq": 0, "sps": 0.0, "asserts": 1,
-            "mocks": 0, "mocks_only": False, "overlap_pct": 0.0,
-            "subsumed": False, "peer": None, "flag": "slow-zero",
+            "file": "tests/t.py", "status": "pass", "dur": 1.0, "cov": 0, "asserts": 1, "flag": "ok",
         }],
-        "files": [],
     }
     html = render_test_quality_html(payload)
     assert "</script><img" not in html
@@ -203,11 +93,11 @@ def test_cli_coverage_report_writes_standalone_html(tmp_path):
     cov_data.add_arcs({str(src): {(1, 2), (2, 3)}})
     cov_data.write()
 
-    (tmp_path / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(tmp_path / "junit.xml", {
         "tests/test_app.py::test_fast_alpha": {
             "status": "pass", "duration_seconds": 0.01, "last_run_at": "2026-11-25T00:00:00",
         },
-    }))
+    })
     assert import_contexts(str(tmp_path), str(data_file)) == 0
 
     out_file = tmp_path / "out" / "quality.html"
@@ -219,7 +109,8 @@ def test_cli_coverage_report_writes_standalone_html(tmp_path):
     assert "test_fast_alpha" in content
     assert "Agent Instructions" in content
     assert "Prevent shared-resource flakiness" in content
-    assert "Coverage Safety Net" in content
+    assert "Test Pyramid" in content
+    assert "Coverage Safety Net" not in content
 
     # Also exercise CLI subcommand dispatch via `via coverage report`
     cli_out = tmp_path / "out" / "cli_quality.html"
@@ -237,18 +128,18 @@ def test_coverage_safety_net_detects_newly_uncovered_regression_and_is_idempoten
     cov1.set_context("tests/test_app.py::test_fast_alpha")
     cov1.add_arcs({str(src): {(1, 2), (2, 3), (2, 4), (6, 7)}})
     cov1.write()
-    (tmp_path / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(tmp_path / "junit.xml", {
         "tests/test_app.py::test_fast_alpha": {
             "status": "pass", "duration_seconds": 0.01, "last_run_at": "2026-11-25T00:00:00",
         },
-    }))
+    })
     assert import_contexts(str(tmp_path), str(data_file)) == 0
 
     with DatabaseStore(str(tmp_path / ".via" / "index.db"), str(tmp_path)) as store:
-        run1 = build_test_quality_data(store, branch_data_file=str(data_file))
-    assert run1["coverage"]["has_previous"] is False
-    assert run1["coverage"]["newly_uncovered"] == []
-    assert run1["coverage"]["covered_symbols"] == 2
+        run1 = build_unified_quality_data(store, str(data_file))
+    overview = "symbols|all|all|captured"
+    assert len(run1["coverage"]["history"]["runs"]) == 1
+    assert run1["coverage_projection"]["selections"][overview]["covered"] == 2
 
     # Run 2: `beta` loses coverage
     data_file.unlink()
@@ -259,29 +150,26 @@ def test_coverage_safety_net_detects_newly_uncovered_regression_and_is_idempoten
     assert import_contexts(str(tmp_path), str(data_file)) == 0
 
     with DatabaseStore(str(tmp_path / ".via" / "index.db"), str(tmp_path)) as store:
-        run2 = build_test_quality_data(store, branch_data_file=str(data_file))
+        run2 = build_unified_quality_data(store, str(data_file))
         # Re-running on the same .coverage must stay idempotent and preserve the regression diff
-        run2_repeat = build_test_quality_data(store, branch_data_file=str(data_file))
+        run2_repeat = build_unified_quality_data(store, str(data_file))
 
-    assert run2["coverage"]["has_previous"] is True
-    assert any(sym.endswith(":beta") for sym in run2["coverage"]["newly_uncovered"])
-    assert run2_repeat["coverage"]["newly_uncovered"] == run2["coverage"]["newly_uncovered"]
-    assert any(u["symbol"].endswith(":beta") for u in run2["coverage"]["uncovered_top"])
-    cmp = run2["coverage"]["comparison"]
-    assert cmp is not None
-    assert len(cmp["prev_scatter"]) == 1
-    assert cmp["prev_scatter"][0][0] == "tests/test_app.py::test_fast_alpha"
+    selection = run2["coverage_projection"]["selections"][overview]
+    assert selection["covered"] == 1  # `beta` lost its coverage
+    runs = run2["coverage"]["history"]["runs"]
+    assert [run["projection"]["selections"][overview]["covered"] for run in runs] == [2, 1]
+    assert run2_repeat["coverage"]["history"]["runs"] == runs  # the same capture is idempotent: no new dated run
+    uncovered = {target["label"] for index, target in enumerate(run2["coverage_projection"]["targets"]["symbols"])
+                 if index in selection["measured_targets"] and index not in selection["covered_targets"]}
+    assert "beta" in uncovered
     html = render_test_quality_html(run2)
     assert "scatter-mode-toggle" in html
     assert "before-after-card" in html
-    assert "kpi-delta" in html
     assert "symbol-lookup-card" in html
-    syms_by_key = {entry[0]: entry[2] for entry in run2["symbols"]}
-    alpha_key = next(k for k in syms_by_key if k.endswith(":alpha"))
-    beta_key = next(k for k in syms_by_key if k.endswith(":beta"))
-    assert len(syms_by_key[alpha_key]) == 1
-    assert run2["tests"][syms_by_key[alpha_key][0]]["test_id"] == "tests/test_app.py::test_fast_alpha"
-    assert syms_by_key[beta_key] == []
+    syms_by_label = {t["label"]: t["tests"] for t in run2["coverage_projection"]["targets"]["symbols"]
+                     if t["path"] == "app.py"}
+    assert [run2["tests"][i]["test_id"] for i in syms_by_label["alpha"]] == ["tests/test_app.py::test_fast_alpha"]
+    assert syms_by_label["beta"] == []
 
 
 def test_only_assert_underscore_and_assert_camel_calls_count_as_assertions(tmp_path):
@@ -374,27 +262,28 @@ def test_shared_fixture_attribution_suppresses_false_slow_zero(tmp_path):
     cov_data.add_arcs({str(src): {(1, 2), (2, 3)}})
     cov_data.write()
 
-    (tmp_path / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(tmp_path / "junit.xml", {
         "tests/test_shared.py::TestShared::test_first": {
             "status": "pass", "duration_seconds": 0.2, "last_run_at": "2026-11-25T00:00:00",
         },
         "tests/test_shared.py::TestShared::test_second": {
             "status": "pass", "duration_seconds": 0.8, "last_run_at": "2026-11-25T00:00:00",
         },
-    }))
+    })
     assert import_contexts(str(tmp_path), str(data_file)) == 0
 
     with DatabaseStore(str(tmp_path / ".via" / "index.db"), str(tmp_path)) as store:
-        payload = build_test_quality_data(store, branch_data_file=str(data_file), slow_threshold=0.5)
+        payload = build_unified_quality_data(store, str(data_file), slow_threshold=0.5)
 
     by_id = {t["test_id"]: t for t in payload["tests"]}
     second = by_id["tests/test_shared.py::TestShared::test_second"]
-    assert second["flag"] == "ok"
     assert second["shared_fixture"] is not None
     assert "live_daemon" in second["shared_fixture"]
-    assert payload["kpis"]["slow_zero_count"] == 0
-    file_row = next(f for f in payload["files"] if f["file"] == "tests/test_shared.py")
-    assert file_row["zero_cov"] == 0
+    model = payload["coverage_projection"]
+    view = model["selections"]["symbols|all|all|captured"]
+    flags = {payload["tests"][row[0]]["test_id"]: row[model["test_columns"].index("flag")]
+             for row in model["test_metrics"][view["test_metrics"]]}
+    assert flags["tests/test_shared.py::TestShared::test_second"] == "ok"  # not a false slow-zero
 
 
 def test_module_coverage_reader_excludes_tests_venv_and_hidden_in_every_mode(tmp_path):
@@ -417,3 +306,23 @@ def test_module_coverage_reader_excludes_tests_venv_and_hidden_in_every_mode(tmp
 
     assert [m["file"] for m in summary["low_modules"]] == ["app.py"]
     assert summary["stmts"] == 3
+
+
+def test_cli_coverage_report_refreshes_a_stale_index(tmp_path):
+    """The report never runs on an index that disagrees with the files: deleted code and symbols are pruned first."""
+    _seed_project(tmp_path)
+    (tmp_path / "extra.py").write_text("def doomed():\n    return 0\n")
+    assert _run(tmp_path, "index", str(tmp_path)).returncode == 0
+    (tmp_path / "extra.py").unlink()
+    (tmp_path / "app.py").write_text("def alpha(flag):\n    return 1\n")  # beta removed
+    with sqlite3.connect(tmp_path / ".via" / "index.db") as conn:  # the last index ran seconds ago; age it past the fresh window
+        conn.execute("UPDATE metadata SET value = '0' WHERE key = 'last_index_finished'")
+
+    _run(tmp_path, "coverage", "report", "-o", str(tmp_path / "out.html"))
+
+    conn = sqlite3.connect(tmp_path / ".via" / "index.db")
+    names = {row[0] for row in conn.execute("SELECT symbol_name FROM symbols WHERE symbol_type = 'function'")}
+    conn.close()
+    assert "doomed" not in names
+    assert "beta" not in names
+    assert "alpha" in names

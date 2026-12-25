@@ -2,97 +2,87 @@
 export const PY = 'tests/test_app.py::';
 export const JS = 'tests/js/m.test.js::';
 
-export function kpis(over = {}) {
-  return {
-    total_tests: 2, total_dur: 1.0, slow_threshold: 0.5, slow_count: 0, slow_dur: 0.0, slow_pct_time: 0.0,
-    slow_zero_count: 0, slow_zero_dur: 0, slow_low_count: 0, slow_low_dur: 0, slow_overlap_count: 0,
-    slow_overlap_dur: 0, slow_0uniq_count: 0, slow_0uniq_dur: 0, mocks_only_count: 0, smelly_flag_count: 0,
-    flagged_count: 0, failed_count: 0, skipped_count: 0, smelly_count: 0, smell_counts: {}, ...over,
-  };
-}
-
 export function row(id, lang, over = {}) {
   return {
-    test_id: id, file: id.split('::')[0], status: 'pass', dur: 0.2, cov: 3, imp: null, uniq: 1, sps: 15, asserts: lang === 'python' ? 2 : null,
-    smells: [], smell_detail: '', shared_fixture: null, mocks: null, mocks_only: null, overlap_pct: 0, subsumed: false,
-    peer: null, flag: 'ok', lang, failed: false, skipped: false, ...over,
+    test_id: id, file: id.split('::')[0], status: 'pass', dur: 0.2, asserts: lang === 'python' ? 2 : null,
+    smells: [], smell_detail: '', shared_fixture: null, mocks_only: null, flag: 'ok', lang, failed: false, skipped: false,
+    ...over,
   };
 }
 
-const JS_NOTE = { symbols: ['function', 'class'], not_symbols: ['callbacks', 'nested functions'], understated: true };
-
-export function entries(over = {}) {
-  return [
-    {
-      id: 'python', name: 'Python', label: 'Python (pytest)', tests: 2, ran: true, status: 'ran', reason: null, detail: null,
-      fix: null, tool_version: 'pytest 8.3.1, coverage 7.6.0, python 3.13.5', slow_threshold: 0.5, last_run: '2026-12-01T00:00:00',
-      include: null, source_scope: 'via, app', assertion_note: null, safety_net_note: null, ...(over.python || {}),
-    },
-    {
-      id: 'javascript', name: 'JavaScript', label: 'JavaScript (vitest)', tests: 4, ran: true, status: 'ran', reason: null, detail: null,
-      fix: null, tool_version: 'vitest 4.0.1, node v22.1.0', slow_threshold: 0.1, last_run: '2026-12-01T00:00:00',
-      include: '**/*.test.js', source_scope: 'src', assertion_note: 'assertion analysis: not available for JS',
-      safety_net_note: JS_NOTE, ...(over.javascript || {}),
-    },
-  ];
+/** One projected selection: every listed test measured with one covered symbol, a breadth histogram and a scatter. */
+export function selection(key, indices, targets, over = {}) {
+  return {
+    key, availability: 'measured', targets, measured_targets: targets, covered_targets: targets,
+    covered: targets.length, eligible: targets.length, measured: targets.length, percentage: 100,
+    scopes: [{ runner: 'all', roots: ['.'], status: 'measured', threshold: 0.5 }],
+    totals: { tests: indices.length, duration: 1, measured_tests: indices.length, flagged: 0 },
+    tests: indices.map(index => ({ index, covered: 1, coverage_status: 'measured', flag: 'ok' })),
+    scatter: indices.map(index => ({ index, flag: index === 1 ? 'slow-low' : 'ok', covered: 1, duration: 0.2 })),
+    breadth: Array.from({ length: 20 }, (_, i) => i === 19 ? [indices.length, 0.2, 1] : [0, 0, 0]), files: [],
+    ...over,
+  };
 }
 
-export function mixed(over = {}) {
-  const tests = [
+export function testRows() {
+  return [
     row(PY + 'test_slow', 'python', { flag: 'slow-low', dur: 0.9, asserts: 1, smells: ['no-asserts'] }),
     row(PY + 'test_ok', 'python', { dur: 0.01 }),
     row(JS + 'fast add', 'javascript', { dur: 0.01 }),
     row(JS + 'fails sub', 'javascript', { status: 'fail', failed: true, flag: 'failed' }),
-    row(JS + 'skipped', 'javascript', { status: 'skip', skipped: true, flag: 'skipped', dur: 0, cov: 0, uniq: 0, sps: null }),
-    row(JS + 'slow add', 'javascript', { dur: 0.3, flag: 'slow-low', peer: JS + 'fast add', overlap_pct: 100, subsumed: true }),
+    row(JS + 'skipped', 'javascript', { status: 'skip', skipped: true, flag: 'skipped', dur: 0 }),
+    row(JS + 'slow add', 'javascript', { dur: 0.3, flag: 'slow-low' }),
   ];
-  return {
-    generated_at: '2026-12-16 10:00 UTC', overlap_mode: 'branches', overlap_modes: { python: 'branches', javascript: 'symbols' },
-    kpis: kpis({ total_tests: 5, total_dur: 1.5, flagged_count: 3 }), // 6 rows: the skipped JS test is outside the total (All filter = total + 1)
-    kpis_by_lang: {
-      python: kpis({ flagged_count: 1, smelly_count: 1, smelly_flag_count: 0 }),
-      javascript: kpis({ total_tests: 3, slow_threshold: 0.1, slow_count: 1, slow_dur: 0.3, flagged_count: 2, failed_count: 1, skipped_count: 1 }),
+}
+
+const RUNNER_OF = index => (index < 2 ? 'pytest' : 'vitest');
+const LANGUAGE_OF = index => (index < 2 ? 'python' : 'javascript');
+const TARGET_OF = { 1: 0, 2: 1 }; // the two measured tests and the symbol each covers
+
+/** A selection for every runner and language, as the Python builder emits, so any filter click has a view. */
+function everySelection() {
+  const selections = {};
+  for (const runner of ['all', 'pytest', 'vitest']) {
+    for (const language of ['all', 'python', 'javascript']) {
+      const indices = [1, 2].filter(i => (runner === 'all' || RUNNER_OF(i) === runner)
+        && (language === 'all' || LANGUAGE_OF(i) === language));
+      selections[`symbols|${runner}|${language}|captured`] = selection(`${runner}-${language}`, indices,
+        indices.map(i => TARGET_OF[i]), { scopes: [{ runner, roots: ['.'], status: 'measured', threshold: runner === 'vitest' ? 0.1 : 0.5 }] });
+    }
+  }
+  return selections;
+}
+
+/**
+ * A complete report payload: six tests (two pytest, four vitest), two symbol targets, and the projection the
+ * report renders. `over` is merged into the payload; `over.projection` into the projection model.
+ */
+export function projectedPayload(over = {}) {
+  const tests = testRows();
+  tests.forEach((test, i) => { test.runner = RUNNER_OF(i); });
+  const model = {
+    version: 1, languages: ['python', 'javascript'], runners: ['pytest', 'vitest'],
+    low_coverage: { symbols: 15, per_second: 25 },
+    sources: [{ id: 'captured', label: 'Collector scopes' }],
+    targets: {
+      symbols: [
+        { key: 'a', label: 'alpha', path: 'app.py', tests: [1] },
+        { key: 'b', label: 'add <img>', path: 'src/m.js', tests: [2] },
+      ],
     },
-    coverage: {
-      cov_pct: 91.2, stmts: 100, miss_stmts: 9, branches: 10, miss_branches: 1, total_symbols: 5, covered_symbols: 4, uncovered_symbols: 1,
-      low_modules: [{ file: 'via/low.py', cover_pct: 50, stmts: 10, miss_stmts: 5, branches: 2, miss_branches: 1 }],
-      uncovered_top: [{ symbol: 'via/x.py:lonely', type: 'function', loc: 12 }], has_previous: false, newly_uncovered: [], comparison: null,
+    selections: {
+      ...everySelection(),
+      'symbols|all|all|captured': selection('all', [1, 2], [0, 1], {
+        tests: [{ index: 1, covered: 1, coverage_status: 'measured', flag: 'ok' },
+          { index: 2, covered: 1, coverage_status: 'measured', flag: 'ok' },
+          { index: 0, covered: null, coverage_status: 'not-collected' }],
+      }),
+      'symbols|vitest|all|captured': selection('vitest', [2], [1], {
+        scopes: [{ runner: 'vitest', roots: ['src'], status: 'measured', threshold: 0.1 }],
+      }),
     },
-    coverage_by_lang: {
-      python: {
-        kind: 'module', cov_pct: 91.2, stmts: 100, miss_stmts: 9, branches: 10, miss_branches: 1, total_symbols: 5, covered_symbols: 4,
-        uncovered_symbols: 1, low_modules: [{ file: 'via/low.py', cover_pct: 50, stmts: 10, miss_stmts: 5, branches: 2, miss_branches: 1 }],
-        uncovered_top: [{ symbol: 'via/x.py:lonely', type: 'function', loc: 12 }],
-      },
-      javascript: {
-        kind: 'symbol', cov_pct: 66.7, stmts: null, miss_stmts: null, branches: null, miss_branches: null, total_symbols: 3, covered_symbols: 2,
-        uncovered_symbols: 1, low_modules: [], uncovered_top: [{ symbol: 'src/m.js:sub', type: 'function', loc: 3 }],
-      },
-    },
-    tests,
-    files: [
-      { file: 'tests/test_app.py', tests: 2, dur: 0.91, cov_sum: 6, unique_sum: 2, zero_cov: 0, slow_low: 1, avg_cov: 3, lang: 'python' },
-      { file: 'tests/js/m.test.js', tests: 3, dur: 0.5, cov_sum: 6, unique_sum: 2, zero_cov: 0, slow_low: 1, avg_cov: 2, lang: 'javascript' },
-    ],
-    symbols: [['app.py:alpha', 'function', [0, 1]], ['src/m.js:add', 'function', [2, 5], 'javascript']],
-    lang: 'python', languages: entries(over.languages || {}), source_scope: { python: 'via, app', javascript: 'src' },
-    parse_warnings: 0, import_notes: [], ...over.payload,
+    ...over.projection,
   };
+  const { projection, ...payload } = over;
+  return { generated_at: '2026-12-16 10:00 UTC', tests, coverage: {}, coverage_projection: model, ...payload };
 }
-
-/** JS tests the analyzer resolved (asserts counts); `fails sub` stays unresolved (null) to prove the row-level hint is independent. */
-export function analyzedJs() {
-  const p = mixed();
-  const counts = { 'fast add': 2, 'slow add': 1 };
-  return { ...p, tests: p.tests.map(t => (t.lang === 'javascript' && counts[t.test_id.split('::')[1]] != null ? { ...t, asserts: counts[t.test_id.split('::')[1]] } : t)) };
-}
-
-export function pythonOnly() {
-  const p = mixed();
-  return {
-    ...p, tests: p.tests.filter(t => t.lang === 'python'), files: p.files.slice(0, 1), languages: [entries().find(e => e.id === 'python')],
-    kpis: kpis(), kpis_by_lang: { python: kpis() }, coverage_by_lang: { python: p.coverage_by_lang.python },
-    symbols: [p.symbols[0]], source_scope: { python: 'via, app' }, overlap_modes: { python: 'branches' },
-  };
-}
-

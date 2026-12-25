@@ -18,6 +18,7 @@ import pytest
 from via.db.store import DatabaseStore
 from via.parsers.python_parser import PythonParser
 from via.parsers.registry import ParserRegistry
+from via.services import indexing
 from via.services.indexing import IndexingService, IndexingStats
 
 
@@ -329,3 +330,124 @@ def new_function():
 
             assert stats.total_files == 0
             assert stats.indexed_files == 0
+
+
+class TestIndexMirrorsFilesystem:
+    """`via index` leaves the index equal to the file system: deletions and rolled-back mtimes included."""
+
+    @staticmethod
+    def _function_names(service):
+        return {row[0] for row in service.db_store.conn.execute(
+            "SELECT symbol_name FROM symbols WHERE symbol_type = 'function'")}
+
+    @staticmethod
+    def _file_paths(service):
+        return {row[0] for row in service.db_store.conn.execute("SELECT path FROM files")}
+
+    def test_deleted_file_is_removed_with_its_symbols(self, indexing_service, temp_project):
+        indexing_service.index(temp_project)
+        assert 'utility' in self._function_names(indexing_service)
+
+        os.remove(os.path.join(temp_project, "utils.py"))
+        stats = indexing_service.index(temp_project)
+
+        assert 'utility' not in self._function_names(indexing_service)
+        assert 'utils.py' not in self._file_paths(indexing_service)
+        assert 'hello' in self._function_names(indexing_service)
+        assert stats.removed_files == 1
+
+    def test_file_dropped_by_exclusion_is_removed(self, indexing_service, temp_project):
+        indexing_service.index(temp_project)
+        Path(temp_project, ".gitignore").write_text("subdir/\n")
+
+        indexing_service.index(temp_project)
+
+        assert not any(p.startswith('subdir/') for p in self._file_paths(indexing_service))
+        class_names = {row[0] for row in indexing_service.db_store.conn.execute(
+            "SELECT symbol_name FROM symbols WHERE symbol_type = 'class'")}
+        assert 'Nested' not in class_names
+
+    def test_rewrite_with_older_mtime_is_reindexed(self, indexing_service, temp_project):
+        indexing_service.index(temp_project)
+        module = Path(temp_project, "module.py")
+        module.write_text("def only_fn():\n    pass\n")
+        os.utime(module, (946684800, 946684800))  # 2000-01-01, older than the indexed copy
+
+        stats = indexing_service.index(temp_project)
+
+        assert 'hello' not in self._function_names(indexing_service)
+        assert 'only_fn' in self._function_names(indexing_service)
+        assert stats.indexed_files == 1
+
+    def test_size_change_with_same_mtime_is_reindexed(self, indexing_service, temp_project):
+        module = Path(temp_project, "module.py")
+        mtime = module.stat().st_mtime
+        indexing_service.index(temp_project)
+
+        module.write_text("def hello():\n    pass\n\ndef added_fn():\n    pass\n")
+        os.utime(module, (mtime, mtime))
+        indexing_service.index(temp_project)
+
+        assert 'added_fn' in self._function_names(indexing_service)
+
+    def test_unchanged_files_are_still_skipped(self, indexing_service, temp_project):
+        indexing_service.index(temp_project)
+        stats = indexing_service.index(temp_project)
+        assert stats.indexed_files == 0
+        assert stats.removed_files == 0
+
+
+class TestAlreadyFresh:
+    """A run that finds the index in progress or just finished does nothing: no queue, no error."""
+
+    @pytest.fixture
+    def fresh_window(self, monkeypatch):
+        """Restore the real freshness window (conftest turns it off so tests can index back to back)."""
+        monkeypatch.setattr(indexing, "INDEX_FRESH_SECONDS", 30.0)
+
+    def test_a_run_while_another_holds_the_write_lock_returns_at_once(self, indexing_service, temp_project):
+        import time
+
+        indexing_service.index(temp_project)
+        peer_store = DatabaseStore(os.path.join(temp_project, ".via", "index.db"), temp_project)
+        peer_store.connect()
+        peer_store.begin_transaction(immediate=True)  # another process is indexing
+        Path(temp_project, "late.py").write_text("def late():\n    pass\n")
+
+        started = time.monotonic()
+        stats = indexing_service.index(temp_project)
+        elapsed = time.monotonic() - started
+        peer_store.rollback_transaction()
+        peer_store.close()
+
+        assert stats.already_fresh is True
+        assert stats.indexed_files == 0
+        assert elapsed < 1.0  # it did not wait out SQLite's busy timeout
+
+    def test_a_back_to_back_run_does_nothing(self, indexing_service, temp_project, fresh_window):
+        indexing_service.index(temp_project)
+        Path(temp_project, "later.py").write_text("def later():\n    pass\n")
+
+        stats = indexing_service.index(temp_project)
+
+        assert stats.already_fresh is True
+        assert "later" not in TestIndexMirrorsFilesystem._function_names(indexing_service)
+
+    def test_a_run_after_the_window_indexes_what_changed(self, indexing_service, temp_project, fresh_window, monkeypatch):
+        indexing_service.index(temp_project)
+        Path(temp_project, "later.py").write_text("def later():\n    pass\n")
+        real_time = indexing.time.time
+        monkeypatch.setattr(indexing.time, "time", lambda: real_time() + 60)
+
+        stats = indexing_service.index(temp_project)
+
+        assert stats.already_fresh is False
+        assert stats.indexed_files == 1
+
+    def test_force_ignores_freshness(self, indexing_service, temp_project, fresh_window):
+        indexing_service.index(temp_project)
+
+        stats = indexing_service.index(temp_project, force=True)
+
+        assert stats.already_fresh is False
+        assert stats.indexed_files > 0

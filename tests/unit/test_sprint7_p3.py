@@ -141,10 +141,8 @@ class TestDelegation:
         py_file = os.path.join(temp_dir, "todel.py")
 
         with caplog.at_level(logging.INFO, logger='via.services.watch'):
-            with patch.object(svc.db_store, 'delete_file_completely') as mock_complete, \
-                 patch.object(svc.db_store, 'delete_file_by_path') as mock_old:
+            with patch.object(svc.db_store, 'delete_file_completely') as mock_complete:
                 svc._remove_file(py_file)
 
         mock_complete.assert_called_once_with(py_file)
-        mock_old.assert_not_called()
         assert any("Removed:" in r.message for r in caplog.records)

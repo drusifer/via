@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from via.db.schema import SCHEMA_VERSION
-from via.db.store import DatabaseStore
+from via.db.store import DatabaseStore, IndexVersionError
 
 
 @pytest.fixture
@@ -86,82 +86,23 @@ class TestDatabaseStore:
                 "files",
                 "metadata",
                 "pending_relationships",
-                "schema_migrations",
                 "symbol_references",
                 "symbols",
             ]
             # sqlite_sequence is auto-created for AUTOINCREMENT columns
             assert all(t in tables for t in expected_tables)
 
-    def test_schema_migration_from_v4_does_not_crash(self, temp_db):
-        """S9-001: initialize_schema() on a v4 DB (symbols lacks mtime) must not crash.
-
-        Simulates upgrading from Sprint 8 to Sprint 9: the symbols table exists
-        but has no mtime column, and metadata has schema_version = 4.
-        CREATE_INDEXES includes idx_symbols_mtime; if it runs before the ALTER TABLE
-        the index creation fails with 'no such column: mtime'.
-        """
-        import sqlite3 as _sqlite3
+    def test_index_from_a_different_version_is_rejected_not_migrated(self, temp_db):
         db_path, index_root = temp_db
+        with DatabaseStore(db_path, index_root) as store:
+            store.initialize_schema()
+            store.initialize_schema()  # the current version opens as often as needed
+            store.set_metadata("schema_version", str(SCHEMA_VERSION - 1))
 
-        # Bootstrap a v4 DB manually (symbols without mtime, metadata at version 4)
-        conn = _sqlite3.connect(db_path)
-        conn.execute("""
-            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)
-        """)
-        conn.execute("""
-            CREATE TABLE schema_migrations (
-                version INTEGER PRIMARY KEY, applied_at REAL NOT NULL, description TEXT
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE files (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                path TEXT UNIQUE NOT NULL, language TEXT, size_bytes INTEGER,
-                mtime REAL, indexed_at REAL, parsed BOOLEAN DEFAULT 0,
-                oversized BOOLEAN DEFAULT 0
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE symbols (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol_name TEXT NOT NULL, symbol_type TEXT NOT NULL,
-                file_path TEXT NOT NULL, line_number INTEGER NOT NULL,
-                byte_offset INTEGER, byte_length INTEGER,
-                qualified_name TEXT NOT NULL, parent_name TEXT
-                -- NOTE: no mtime column — this is the v4 schema
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE symbol_references (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                from_symbol_id INTEGER NOT NULL, to_symbol_id INTEGER NOT NULL,
-                reference_type TEXT NOT NULL, line_number INTEGER
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE pending_relationships (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                source_id INTEGER NOT NULL, target_name TEXT NOT NULL, rel_type TEXT NOT NULL
-            )
-        """)
-        conn.execute("INSERT INTO metadata VALUES ('schema_version', '4')")
-        conn.execute("INSERT INTO metadata VALUES ('index_root', ?)", (index_root,))
-        conn.commit()
-        conn.close()
-
-        # This must not raise — the migration should add mtime before the index is created
-        store = DatabaseStore(db_path, index_root)
-        with store:
-            store.initialize_schema()  # Must not crash with 'no such column: mtime'
-            # Verify mtime column was added
-            cols = {
-                row[1]
-                for row in store.conn.execute("PRAGMA table_info(symbols)")
-            }
-            assert 'mtime' in cols, "symbols.mtime column missing after migration"
-            # Verify version updated
-            assert store.get_metadata("schema_version") == str(SCHEMA_VERSION)
+        with DatabaseStore(db_path, index_root) as store:
+            with pytest.raises(IndexVersionError, match="delete .via/index.db and run `via index .`"):
+                store.initialize_schema()
+            assert store.get_metadata("schema_version") == str(SCHEMA_VERSION - 1)
 
     def test_insert_and_get_file(self, db_store):
         """Test file insertion and retrieval."""
@@ -187,11 +128,6 @@ class TestDatabaseStore:
         assert file_record["size_bytes"] == 1024
         assert file_record["parsed"] == 1
 
-        # Get by ID
-        file_record2 = db_store.get_file_by_id(file_id)
-        assert file_record2 is not None
-        assert file_record2["id"] == file_id
-
     def test_update_file(self, db_store):
         """Test file update."""
         test_path = os.path.join(db_store.index_root, "test.py")
@@ -201,28 +137,18 @@ class TestDatabaseStore:
         # Update
         db_store.update_file(file_id, language="python", parsed=True)
 
-        file_record = db_store.get_file_by_id(file_id)
+        file_record = db_store.get_file_by_path(test_path)
         assert file_record["language"] == "python"
         assert file_record["parsed"] == 1
 
-    def test_delete_file(self, db_store):
+    def test_delete_file_completely(self, db_store):
         """Test file deletion."""
-        test_path = os.path.join(db_store.index_root, "test.py")
-
-        file_id = db_store.insert_file(path=test_path)
-        assert db_store.get_file_by_id(file_id) is not None
-
-        db_store.delete_file(file_id)
-        assert db_store.get_file_by_id(file_id) is None
-
-    def test_delete_file_by_path(self, db_store):
-        """Test file deletion by path."""
         test_path = os.path.join(db_store.index_root, "test.py")
 
         db_store.insert_file(path=test_path)
         assert db_store.get_file_by_path(test_path) is not None
 
-        db_store.delete_file_by_path(test_path)
+        db_store.delete_file_completely(test_path)
         assert db_store.get_file_by_path(test_path) is None
 
     def test_get_all_files(self, db_store):
@@ -245,20 +171,20 @@ class TestDatabaseStore:
         test_path = os.path.join(db_store.index_root, "test.py")
 
         db_store.begin_transaction()
-        file_id = db_store.insert_file(path=test_path)
+        db_store.insert_file(path=test_path)
         db_store.commit_transaction()
 
-        assert db_store.get_file_by_id(file_id) is not None
+        assert db_store.get_file_by_path(test_path) is not None
 
     def test_transaction_rollback(self, db_store):
         """Test transaction rollback."""
         test_path = os.path.join(db_store.index_root, "test.py")
 
         db_store.begin_transaction()
-        file_id = db_store.insert_file(path=test_path)
+        db_store.insert_file(path=test_path)
         db_store.rollback_transaction()
 
-        assert db_store.get_file_by_id(file_id) is None
+        assert db_store.get_file_by_path(test_path) is None
 
     def test_relative_path_conversion(self, db_store):
         """Test relative path conversion."""
@@ -266,13 +192,10 @@ class TestDatabaseStore:
         nested_path = os.path.join(db_store.index_root, "subdir", "test.py")
 
         file_id = db_store.insert_file(path=nested_path)
-        file_record = db_store.get_file_by_id(file_id)
+        file_record = db_store.get_file_by_path(nested_path)
 
         assert file_record["path"] == os.path.join("subdir", "test.py")
-
-        # Verify we can retrieve by absolute path
-        file_record2 = db_store.get_file_by_path(nested_path)
-        assert file_record2["id"] == file_id
+        assert file_record["id"] == file_id
 
 
 class TestQueryRelationshipsStale:

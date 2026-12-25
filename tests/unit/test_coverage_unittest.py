@@ -150,16 +150,13 @@ def test_pytest_run_gets_one_group_row_and_members_never_hold_its_lines(tmp_path
     assert cov.import_contexts(str(root), str(data), junit_path=str(root / 'junit.xml')) == EXIT_SUCCESS
     assert 'no measurable run' not in capsys.readouterr().out
     with DatabaseStore(str(root / '.via' / 'index.db'), str(root)) as store:
-        payload = build_unified_quality_data(store, str(data), update_history=False)
+        payload = build_unified_quality_data(store, str(data))
     rows = {t['test_id'].split('::', 2)[-1]: t for t in payload['tests']}
     group, a, b = rows['[shared run]'], rows['test_a'], rows['test_b']
     assert (group['cov'], group['dur'], a['cov']) == (1, 0, 0)
     assert 'LedgerTests::[shared run]' in a['shared_fixture'] and a['shared_fixture'].startswith('shared run')
     assert b['cov'] == 1 and not b['shared_fixture']  # b keeps only what it ran itself
-    assert sum(f['tests'] for f in payload['files']) == 2  # the group row is not a test in any rollup
-    with DatabaseStore(str(root / '.via' / 'index.db'), str(root)) as store:
-        projected = build_unified_quality_data(store, str(data), update_history=False, legacy_metrics=False)
-    assert projected['kpis']['total_tests'] == 2  # nor in the total of tests
+    assert payload['kpis']['total_tests'] == 2  # the group row is not a test in any total
 
 
 def test_a_group_row_never_overwrites_an_existing_run_with_its_id():

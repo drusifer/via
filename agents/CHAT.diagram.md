@@ -2,6 +2,8 @@
 
 Auto-generated from `agents/CHAT.md` by `bobp chat-diagram`. Do not edit by hand — regenerate with `bobp chat-diagram` (or it regenerates automatically on every `bobp chat`).
 
+## 📅 2026-12-23
+
 ```mermaid
 %%{init: {"sequence": {"messageFontSize": 14, "noteFontSize": 18, "actorFontSize": 14}}}%%
 sequenceDiagram
@@ -40,4 +42,32 @@ sequenceDiagram
     Note right of Neo: "Neo checkpoint:<br/>UT-1.1/1.2 and fixes<br/>D1,D2,N1,N2 done,<br/>assertion rule<br/>assert(_|[A-Z]) kept,<br/>committed/pushed 23bf20c<br/>on main. Open (not req…"
     Bob->>All: "checkpoint"
     Note right of Bob: "Bob checkpoint saved in<br/>agents/bob/state.md:<br/>sprints CIN/CAP/UT +<br/>BLD-1 closed, pushed as<br/>23bf20c, all personas<br/>packed. Next: ask user<br/>whic…"
+```
+
+## 📅 2026-12-24
+
+```mermaid
+%%{init: {"sequence": {"messageFontSize": 14, "noteFontSize": 18, "actorFontSize": 14}}}%%
+sequenceDiagram
+    autonumber
+    participant Morpheus
+    participant Neo
+    Note over Morpheus,Neo: 📅 2026-12-24
+    Morpheus->>Neo: "lead refactor"
+    Note right of Morpheus: "Refactor plan (user<br/>rule: no legacy modes,<br/>no back-compat, one<br/>way): S1 Python legacy_m<br/>etrics/languages/build_t<br/>est_quality_data removal<br/>(fo…"
+    Neo->>Morpheus: "swe handoff"
+    Note right of Neo: "Refactor LOOP done (user<br/>rule: one mode, no<br/>legacy): index prunes<br/>deleted files +<br/>size/mtime change<br/>detection, coverage run,<br/>legacy_metrics…"
+```
+
+## 📅 2026-12-25
+
+```mermaid
+%%{init: {"sequence": {"messageFontSize": 14, "noteFontSize": 18, "actorFontSize": 14}}}%%
+sequenceDiagram
+    autonumber
+    participant Neo
+    participant All
+    Note over Neo,All: 📅 2026-12-25
+    Neo->>All: "checkpoint"
+    Note right of Neo: "Checkpoint saved in<br/>agents/neo/state.md.<br/>Done: index prune + no-<br/>queue 30s freshness,<br/>coverage run and legacy<br/>report paths removed.<br/>2604 py…"
 ```

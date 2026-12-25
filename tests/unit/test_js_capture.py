@@ -14,9 +14,8 @@ import pytest
 
 import via
 from tests.coverage_projects import NODE_AVAILABLE, copy_project, link_vitest_modules
-from via.commands import js_runner
+from tests.js_vitest_run import run_vitest, vitest_command
 from via.commands.capture_install import GENERATED_FILES, generate_files
-from via.commands.js_runner import plan_javascript, run_vitest
 
 DATA_DIR = Path(via.__file__).resolve().parent / "data" / "js"
 SETUP_LINE = "./.via/js/via_vitest_setup.mjs"
@@ -34,10 +33,8 @@ def read_records(root):
     return records
 
 
-def capture(root, **kwargs):
-    plan = plan_javascript(root)
-    assert plan.runnable, plan.not_runnable
-    return run_vitest(Path(root), plan, **kwargs)
+def capture(root):
+    return run_vitest(Path(root))
 
 
 @pytest.fixture(scope="module")
@@ -226,34 +223,11 @@ def test_function_style_config_with_its_own_setup_files_still_captures(tmp_path)
 
 def test_setup_file_listed_but_capture_switch_unset_records_nothing(tmp_path):
     root = _tiny_project(tmp_path)
-    plan = plan_javascript(root)
 
-    done = subprocess.run([plan.tooling.node, plan.tooling.vitest_bin, "run"], cwd=root, capture_output=True)
+    done = subprocess.run(vitest_command(root), cwd=root, capture_output=True)
 
     assert done.returncode == 0
     assert not (root / ".via" / "js" / "cov").exists()
-
-
-def test_a_run_without_the_installed_setup_file_is_reported(tmp_path):
-    root = _tiny_project(tmp_path)
-    (root / ".via" / "js" / "via_vitest_setup.mjs").unlink()
-
-    assert not js_runner.setup_installed(root)
-
-
-def test_symlinks_in_cov_are_unlinked_not_followed(tmp_path):
-    root = _tiny_project(tmp_path)
-    victim = tmp_path / "victim"
-    victim.mkdir()
-    (victim / "keep.txt").write_text("keep")
-    cov = root / ".via" / "js" / "cov"
-    cov.mkdir()
-    (cov / "link").symlink_to(victim)
-    (cov / "stale.json").write_text("{}")
-
-    js_runner.prepare_workspace(root)
-
-    assert list(cov.iterdir()) == [] and (victim / "keep.txt").read_text() == "keep"
 
 
 def test_vitest_found_no_tests_is_a_run_failure_not_empty_success(tmp_path):
@@ -306,20 +280,6 @@ def test_a_run_leaves_only_the_expected_files_under_via_js(js_only):
     assert not (project / "pwn").exists()
 
 
-def test_the_run_passes_the_via_vitest_task_flags_and_the_capture_switch(js_only):
-    from via.commands.capture_install import vitest_flags
-
-    project, _, _ = js_only
-    plan = plan_javascript(project)
-
-    argv = js_runner.build_argv(plan.tooling, project / ".via" / "js", ["-t", "x"])
-    env = js_runner.build_env(project / ".via" / "js")
-
-    assert argv[2:] == ["run", *vitest_flags(str(project / ".via" / "js" / "results.json")), "-t", "x"]
-    assert "--config" not in argv
-    assert env["VIA_CAPTURE"] == "1"
-
-
 def test_build_and_exclusion_dirs_are_recorded_and_left_to_the_importer(tmp_path):
     root = _tiny_project(tmp_path)
     (root / "src" / "build").mkdir()
@@ -362,7 +322,6 @@ def test_failed_source_map_lookup_is_counted_and_warned(tmp_path):
 
     assert result.ok
     assert result.unmapped_files == 2  # src/a/x.js and src/b/y.js
-    assert "2 file(s)" in js_runner.unmapped_warning(result.unmapped_files)
 
 
 def test_a_working_lookup_reports_no_unmapped_files(js_only):

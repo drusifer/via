@@ -18,7 +18,7 @@ VIA is a command-line tool for indexing and searching Python, JavaScript, TypeSc
 - **Full-Path Matching**: `-Q` flag enables path-based file queries (`via -mg 'via/core/*' -tF -Q`)
 - **Watch Mode**: Auto re-index on file changes (`via index . -w`)
 - **MCP Server**: Expose `via_query` and `via_ask` to Claude Code and other MCP clients via JSON-RPC 2.0
-- **Test Coverage & Quality Report**: `via coverage run` captures per-test coverage for pytest and Vitest in one HTML report, with optional Playwright results (see [Test Coverage Analysis](#test-coverage-analysis))
+- **Test Coverage & Quality Report**: `via coverage import-contexts` and `via coverage report` turn your own per-test coverage runs (pytest, Vitest) into one HTML report, with optional Playwright results (see [Test Coverage Analysis](#test-coverage-analysis))
 - **Streaming Architecture**: O(1) memory usage for large result sets
 - **Result Cap Warning**: Notifies when results hit `--limit` with total match count
 
@@ -30,8 +30,9 @@ pipx install via-index
 # or: uv tool install via-index
 # or: pip install via-index
 
-# Index current directory
+# Index current directory (re-run any time: it mirrors the files on disk)
 via index .
+# An index written by a different via version is rejected; delete .via/index.db and re-index.
 
 # Search
 via -mg '*' -tc                        # All classes (default limit: 10)
@@ -170,26 +171,25 @@ The server creates or refreshes the index on startup, auto-starts watch mode so 
 
 ## Test Coverage Analysis
 
-`via coverage run` indexes the project, runs pytest with per-test coverage, **runs vitest automatically** when the project has it, imports both into the index, and writes one self-contained HTML report (`coverage/via-test-quality-report.html`):
+VIA never runs your tests. You run them the way your project needs, with per-test coverage; VIA imports the output into the index and writes one self-contained HTML report (`coverage/via-test-quality-report.html`):
 
 ```bash
-via coverage run                          # Python and (if found) JavaScript, sources auto-detected
-via coverage run -- -v tests/             # arguments after -- go to pytest only
-via coverage run --no-js                  # skip Vitest;  --no-python skips pytest
-via coverage run --playwright             # add Playwright outcomes to the same table
-via coverage run --playwright-js          # add outcomes and the VIA Chromium JavaScript pilot
-via coverage run --source . --js-source . # measure the whole project (the v0.2.0 behavior)
+via install                                                        # once: the Vitest capture files and Taskfile include
+pytest --cov=<pkg> --cov-branch --cov-context=test --junitxml=junit.xml
+task via:vitest                                                    # JavaScript, if the project has Vitest
+via coverage import-contexts .coverage --junit junit.xml           # imports Python, Vitest and Playwright data it finds
+via coverage report                                                # re-indexes first, then writes the report
 ```
 
-- **`--source auto` is the default** (v0.2.0 measured the whole project). via picks the real source packages and directories and omits tests, `.venv`, `node_modules`, hidden and build directories; it prints what it chose. A project-local vendor directory is not on that omit list: it is left out only when auto narrows to real source roots, and stays measured under `--source .` and in the whole-project fallback. `--source PKG` replaces detection for Python only, `--js-source DIR` for JavaScript only, and `--source .` / `--js-source .` measure the whole project for that language.
-- **JavaScript is optional.** The Python side needs `pip install "via-index[coverage]"` (pytest and pytest-cov). Vitest support needs Node.js on `PATH` and Vitest 4 or newer installed in the project (`npm install`); no coverage provider package is needed. If they are missing via prints the cause and the fix and continues with Python.
-- **Playwright is opt-in.** With Linux, the project's local Playwright, and installed Chromium, add browser outcomes to the same test table as pytest and Vitest. The report also exposes reviewed requirement assertions and asserted DOM coverage for the indexed templates. See the [workflow and pilot limits](docs/specs/test_coverage.md#adding-playwright-to-the-report).
-- **Coverage shares one source selection.** The Runner, Source language, and Source scope controls drive the symbol tally, Test Pyramid, duration chart, audit, and like-for-like run comparisons. Switch Target in the same Coverage section to inspect DOM or requirement evidence and follow links to the shared test table. [Reading the Coverage section](docs/specs/test_coverage.md#reading-the-coverage-section)
-- **JS auto scope skips tooling and output.** A top-level `agents/`, hidden agent folders, via's Vitest harness and test/coverage output directories are omitted; `scripts/` and `src/agents/` remain eligible. `--js-source DIR` explicitly includes otherwise omitted source within those roots, except `.git`, `.via`, `node_modules` and test-named files. JS report counts follow the run's roots. Include-derived roots retain auto exclusions; use `--js-source agents` to measure real source there. See [source scope details](docs/specs/test_coverage.md#choosing-what-is-measured---source-and---js-source).
+- **The report always reads a current index.** `via coverage report` (like `via index`) first removes files that were deleted or excluded and re-parses files whose size or modification time changed.
+- **JavaScript is optional.** The Python side needs `pip install "via-index[coverage]"` (pytest and pytest-cov). Vitest support needs Node.js and Vitest 4 or newer in the project, with the setup file `via install` writes listed once in `setupFiles`; no coverage provider package is needed. `import-contexts` says what is missing.
+- **Playwright results import too.** Write a JSON report to `.via/js/playwright.json` (`task via:playwright`) and `import-contexts` adds browser outcomes to the same test table as pytest and Vitest. See [importing Playwright results](docs/specs/test_coverage.md#adding-playwright-to-the-report).
+- **Coverage shares one source selection.** The Runner, Source language, and Source scope controls drive the symbol tally, Test Pyramid, duration chart, audit, and like-for-like run comparisons. [Reading the Coverage section](docs/specs/test_coverage.md#reading-the-coverage-section)
+- **JS auto scope skips tooling and output.** A top-level `agents/`, hidden agent folders, via's Vitest harness and test/coverage output directories are omitted; `scripts/` and `src/agents/` remain eligible. See [source scope details](docs/specs/test_coverage.md#choosing-what-is-measured).
 - **JS module patterns count as symbols.** IIFE/UMD and revealing modules, assigned function expressions, object-literal methods, export assignments and one level of functions nested inside IIFE/UMD modules are recognized. Existing indexes refresh JS symbols once after upgrade. See [supported shapes and limits](docs/specs/test_coverage.md#which-javascript-symbols-count).
 - The report flags false-green tests for both languages, including the JavaScript-only `NO MATCHER` (an `expect(...)` with no matcher) and `NOT-THROW ONLY` (every assertion is `.not.toThrow()`), and lists `Parse warnings` for files that did not parse.
 
-**Trust model.** `via coverage run` executes the project's tests and runner setup with your inherited environment. An explicit Playwright run launches the project's configured web server. Run it only in projects whose code you trust. VIA treats runner output and `.via/` and `.coverage*` artifacts as untrusted input. `index`, `query`, `serve`, `import-contexts` and `report` never launch the test runners.
+**Trust model.** VIA never launches your test runners; only your own test runs execute project code. VIA treats runner output and `.via/` and `.coverage*` artifacts as untrusted input.
 
 Full reference: [Test Coverage & Quality Visualization](docs/specs/test_coverage.md).
 
@@ -380,7 +380,7 @@ via/
 - Pygments (for syntax highlighting)
 - watchdog (for watch mode)
 - mcp>=2.0 (for MCP server mode)
-- Optional, for `via coverage run`: `pytest` and `pytest-cov` (`pip install "via-index[coverage]"`); for JavaScript, Node.js plus Vitest 4+ installed in the project
+- Optional, for per-test coverage: `pytest` and `pytest-cov` (`pip install "via-index[coverage]"`); for JavaScript, Node.js plus Vitest 4+ installed in the project
 
 ## License
 

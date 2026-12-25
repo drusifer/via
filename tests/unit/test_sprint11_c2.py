@@ -2,11 +2,10 @@
 
 TLDR:
     Verifies JavaScriptParser extracts correct FunctionEntity, ClassEntity,
-    ImportEntity, and GlobalEntity from JS and TS fixtures. Also tests schema
-    migration v6 adds language and symbol_subtype columns to an existing DB.
+    ImportEntity, and GlobalEntity from JS and TS fixtures. Also tests the schema
+    carries the language and symbol_subtype columns.
 """
 
-import sqlite3
 import tempfile
 
 import pytest
@@ -258,10 +257,10 @@ class TestPartialParse:
 
 
 # ---------------------------------------------------------------------------
-# S11-2: Schema migration v6 — language + symbol_subtype columns
+# S11-2: language + symbol_subtype columns
 # ---------------------------------------------------------------------------
 
-class TestSchemaMigrationV6:
+class TestSymbolLanguageColumns:
 
     def test_fresh_db_has_language_column(self, tmp_path):
         from via.db.store import DatabaseStore
@@ -272,62 +271,6 @@ class TestSchemaMigrationV6:
         cols = {row[1] for row in store.conn.execute("PRAGMA table_info(symbols)")}
         assert 'language' in cols
         assert 'symbol_subtype' in cols
-        store.close()
-
-    def test_existing_db_migrates_to_v6(self, tmp_path):
-        """A v5 DB without language/symbol_subtype gets both columns added."""
-        db_path = str(tmp_path / 'index.db')
-
-        # Build a v5 DB manually (full files table, symbols without language/symbol_subtype)
-        conn = sqlite3.connect(db_path)
-        conn.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-        conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at REAL NOT NULL, description TEXT)")
-        conn.execute("""CREATE TABLE files (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            path TEXT UNIQUE NOT NULL, language TEXT,
-            size_bytes INTEGER, mtime REAL, indexed_at REAL,
-            parsed BOOLEAN DEFAULT 0, oversized BOOLEAN DEFAULT 0
-        )""")
-        conn.execute("""CREATE TABLE symbols (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            symbol_name TEXT NOT NULL, symbol_type TEXT NOT NULL,
-            file_path TEXT NOT NULL, line_number INTEGER NOT NULL,
-            byte_offset INTEGER, byte_length INTEGER,
-            qualified_name TEXT NOT NULL, parent_name TEXT, mtime REAL
-        )""")
-        conn.execute("""CREATE TABLE symbol_references (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            from_symbol_id INTEGER NOT NULL, to_symbol_id INTEGER NOT NULL,
-            reference_type TEXT NOT NULL, line_number INTEGER,
-            FOREIGN KEY (from_symbol_id) REFERENCES symbols(id) ON DELETE CASCADE,
-            FOREIGN KEY (to_symbol_id) REFERENCES symbols(id) ON DELETE CASCADE
-        )""")
-        conn.execute("""CREATE TABLE pending_relationships (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source_id INTEGER NOT NULL, target_name TEXT NOT NULL, rel_type TEXT NOT NULL,
-            FOREIGN KEY (source_id) REFERENCES symbols(id) ON DELETE CASCADE
-        )""")
-        conn.execute("""CREATE TABLE line_offsets (
-            file_id INTEGER NOT NULL, line_number INTEGER NOT NULL,
-            byte_offset INTEGER NOT NULL, byte_length INTEGER NOT NULL,
-            PRIMARY KEY (file_id, line_number)
-        )""")
-        conn.execute("INSERT INTO metadata VALUES ('schema_version', '5')")
-        conn.commit()
-        conn.close()
-
-        from via.db.store import DatabaseStore
-        store = DatabaseStore(db_path, str(tmp_path))
-        store.connect()
-        store.initialize_schema()
-
-        cols = {row[1] for row in store.conn.execute("PRAGMA table_info(symbols)")}
-        assert 'language' in cols, "language column missing after v6 migration"
-        assert 'symbol_subtype' in cols, "symbol_subtype column missing after v6 migration"
-
-        from via.db.schema import SCHEMA_VERSION
-        version = store.get_metadata("schema_version")
-        assert version == str(SCHEMA_VERSION)
         store.close()
 
     def test_language_populated_on_insert(self, tmp_path):

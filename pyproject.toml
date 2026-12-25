@@ -38,10 +38,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# `via coverage run` needs this extra (pytest + pytest-cov). JavaScript is optional and is
-# not a Python dependency: `via coverage run` also analyses Vitest tests when Node.js is on
-# PATH and the project has Vitest 4+ installed locally (`npm install`). If either is missing
-# it prints the cause and the fix, and continues with Python only.
+# Per-test coverage for the report needs this extra (pytest + pytest-cov). JavaScript is
+# optional and is not a Python dependency: Vitest tests are analysed when the project runs
+# them with via's setup file (Node.js plus Vitest 4+ installed locally); `via coverage
+# import-contexts` says what is missing.
 coverage = [
     "pytest>=9.0.3",
     "pytest-cov>=4.0.0",

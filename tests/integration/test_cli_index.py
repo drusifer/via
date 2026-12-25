@@ -21,6 +21,7 @@ License: GPL-3.0
 
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -67,7 +68,7 @@ GREETING = "Welcome"
         monkeypatch.chdir(temp_project)
 
         result = subprocess.run(
-            ['via', 'index'],
+            [sys.executable, '-m', 'via','index'],
             capture_output=True,
             text=True
         )
@@ -87,7 +88,7 @@ GREETING = "Welcome"
     def test_index_specific_directory(self, temp_project):
         """Test `via index <directory>`."""
         result = subprocess.run(
-            ['via', 'index', str(temp_project)],
+            [sys.executable, '-m', 'via','index', str(temp_project)],
             capture_output=True,
             text=True
         )
@@ -96,42 +97,57 @@ GREETING = "Welcome"
         assert "INDEXING COMPLETE" in result.stdout
         assert "Files indexed:           1" in result.stdout
 
+    def test_index_while_another_run_holds_the_lock_exits_zero_without_waiting(self, temp_project):
+        """A locked database is not an error and nothing queues behind it."""
+        import time
+
+        db_path = temp_project / ".via" / "index.db"
+        db_path.parent.mkdir(exist_ok=True)
+        holder = DatabaseStore(str(db_path), str(temp_project))
+        holder.connect()
+        holder.initialize_schema()
+        holder.begin_transaction(immediate=True)  # another via index is running
+
+        started = time.monotonic()
+        result = subprocess.run(
+            [sys.executable, '-m', 'via', 'index', str(temp_project)],
+            capture_output=True,
+            text=True
+        )
+        elapsed = time.monotonic() - started
+        holder.rollback_transaction()
+        holder.close()
+
+        assert result.returncode == EXIT_SUCCESS
+        assert "Index is already fresh" in result.stdout
+        assert elapsed < 4.0  # no 5 s busy wait
+
     def test_index_with_force(self, temp_project):
         """Test `via index --force` re-indexes all files."""
         # First index
         result1 = subprocess.run(
-            ['via', 'index', str(temp_project)],
+            [sys.executable, '-m', 'via','index', str(temp_project)],
             capture_output=True,
             text=True
         )
         assert result1.returncode == EXIT_SUCCESS
         assert "Files indexed:           1" in result1.stdout
 
-        # Second index without force (should skip)
+        # --force re-indexes everything, even right after a run
         result2 = subprocess.run(
-            ['via', 'index', str(temp_project)],
+            [sys.executable, '-m', 'via','index', '--force', str(temp_project)],
             capture_output=True,
             text=True
         )
         assert result2.returncode == EXIT_SUCCESS
-        assert "Files skipped:           1" in result2.stdout
-        assert "Files indexed:           0" in result2.stdout
-
-        # Third index with --force (should re-index)
-        result3 = subprocess.run(
-            ['via', 'index', '--force', str(temp_project)],
-            capture_output=True,
-            text=True
-        )
-        assert result3.returncode == EXIT_SUCCESS
-        assert "Files indexed:           1" in result3.stdout
+        assert "Files indexed:           1" in result2.stdout
 
     def test_index_with_custom_db(self, temp_project, tmp_path):
         """Test `via index --db <path>`."""
         custom_db = tmp_path / "custom.db"
 
         result = subprocess.run(
-            ['via', 'index', '--db', str(custom_db), str(temp_project)],
+            [sys.executable, '-m', 'via','index', '--db', str(custom_db), str(temp_project)],
             capture_output=True,
             text=True
         )
@@ -147,7 +163,7 @@ GREETING = "Welcome"
     def test_index_with_verbosity(self, temp_project):
         """Test `via -vvv index` shows verbose output."""
         result = subprocess.run(
-            ['via', '-vvv', 'index', str(temp_project)],
+            [sys.executable, '-m', 'via','-vvv', 'index', str(temp_project)],
             capture_output=True,
             text=True
         )
@@ -162,7 +178,7 @@ GREETING = "Welcome"
         assert not via_dir.exists()
 
         result = subprocess.run(
-            ['via', 'index', str(temp_project)],
+            [sys.executable, '-m', 'via','index', str(temp_project)],
             capture_output=True,
             text=True
         )
@@ -174,7 +190,7 @@ GREETING = "Welcome"
     def test_index_database_contents(self, temp_project):
         """Test that database contains correct data."""
         result = subprocess.run(
-            ['via', 'index', str(temp_project)],
+            [sys.executable, '-m', 'via','index', str(temp_project)],
             capture_output=True,
             text=True
         )
@@ -219,7 +235,7 @@ GREETING = "Welcome"
         empty_dir.mkdir()
 
         result = subprocess.run(
-            ['via', 'index', str(empty_dir)],
+            [sys.executable, '-m', 'via','index', str(empty_dir)],
             capture_output=True,
             text=True
         )
@@ -236,7 +252,7 @@ GREETING = "Welcome"
         (no_py_dir / "readme.txt").write_text("Not Python")
 
         result = subprocess.run(
-            ['via', 'index', str(no_py_dir)],
+            [sys.executable, '-m', 'via','index', str(no_py_dir)],
             capture_output=True,
             text=True
         )

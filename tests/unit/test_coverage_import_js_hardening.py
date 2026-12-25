@@ -10,8 +10,6 @@ import coverage
 import pytest
 
 import via.db.store as store_module
-from tests.coverage_projects import NODE_AVAILABLE, link_vitest_modules
-from tests.plugin_state import swapped_test_runs
 from tests.unit.test_coverage_import_js import (
     SRC,
     _python_import,
@@ -25,19 +23,14 @@ from tests.unit.test_coverage_import_js import (
     worker,
 )
 from tests.via_runner import run_via
-from via import pytest_plugin
 from via.commands import coverage as cov
 from via.commands import coverage_js_import as jsimp
-from via.commands.capture_install import generate_files
 from via.commands.coverage_js_import import import_js_contexts
-from via.commands.coverage_run import run_pipeline
 from via.commands.js_body_ranges import SAFETY_NET_NOTE, js_body_ranges
 from via.commands.test_languages import JavaScriptAdapter, PythonAdapter
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.untrusted_json import UntrustedJsonError
 from via.parsers.javascript_parser import JavaScriptParser
-
-needs_node = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
 
 
 def _raise_unicode(*args, **kwargs):
@@ -80,23 +73,6 @@ def test_a_lone_surrogate_in_a_results_json_title_is_dropped(project):
 
     assert import_js_contexts(str(project)) == EXIT_SUCCESS
     assert set(runs(project)) == {"tests/a.test.js::seen"}
-
-
-def test_a_lone_surrogate_key_in_python_test_runs_is_skipped_not_fatal(tmp_path, capsys):
-    src = tmp_path / "app.py"
-    src.write_text("def f():\n    return 1\n")
-    data = coverage.CoverageData(basename=str(tmp_path / ".coverage"))
-    data.set_context("tests/test_app.py::test_f")
-    data.add_lines({str(src): {2}})
-    data.write()
-    run_via(tmp_path, "index", ".")
-    good = {"status": "pass", "duration_seconds": 1, "last_run_at": "2026-01-01T00:00:00"}
-    (tmp_path / ".via" / "test_runs.json").write_text(json.dumps({"tests/test_app.py::test_f": good, "bad\ud800": good}))
-
-    assert cov.import_contexts(str(tmp_path), str(tmp_path / ".coverage")) == EXIT_SUCCESS
-
-    assert "1 test_runs.json entries ignored" in capsys.readouterr().out
-    assert set(runs(tmp_path, "python")) == {"tests/test_app.py::test_f"}
 
 
 def _locked(monkeypatch, project):
@@ -180,7 +156,7 @@ def test_a_file_swapped_for_a_symlink_after_validation_is_not_read(project, tmp_
     secret = outside / "secret.js"
     secret.write_text(SRC)
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-    real_build = cov.build_registry
+    real_build = jsimp.build_default_registry
     opened = []
     real_os_open, real_open = os.open, builtins.open
 
@@ -190,7 +166,7 @@ def test_a_file_swapped_for_a_symlink_after_validation_is_not_read(project, tmp_
         target.symlink_to(secret)
         return real_build()
 
-    monkeypatch.setattr(cov, "build_registry", swap_then_build)
+    monkeypatch.setattr(jsimp, "build_default_registry", swap_then_build)
     monkeypatch.setattr(os, "open", lambda p, *a, **k: (opened.append(str(p)), real_os_open(p, *a, **k))[1])
     monkeypatch.setattr(builtins, "open", lambda p, *a, **k: (opened.append(str(p)), real_open(p, *a, **k))[1])
 
@@ -202,7 +178,7 @@ def test_a_file_swapped_for_a_symlink_after_validation_is_not_read(project, tmp_
 
 def test_a_swap_to_a_fifo_or_oversized_file_does_not_hang_or_read(project, monkeypatch):
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-    real_build = cov.build_registry
+    real_build = jsimp.build_default_registry
 
     def swap_then_build():
         target = project / "src" / "math.js"
@@ -210,7 +186,7 @@ def test_a_swap_to_a_fifo_or_oversized_file_does_not_hang_or_read(project, monke
         os.mkfifo(target)
         return real_build()
 
-    monkeypatch.setattr(cov, "build_registry", swap_then_build)
+    monkeypatch.setattr(jsimp, "build_default_registry", swap_then_build)
 
     assert import_js_contexts(str(project)) == EXIT_SUCCESS
     assert edges(project) == []
@@ -231,14 +207,14 @@ def test_a_parent_directory_swapped_for_a_symlink_is_not_followed(project, tmp_p
     outside = tmp_path_factory.mktemp("swap_dir_outside")
     (outside / "math.js").write_text(SRC)
     put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-    real_build = cov.build_registry
+    real_build = jsimp.build_default_registry
 
     def swap_then_build():
         (project / "src").rename(project / "src_real")
         (project / "src").symlink_to(outside, target_is_directory=True)
         return real_build()
 
-    monkeypatch.setattr(cov, "build_registry", swap_then_build)
+    monkeypatch.setattr(jsimp, "build_default_registry", swap_then_build)
 
     import_js_contexts(str(project))
 
@@ -350,45 +326,6 @@ def test_a_near_cap_bundle_keeps_line_data_compact(project, monkeypatch, tmp_pat
     assert peak < 60 * 1024 * 1024
 
 
-# --- Morpheus 1: plugin statuses and per-entry skipping ---------------------------------------------
-
-@pytest.mark.parametrize("outcome", ["rerun", "xfailed", "weird", ""])
-def test_plugin_writes_only_known_statuses(outcome):
-    report = type("R", (), {"nodeid": "a.py::t", "duration": 0.1, "when": "call", "outcome": outcome})()
-
-    with swapped_test_runs() as runs_state:
-        pytest_plugin.pytest_runtest_logreport(report)
-
-    assert runs_state["a.py::t"]["status"] == "error"
-
-
-def test_the_real_plugin_state_is_untouched_by_that_test():
-    assert "a.py::t" not in pytest_plugin._TEST_RUNS
-
-
-def test_bad_python_run_entries_are_skipped_and_counted_not_the_whole_file(tmp_path, capsys):
-    src = tmp_path / "app.py"
-    src.write_text("def f():\n    return 1\n")
-    data = coverage.CoverageData(basename=str(tmp_path / ".coverage"))
-    data.set_context("tests/test_app.py::test_f")
-    data.add_lines({str(src): {2}})
-    data.write()
-    run_via(tmp_path, "index", ".")
-    good = {"status": "pass", "duration_seconds": 1, "last_run_at": "2026-01-01T00:00:00"}
-    (tmp_path / ".via" / "test_runs.json").write_text(json.dumps({
-        "tests/test_app.py::test_f": good,
-        "a.py::rerun": {**good, "status": "rerun"},
-        "a.py::neg": {**good, "duration_seconds": -1},
-        "a.py::notobj": 5,
-    }))
-
-    assert cov.import_contexts(str(tmp_path), str(tmp_path / ".coverage")) == EXIT_SUCCESS
-
-    out = capsys.readouterr().out
-    assert "3 test_runs.json entries ignored" in out
-    assert "Imported test run metadata: 1 tests" in out
-
-
 # --- Morpheus 2: the safety-net understatement is data ------------------------------------------------
 
 def test_the_javascript_adapter_exposes_the_safety_net_note_as_data():
@@ -465,109 +402,6 @@ def test_every_documented_symbol_kind_is_listed_in_the_note():
         assert any(kind in entry for entry in SAFETY_NET_NOTE["symbols"])
 
 
-# --- D1 end to end: expression-bodied arrows get edges --------------------------------------------------
-
-@needs_node
-def test_real_run_links_expression_bodied_arrows(tmp_path):
-    root = tmp_path / "app"
-    (root / "src").mkdir(parents=True)
-    (root / "tests").mkdir()
-    (root / "package.json").write_text(json.dumps({"type": "module", "devDependencies": {"vitest": "^5"}}))
-    (root / "vitest.config.js").write_text(
-        "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./.via/js/via_vitest_setup.mjs'] } };\n"
-    )
-    generate_files(str(root))
-    (root / "src" / "lib.js").write_text(
-        "export const $ = (id) => id + 1;\n"
-        "export const multi = (n) =>\n"
-        "  n * 2;\n"
-        "export const never = (n) => n;\n"
-    )
-    (root / "src" / "lib2.ts").write_text(
-        "export const multiExpr = (a: number) =>\n"
-        "  a *\n"
-        "  3;\n"
-    )
-    (root / "tests" / "lib.test.js").write_text(
-        "import { it } from 'vitest';\nimport { $, multi } from '../src/lib.js';\nimport { multiExpr } from '../src/lib2.ts';\n"
-        "it('a', () => { $(1); });\nit('b', () => { $(2); multi(1); });\nit('c', () => { $(3); });\nit('d', () => {});\nit('e', () => { multiExpr(2); });\n"
-    )
-    link_vitest_modules(root)
-
-    assert run_pipeline(str(root), no_python=True, output_path=str(tmp_path / "r.html")) == EXIT_SUCCESS
-
-    assert edges(root) == [
-        ("tests/lib.test.js::a", "$"),
-        ("tests/lib.test.js::b", "$"),
-        ("tests/lib.test.js::b", "multi"),
-        ("tests/lib.test.js::c", "$"),
-        ("tests/lib.test.js::e", "multiExpr"),
-    ]
-
-
-# --- Sprint 30 slice 6: a module-pattern file gets covered symbols from a real run -----------------------
-
-@needs_node
-def test_real_run_links_an_iife_module_that_used_to_have_no_symbols(tmp_path):
-    root = tmp_path / "app"
-    (root / "src").mkdir(parents=True)
-    (root / "tests").mkdir()
-    (root / "package.json").write_text(json.dumps({"type": "module", "devDependencies": {"vitest": "^5"}}))
-    (root / "vitest.config.js").write_text(
-        "export default { test: { include: ['tests/**/*.test.js'], setupFiles: ['./.via/js/via_vitest_setup.mjs'] } };\n"
-    )
-    generate_files(str(root))
-    (root / "src" / "mod.js").write_text(
-        "(function (root) {\n"
-        "  function used() {\n"
-        "    return 1;\n"
-        "  }\n"
-        "  function unused() {\n"
-        "    return 2;\n"
-        "  }\n"
-        "  const api = {\n"
-        "    go() {\n"
-        "      return used();\n"
-        "    },\n"
-        "  };\n"
-        "  root.modApi = api;\n"
-        "})(globalThis);\n"
-    )
-    (root / "tests" / "mod.test.js").write_text(
-        "import { it } from 'vitest';\nimport '../src/mod.js';\n"
-        "it('goes', () => { globalThis.modApi.go(); });\n"
-    )
-    link_vitest_modules(root)
-
-    assert run_pipeline(str(root), no_python=True, output_path=str(tmp_path / "r.html")) == EXIT_SUCCESS
-
-    covered = {symbol for _, symbol in edges(root)}
-    assert {"go", "used", "api"} <= covered  # was empty: the whole file used to have no symbols
-    assert "unused" not in covered
-
-
-# --- D4 and roots fail closed -------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("roots", [["../x"], ["src/math.js"], ["nope"], [5]])
-def test_bad_context_roots_exit_nonzero_and_keep_existing_edges(project, capsys, roots):
-    before = _seed(project)
-    put(project, [rec("t.test.js::new", {"src/math.js": [2]})], name="1-aa.json")
-
-    assert import_js_contexts(str(project), explicit_roots=roots) == EXIT_ERROR
-
-    out = capsys.readouterr().out
-    assert "the index is unchanged" in out
-    assert "Fix:" in out
-    assert snapshot(project) == before
-
-
-def test_a_partly_valid_set_of_context_roots_is_dropped_and_counted_but_runs(project, capsys):
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-
-    assert import_js_contexts(str(project), explicit_roots=["src", "../x"]) == EXIT_SUCCESS
-    assert "1 source root(s) ignored: invalid" in capsys.readouterr().out
-
-
 # --- nits ------------------------------------------------------------------------------------------------------------
 
 def test_abstract_class_methods_get_body_ranges(tmp_path):
@@ -578,7 +412,7 @@ def test_abstract_class_methods_get_body_ranges(tmp_path):
 
 
 def test_one_suffix_constant_is_shared():
-    from via.commands.source_roots import JS_SOURCE_SUFFIXES
+    from via.commands.exclusions import JS_SOURCE_SUFFIXES
 
     assert jsimp.SOURCE_SUFFIXES is JS_SOURCE_SUFFIXES
 
@@ -599,13 +433,6 @@ def test_the_efficiency_join_ignores_a_test_symbol_of_another_language(project):
         assert store.get_test_efficiency_data("python")[0]["covered_symbol_count"] == 0
 
 
-def test_the_wrapper_has_an_explicit_signature():
-    import inspect
-
-    params = inspect.signature(cov.import_js_contexts).parameters
-    assert list(params) == ["project_root", "explicit_roots", "whole_project"]
-
-
 def test_cli_help_says_where_the_javascript_scope_comes_from(project):
     result = run_via(project, "coverage", "import-contexts", "--help")
 
@@ -614,7 +441,7 @@ def test_cli_help_says_where_the_javascript_scope_comes_from(project):
 
 
 
-# --- Sprint 30: auto scope excludes agent folders and the harness; explicit roots bypass (ADR-30-2) ---------
+# --- scope: production source only, by the one shared predicate (ADR-30-2) --------------------------------
 
 def _write(root, rel):
     path = root / rel
@@ -622,59 +449,33 @@ def _write(root, rel):
     path.write_text("export function f() {\n  return 1;\n}\n")
 
 
-@pytest.mark.parametrize("rel,reason", [
-    ("agents/lib/x.js", "excluded directory"),
-    ("agents/x.js", "excluded directory"),
-    ("via/data/js/via_vitest_setup.mjs", "excluded directory"),
-    ("htmlcov/c.js", "excluded directory"),
-    ("playwright-report/a.js", "excluded directory"),
-    ("test-results/a.js", "excluded directory"),
-    ("storybook-static/a.js", "excluded directory"),
+@pytest.mark.parametrize("rel", [
+    "agents/lib/x.js", "agents/x.js", "via/data/js/via_vitest_setup.mjs", "htmlcov/c.js", "playwright-report/a.js",
+    "test-results/a.js", "storybook-static/a.js",
+    "src/node_modules/x.js", "src/.via/x.js", "src/.git/x.js", "src/a.test.js", "src/a.spec.ts",
 ])
-def test_auto_scope_rejects_agent_folders_harness_and_output_dirs(tmp_path, rel, reason):
+def test_the_importer_rejects_what_is_not_production_source(tmp_path, rel):
     _write(tmp_path, rel)
 
-    resolved, why = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel, None)
+    resolved, why = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel)
 
-    assert resolved is None and why == reason
+    assert resolved is None and why == "not production source"
 
 
-def test_auto_scope_keeps_a_nested_agents_folder_and_scripts(tmp_path):
+def test_the_importer_keeps_a_nested_agents_folder_and_scripts(tmp_path):
     for rel in ("src/agents/planner.js", "scripts/s.mjs"):
         _write(tmp_path, rel)
     root = os.path.realpath(tmp_path)
 
-    assert jsimp.resolve_covered_file(root, "src/agents/planner.js", None)[1] == "src/agents/planner.js"
-    assert jsimp.resolve_covered_file(root, "scripts/s.mjs", None)[1] == "scripts/s.mjs"
+    assert jsimp.resolve_covered_file(root, "src/agents/planner.js")[1] == "src/agents/planner.js"
+    assert jsimp.resolve_covered_file(root, "scripts/s.mjs")[1] == "scripts/s.mjs"
 
 
-@pytest.mark.parametrize("rel,roots", [
-    ("agents/lib/x.js", ["agents/lib"]),
-    ("via/data/js/via_vitest_setup.mjs", ["via/data/js"]),
-    ("htmlcov/c.js", ["htmlcov"]),
-])
-def test_explicit_roots_bypass_the_auto_exclusions(tmp_path, rel, roots):
-    _write(tmp_path, rel)
-
-    resolved, key = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel, roots)
-
-    assert resolved is not None and key == rel
-
-
-@pytest.mark.parametrize("rel", ["src/node_modules/x.js", "src/.via/x.js", "src/.git/x.js", "agents/a.test.js", "agents/a.spec.ts"])
-def test_hard_rules_hold_under_any_explicit_root(tmp_path, rel):
-    _write(tmp_path, rel)
-
-    resolved, why = jsimp.resolve_covered_file(os.path.realpath(tmp_path), rel, [rel.split('/')[0]])
-
-    assert resolved is None and why in ("excluded file", "excluded directory")
-
-
-def test_the_importer_uses_the_shared_auto_exclusion_predicate(tmp_path, monkeypatch):
+def test_the_importer_uses_the_shared_production_predicate(tmp_path, monkeypatch):
     _write(tmp_path, "src/a.js")
     seen = []
-    monkeypatch.setattr(jsimp, "is_js_auto_excluded", lambda rel: seen.append(rel) or False)
+    monkeypatch.setattr(jsimp, "is_js_production_path", lambda rel: seen.append(rel) or True)
 
-    resolved, key = jsimp.resolve_covered_file(os.path.realpath(tmp_path), "src/a.js", None)
+    resolved, key = jsimp.resolve_covered_file(os.path.realpath(tmp_path), "src/a.js")
 
     assert key == "src/a.js" and seen == ["src/a.js"]

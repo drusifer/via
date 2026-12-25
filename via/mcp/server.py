@@ -24,12 +24,7 @@ from mcp.server import MCPServer
 from via.core.constants import EXIT_SUCCESS
 from via.core.utils import strip_ansi
 from via.db.store import DatabaseStore
-from via.parsers.dart_parser import DartParser
-from via.parsers.html_parser import HTMLParser
-from via.parsers.javascript_parser import JavaScriptParser
-from via.parsers.markdown_parser import MarkdownParser
-from via.parsers.python_parser import PythonParser
-from via.parsers.registry import ParserRegistry
+from via.parsers.default_registry import build_default_registry
 from via.api import ViaRunner
 from via.mcp.schema import build_tool_schema
 from via.pipeline.errors import PipelineParseError, QueryError
@@ -47,16 +42,6 @@ _OUTPUT_TYPE_MAP = {
     '-oU': 'usage', '--output-usage': 'usage',
 }
 _OUTPUT_FLAGS = set(_OUTPUT_TYPE_MAP) | {'-oJ', '--output-json'}
-
-
-def _build_registry() -> ParserRegistry:
-    registry = ParserRegistry()
-    registry.register(PythonParser())
-    registry.register(MarkdownParser())
-    registry.register(JavaScriptParser())
-    registry.register(DartParser())
-    registry.register(HTMLParser())
-    return registry
 
 
 def _configure_mcp_logging() -> None:
@@ -209,7 +194,7 @@ def run_mcp_server(
     logger = logging.getLogger(__name__)
     logger.info("Starting MCP server for %s", root_dir)
 
-    registry = _build_registry()
+    registry = build_default_registry()
 
     # WatchService write connection — owns schema initialization/migration
     watch_store = DatabaseStore(db_path, root_dir)

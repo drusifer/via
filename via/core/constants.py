@@ -27,9 +27,6 @@ DEFAULT_INDEX_DIR = ".via"
 DEFAULT_DB_NAME = "index.db"
 DEFAULT_LOG_DIR = ".via/logs"
 
-# Database
-SCHEMA_VERSION = 1
-
 # Supported file extensions
 PYTHON_EXTENSIONS = {'.py', '.pyx', '.pyi'}
 MARKDOWN_EXTENSIONS = {'.md', '.markdown'}

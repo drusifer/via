@@ -1,6 +1,6 @@
 """Sprint 29 Phase 3 closeout: two invariants checked as fast unit tests.
 
-1. After the pytest plugin records a run and an import runs, `test_runs` has one
+1. After a JUnit report is imported with the coverage data, `test_runs` has one
    row per collected test (Python, JavaScript, and both together).
 2. The language-aware Python import yields the same `covered-by` edges as the
    pre-language (Python-only) behaviour, pinned here as a literal baseline.
@@ -8,14 +8,12 @@
 
 import json
 import sqlite3
-from types import SimpleNamespace
 
 import coverage
 import pytest
 
-from tests.plugin_state import swapped_test_runs
+from tests.junit_runs import write_junit
 from tests.via_runner import run_via
-from via import pytest_plugin
 from via.commands import coverage as cov
 from via.commands.coverage_js_import import import_js_contexts
 from via.core.constants import EXIT_SUCCESS
@@ -24,19 +22,15 @@ APP = "def alpha():\n    return 1\n\ndef beta():\n    return 2\n"
 T = "tests/test_app.py::"
 
 
-def _report(nodeid, when, outcome, duration=0.01):
-    return SimpleNamespace(nodeid=nodeid, when=when, outcome=outcome, duration=duration)
+_STATUS = {("passed", "passed"): "pass", ("passed", "failed"): "fail", ("skipped", None): "skip", ("failed", None): "error"}
 
 
 def _record(root, outcomes):
-    """Drive the real plugin hooks for *outcomes* ({nodeid: (setup, call)}) and write test_runs.json."""
-    with swapped_test_runs():
-        for nodeid, (setup, call) in outcomes.items():
-            pytest_plugin.pytest_runtest_logreport(_report(nodeid, "setup", setup))
-            if call is not None:
-                pytest_plugin.pytest_runtest_logreport(_report(nodeid, "call", call))
-            pytest_plugin.pytest_runtest_logreport(_report(nodeid, "teardown", "passed"))
-        pytest_plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(rootdir=str(root))), 0)
+    """Write the JUnit report a run of *outcomes* ({nodeid: (setup, call)}) produces."""
+    write_junit(root / "junit.xml", {
+        nodeid: {"status": _STATUS[outcome], "duration_seconds": 0.01, "last_run_at": "2026-01-01T00:00:00"}
+        for nodeid, outcome in outcomes.items()
+    })
 
 
 @pytest.fixture
@@ -145,24 +139,18 @@ BASELINE_EDGES = [
 CONTEXTS = {T + "test_a": {2}, T + "test_b": {5}, T + "test_ab": {2, 5}}
 
 
-def _py_import(root, **kwargs):
+def _py_import(root):
     run_via(root, "index", ".")
-    (root / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(root / "junit.xml", {
         t: {"status": "pass", "duration_seconds": 0.1, "last_run_at": "2026-01-01T00:00:00"} for t in CONTEXTS
-    }))
+    })
     data = _write_coverage(root, CONTEXTS)
-    assert cov.import_contexts(str(root), str(data), **kwargs) == EXIT_SUCCESS
+    assert cov.import_contexts(str(root), str(data)) == EXIT_SUCCESS
     return _covered_by(root)
 
 
 def test_python_covered_by_edges_match_the_python_only_baseline(project):
     assert _py_import(project) == BASELINE_EDGES
-
-
-def test_explicit_python_language_edges_are_identical_to_the_default(project):
-    default = _py_import(project)
-    explicit = _py_import(project, language="python")
-    assert explicit == default == BASELINE_EDGES
 
 
 def test_python_edges_are_unchanged_by_a_javascript_import(project):
@@ -204,9 +192,9 @@ def shapes_project(tmp_path):
 
 def _import_shapes(root, contexts):
     """contexts: test name -> {file name: lines}. Returns the covered-by edges as (test, symbol)."""
-    (root / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(root / "junit.xml", {
         T + t: {"status": "pass", "duration_seconds": 0.1, "last_run_at": "2026-01-01T00:00:00"} for t in contexts
-    }))
+    })
     data = root / ".coverage"
     cd = coverage.CoverageData(basename=str(data))
     for name, files in contexts.items():
@@ -247,78 +235,3 @@ def test_one_test_hitting_several_files_links_symbols_in_each(shapes_project):
     assert sorted(edges) == [("test_both", "gamma"), ("test_both", "top"), ("test_one", "gamma")]
 
 
-def _request(nodeid="a::t"):
-    return SimpleNamespace(node=SimpleNamespace(nodeid=nodeid))
-
-
-def test_the_autouse_guard_fires_when_a_test_clears_the_plugin_run_history():
-    """Drive the guard fixture by hand: it must pass untouched and fail on a clear or a replace."""
-    from tests.conftest import _guard_pytest_plugin_state
-
-    guard = _guard_pytest_plugin_state.__wrapped__
-    with swapped_test_runs({"a::t": {"status": "pass"}}):
-        untouched = guard(_request())
-        next(untouched)
-        with pytest.raises(StopIteration):
-            next(untouched)
-
-        cleared = guard(_request())
-        next(cleared)
-        pytest_plugin._TEST_RUNS.clear()
-        with pytest.raises(AssertionError, match="cleared"):
-            next(cleared)
-
-        pytest_plugin._TEST_RUNS["a::t"] = {"status": "pass"}
-        replaced = guard(_request())
-        next(replaced)
-        with swapped_test_runs({"a::t": {"status": "pass"}}):
-            with pytest.raises(AssertionError, match="replaced"):
-                next(replaced)
-
-
-def test_the_autouse_guard_fires_when_a_test_swaps_the_history_across_its_own_call_report():
-    """A passing test that left `status=None` behind would be written to test_runs.json as a false `error`."""
-    from tests.conftest import _guard_pytest_plugin_state
-
-    guard = _guard_pytest_plugin_state.__wrapped__
-    with swapped_test_runs({"a::t": {"duration": 0.0, "status": None}}):
-        stranded = guard(_request("a::t"))
-        next(stranded)
-        with pytest.raises(AssertionError, match="call report"):
-            next(stranded)
-
-    with swapped_test_runs({"a::t": {"duration": 0.0, "status": "pass"}}):
-        recorded = guard(_request("a::t"))
-        next(recorded)
-        with pytest.raises(StopIteration):
-            next(recorded)
-
-
-def test_a_test_swapping_the_history_with_the_helper_keeps_its_own_call_report_in_the_real_store(tmp_path):
-    """Replay pytest's phases for a test that swaps the history: only the helper leaves a `pass` row (not `error`)."""
-    def written_status(test_body, root):
-        with swapped_test_runs():  # stands in for the real store of the session being recorded
-            pytest_plugin.pytest_runtest_logreport(_report("t.py::a", "setup", "passed"))
-            fixture_teardown = test_body()
-            pytest_plugin.pytest_runtest_logreport(_report("t.py::a", "call", "passed"))
-            fixture_teardown()
-            pytest_plugin.pytest_runtest_logreport(_report("t.py::a", "teardown", "passed"))
-            pytest_plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(rootdir=str(root))), 0)
-        return json.loads((root / ".via" / "test_runs.json").read_text())["t.py::a"]["status"]
-
-    def helper_body():
-        with swapped_test_runs():  # body-scoped: already restored when the call report is logged
-            pass
-        return lambda: None
-
-    def monkeypatch_body():
-        real = pytest_plugin._TEST_RUNS
-        pytest_plugin._TEST_RUNS = {}  # monkeypatch.setattr undoes this only in fixture teardown, after the call report
-        def undo():
-            pytest_plugin._TEST_RUNS = real
-        return undo
-
-    (tmp_path / "helper").mkdir()
-    (tmp_path / "naive").mkdir()
-    assert written_status(helper_body, tmp_path / "helper") == "pass"
-    assert written_status(monkeypatch_body, tmp_path / "naive") == "error"

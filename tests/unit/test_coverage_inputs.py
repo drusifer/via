@@ -427,14 +427,14 @@ def test_cli_without_any_file_says_what_was_looked_for(proj):
     assert "no coverage file found; looked for .coverage, coverage.json" in result.stdout
 
 
-def test_managed_run_still_imports_outcomes_when_no_context_was_recorded(proj, capsys):
+def test_a_file_with_no_recorded_context_is_a_missing_input_and_imports_nothing(proj, capsys):
     _indexed(proj)
     (proj / "coverage.json").write_text(json.dumps({"files": {"m.py": {"executed_lines": [1]}}}))
     (proj / "junit.xml").write_text(JUNIT)
-    assert cov.import_contexts(str(proj), str(proj / "coverage.json"), require_contexts=False) == EXIT_SUCCESS
+    assert cov.import_contexts(str(proj), str(proj / "coverage.json")) == EXIT_ERROR
     with sqlite3.connect(proj / ".via" / "index.db") as db:
-        assert db.execute("SELECT count(*) FROM test_runs").fetchone()[0] == 4
-    assert "Missing:" not in capsys.readouterr().out
+        assert db.execute("SELECT count(*) FROM test_runs").fetchone()[0] == 0
+    assert "Missing:" in capsys.readouterr().out
 
 
 # --- CIN-3.1: guidance from index state (report and web share it) ---------------------------------

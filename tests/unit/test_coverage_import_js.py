@@ -1,32 +1,24 @@
-"""Task 3.2: `import_js_contexts` (C8 loader, C9a paths, C12 file names, C21 roots, ADR-29-5/-6/-7).
+"""Task 3.2: `import_js_contexts` (C8 loader, C9a paths, C12 file names, ADR-29-5/-6/-7).
 
-Worker artifacts are written by hand here; a real capture is exercised at the bottom (needs node).
+Worker artifacts are written by hand here; real captures are exercised in test_js_capture_to_import.py (needs node).
 """
 
 import builtins
 import io
 import json
 import os
-import re
 import sqlite3
 from pathlib import Path
 
 import coverage
 import pytest
 
-from tests.coverage_projects import NODE_AVAILABLE, link_vitest_modules
+from tests.junit_runs import write_junit
 from tests.via_runner import run_via
 from via.commands import coverage as cov
 from via.commands import coverage_js_import as jsimp
-from via.commands.coverage_js_import import (
-    check_coverage_path,
-    import_js_contexts,
-    resolve_import_roots,
-)
-from via.commands.coverage_run import run_pipeline
+from via.commands.coverage_js_import import check_coverage_path, import_js_contexts
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
-
-needs_node = pytest.mark.skipif(not NODE_AVAILABLE, reason="node or the repo's vitest is not available")
 
 SRC = (
     "export function add(a, b) {\n"      # 1 header
@@ -231,9 +223,9 @@ def _python_import(project, test_ids=("tests/test_p.py::test_a", "tests/test_p.p
         data_set.set_context(test_id)
         data_set.add_lines({str(src): {2}})
     data_set.write()
-    (project / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(project / "junit.xml", {
         t: {"status": "pass", "duration_seconds": 0.1, "last_run_at": "2026-01-01T00:00:00"} for t in test_ids
-    }))
+    })
     assert cov.import_contexts(str(project), str(data)) == EXIT_SUCCESS
 
 
@@ -554,128 +546,21 @@ def test_oversized_source_files_are_skipped_with_a_count(project, monkeypatch, c
     assert "1 coverage path(s) ignored" in capsys.readouterr().out
 
 
-# --- C21: roots ------------------------------------------------------------------------------------
+# --- scope: every production file the capture names is linked, wherever it lives ---------------------
 
-def test_line_sets_outside_the_validated_roots_yield_zero_edges(project):
+def test_every_production_file_in_the_capture_is_linked(project):
     (project / "lib").mkdir()
     (project / "lib" / "other.js").write_text(SRC)
     run_via(project, "index", ".")
     put(project, [rec("t.test.js::a", {"src/math.js": [2], "lib/other.js": [2]})])
 
-    import_js_contexts(str(project), explicit_roots=["src"])
+    import_js_contexts(str(project))
 
-    assert [(t, s) for t, s in edges(project)] == [("t.test.js::a", "add")]
-    assert {Path(p) for p in _edge_files(project)} == {project / "src" / "math.js"}
-
-
-def test_auto_mode_capture_is_pruned_by_the_importer_using_the_context_roots(project):
-    (project / "lib").mkdir()
-    (project / "lib" / "other.js").write_text(SRC)
-    run_via(project, "index", ".")
-    put(project, [rec("t.test.js::a", {"src/math.js": [2], "lib/other.js": [2]})])
-
-    import_js_contexts(str(project), explicit_roots=["lib"])
-    assert {Path(p).name for p in _edge_files(project)} == {"other.js"}
-
-    import_js_contexts(str(project), whole_project=True)
-    assert {str(Path(p).relative_to(project)) for p in _edge_files(project)} == {"src/math.js", "lib/other.js"}
-
-
-def _edge_files(project):
     with db(project) as conn:
-        return [r[0] for r in conn.execute(
+        files = {r[0] for r in conn.execute(
             "SELECT DISTINCT s.file_path FROM symbol_references r JOIN symbols s ON s.id = r.from_symbol_id "
-            "WHERE r.reference_type = 'covered-by'")]
-
-
-@pytest.mark.parametrize("roots", [
-    ["../x"], ["/etc"], ["a\\b"], ["src/../../x"], ["C:/x"], ["src\x00"], ["node_modules"], [""], [5], ["nope"],
-])
-def test_tampered_context_roots_with_no_valid_root_reject_the_import(project, capsys, roots):
-    put(project, [rec("t.test.js::a", {"src/math.js": [2]})])
-
-    assert import_js_contexts(str(project), explicit_roots=roots) == EXIT_ERROR
-
-    out = capsys.readouterr().out
-    assert "no usable source root in the run context" in out
-    assert edges(project) == []
-
-
-def test_a_symlinked_root_leading_outside_is_dropped(project, tmp_path_factory):
-    outside = tmp_path_factory.mktemp("outside_dir")
-    (project / "escape").symlink_to(outside, target_is_directory=True)
-
-    result = resolve_import_roots(str(project), explicit_roots=["escape", "src"])
-
-    assert result.roots == ["src"]
-    assert result.dropped == 1
-
-
-def test_a_lone_dot_means_the_whole_project(project):
-    assert resolve_import_roots(str(project), explicit_roots=["."]).roots is None
-    assert resolve_import_roots(str(project), explicit_roots=["src", "."]).roots == ["src"]  # only the lone form
-
-
-def test_valid_and_invalid_roots_mix(project):
-    result = resolve_import_roots(str(project), explicit_roots=["src", "../x", "tests"])
-    assert result.roots == ["src", "tests"]
-    assert result.dropped == 1
-
-
-def test_a_stale_roots_json_or_env_var_is_no_longer_read(project, monkeypatch):
-    (project / ".via" / "js" / "roots.json").write_text('{"coverage_include": ["src/**"]}')
-    monkeypatch.setenv("VIA_JS_ROOTS", '["tests"]')
-
-    assert resolve_import_roots(str(project)).roots is None
-
-
-# --- Python test_runs.json shares the loader -------------------------------------------------------
-
-PYTHON_BAD_RUNS = {
-    "not json": "nope",
-    "NaN": '{"a::b": {"status": "pass", "duration_seconds": NaN, "last_run_at": "t"}}',
-    "list": "[]",
-    "deep": "[" * 10_000,
-}
-
-
-@pytest.mark.parametrize("name", list(PYTHON_BAD_RUNS))
-def test_a_bad_python_test_runs_file_is_ignored_with_a_warning_and_edges_still_import(tmp_path, capsys, name):
-    src = tmp_path / "app.py"
-    src.write_text("def f():\n    return 1\n")
-    data = coverage.CoverageData(basename=str(tmp_path / ".coverage"))
-    data.set_context("tests/test_app.py::test_f")
-    data.add_lines({str(src): {2}})
-    data.write()
-    assert run_via(tmp_path, "index", ".").returncode == 0
-    (tmp_path / ".via" / "test_runs.json").write_text(PYTHON_BAD_RUNS[name])
-
-    assert cov.import_contexts(str(tmp_path), str(tmp_path / ".coverage")) == EXIT_SUCCESS
-
-    out = capsys.readouterr().out
-    assert "Warning: test_runs.json ignored:" in out
-    assert "Imported test run metadata: 0 tests" in out
-    with db(tmp_path) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM symbol_references WHERE reference_type='covered-by'").fetchone()[0] == 1
-
-
-def test_python_test_runs_json_symlink_is_not_followed(tmp_path, capsys):
-    src = tmp_path / "app.py"
-    src.write_text("def f():\n    return 1\n")
-    data = coverage.CoverageData(basename=str(tmp_path / ".coverage"))
-    data.set_context("tests/test_app.py::test_f")
-    data.add_lines({str(src): {2}})
-    data.write()
-    run_via(tmp_path, "index", ".")
-    real = tmp_path / "elsewhere.json"
-    real.write_text('{"a::b": {"status": "pass", "duration_seconds": 1, "last_run_at": "t"}}')
-    (tmp_path / ".via" / "test_runs.json").symlink_to(real)
-
-    cov.import_contexts(str(tmp_path), str(tmp_path / ".coverage"))
-
-    assert "symlinks are not followed" in capsys.readouterr().out
-    with db(tmp_path) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM test_runs").fetchone()[0] == 0
+            "WHERE r.reference_type = 'covered-by'")}
+    assert {str(Path(p).relative_to(project)) for p in files} == {"src/math.js", "lib/other.js"}
 
 
 # --- CLI ---------------------------------------------------------------------------------------------
@@ -697,71 +582,3 @@ def test_cli_default_language_is_still_python(project):
     assert "Missing: per-test coverage data" in result.stdout
     assert ".coverage not found" in result.stdout
 
-
-# --- real captures (node) -------------------------------------------------------------------------------
-
-JS_ONLY_EDGES = {
-    ("tests/math.test.ts::math > add > adds two numbers", "add"),
-    ("tests/math.test.ts::math > add > works", "add"),
-    ("tests/math.test.ts::math > add > works#2", "add"),
-    ("tests/math.test.ts::math > add > adds 1 and 1", "add"),
-    ("tests/math.test.ts::math > add > adds 2 and 3", "add"),
-    ("tests/math.test.ts::math > clamp > clamps below the lower bound", "clamp"),
-    ("tests/math.test.ts::math > clamp > deliberately fails", "clamp"),
-    ("tests/Greeting.test.tsx::Greeting > greets Ada", "Greeting"),
-    ("tests/Greeting.test.tsx::Greeting > greets Ada", "h"),
-    ("tests/Greeting.test.tsx::Greeting > greets Grace", "Greeting"),
-    ("tests/Greeting.test.tsx::Greeting > greets Grace", "h"),
-    ("tests/Greeting.test.tsx::Greeting > creates an element for the component", "h"),
-}
-
-
-@needs_node
-def test_real_js_only_run_imports_tests_edges_and_statuses(coverage_project, tmp_path, capsys):
-    project = coverage_project("js_only", link_node_modules=True)
-
-    assert run_pipeline(str(project), no_python=True, output_path=str(tmp_path / "r.html")) == EXIT_SUCCESS
-
-    assert set(edges(project)) == JS_ONLY_EDGES
-    statuses = runs(project)
-    assert len(statuses) == 11
-    assert statuses["tests/math.test.ts::math > clamp > deliberately fails"][0] == "fail"
-    assert statuses["tests/math.test.ts::math > clamp > clamps above the upper bound"][0] == "skip"
-    assert sorted(s for s, _ in statuses.values()).count("pass") == 9
-    assert "neverCalled" not in {s for _, s in edges(project)}
-
-
-@needs_node
-def test_real_mixed_run_keeps_python_data_intact(coverage_project, tmp_path, capsys):
-    project = coverage_project("mixed")
-    link_vitest_modules(project / "web")
-    out = tmp_path / "mixed.html"
-
-    rc = run_pipeline(str(project), output_path=str(out), pytest_args=["tests/", "-q"])
-
-    text = capsys.readouterr().out
-    assert rc == EXIT_SUCCESS
-    assert len([line for line in text.splitlines() if re.match(r"^\[\d+/\d+\]", line)]) == 6
-    assert "Imported JavaScript test run metadata: 11 tests" in text
-    assert "Note: some JavaScript tests failed" in text
-    assert list((project / ".via" / "js" / "cov").glob("*.json"))
-    assert out.exists()
-    py_runs, js_runs = runs(project, "python"), runs(project, "javascript")
-    assert py_runs
-    assert len(js_runs) == 11
-    assert all(".py::" in t for t in py_runs)
-    assert not any(".py::" in t for t in js_runs)
-    all_edges = edges(project)
-    assert {t for t, _ in all_edges if ".py::" in t}  # python edges present
-    js_edges = {(t, s) for t, s in all_edges if ".py::" not in t}
-    assert ("web/tests/math.test.ts::math > add > works", "add") in js_edges
-    assert {s for _, s in js_edges} == {"add", "clamp", "Greeting", "h"}
-    with db(project) as conn:
-        langs = dict(conn.execute("SELECT language, COUNT(*) FROM symbols WHERE symbol_type = 'test' GROUP BY language"))
-    assert langs.get("python", 0) > 0
-    assert langs.get("javascript", 0) > 0
-
-    # a second, JavaScript-less run (python only) must not touch the JavaScript rows
-    js_before = runs(project, "javascript")
-    assert run_pipeline(str(project), no_js=True, output_path=str(tmp_path / "m2.html"), pytest_args=["tests/", "-q"]) == EXIT_SUCCESS
-    assert runs(project, "javascript") == js_before

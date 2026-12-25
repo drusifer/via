@@ -130,7 +130,7 @@ flowchart LR
 ```
 
 ### Integration Relationships
-* **Indexing ↔ Querying (Shared Kernel via `DatabaseStore`):** Both contexts operate directly on `.via/index.db` through `DatabaseStore`. Indexing owns schema migrations (`SCHEMA_VERSION = 8`) and all structural writes; Querying reads via `match()`, `query_relationships()`, `query_negative_relationships()`, and `query_relationships_chained()`.
+* **Indexing ↔ Querying (Shared Kernel via `DatabaseStore`):** Both contexts operate directly on `.via/index.db` through `DatabaseStore`. Indexing owns the one current schema (`SCHEMA_VERSION` in `via/db/schema.py`; an index from another version is rejected, never migrated) and all structural writes; Querying reads via `match()`, `query_relationships()`, `query_negative_relationships()`, and `query_relationships_chained()`.
 * **Indexing → Presentation & MCP (In-Process Event Callback):** `WatchService` invokes `WebServer.notify_reindex(files_changed)` after each debounced re-index so `GET /api/status` reflects live watch activity.
 * **Test Quality ↔ Indexing (Conformist to `symbols` & `symbol_references`):** `via/commands/coverage.py` reuses `ParserRegistry` to map covered line numbers onto existing indexed `symbols` rows and writes synthetic `symbol_type='test'` nodes plus `covered-by` edges into `symbol_references`.
 * **Presentation & MCP → Querying (Open Host Service / Published Language):** CLI (`PipelineParser`), Web (`via/web/api/query.py`), MCP (`via_query`, `via_ask`), and Python callers (`ViaQueryBuilder`) all converge on `ViaRunner` / `PipelineExecutor` and `MatchRecord`.

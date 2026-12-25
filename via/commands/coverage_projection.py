@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from .coverage_inputs import SHARED_RUN
-from .coverage_metrics import classify_test
+from .coverage_metrics import classify_test, low_coverage_policy
 
 VERSION = 1
 DEFAULT_SELECTION = 'symbols|all|all|captured'
@@ -209,58 +209,8 @@ def build_projection(cases: list[dict], targets: list[dict], captures: dict[str,
                     source_targets=source_targets,
                 )
     return {'version': VERSION, 'targets': {'symbols': targets}, 'selections': choices,
-            'runners': list(captures), 'languages': languages,
+            'low_coverage': low_coverage_policy(), 'runners': list(captures), 'languages': languages,
             'sources': [{'id': key, 'label': label} for key, (label, _) in sources.items()]}
-
-
-@dataclass(frozen=True)
-class AssertionPolicy:
-    credited: str
-    blocked: frozenset[str] = frozenset()
-
-    def qualifies(self, observed: list[dict]) -> bool:
-        statuses = {item['status'] for item in observed}
-        return self.credited in statuses and not self.blocked.intersection(statuses)
-
-
-def add_assertion_facets(projection: dict, cases: list[dict], kind: str, sources: list[dict],
-                         policy: AssertionPolicy) -> None:
-    """Project an authored inventory through its assertion policy using shared identities."""
-    if not sources:
-        return
-    case_index = {(test['runner'], test['test_id']): i for i, test in enumerate(cases)}
-    options = projection.setdefault('facets', {})
-    options[kind] = [{'id': source['id'], 'label': source['label']} for source in sources]
-    targets = projection['targets'].setdefault(kind, [])
-    for source in sources:
-        by_key = {}
-        for item in source['targets']:
-            by_key[item['key']] = len(targets)
-            targets.append({**item, 'kind': kind, 'tests': []})
-        selected = set(by_key.values())
-        evidence = [{**entry, 'index': case_index.get((entry['runner'], entry.get('test_id'))),
-                     'target': by_key.get(entry['target'])} for entry in source['evidence']]
-        for runner in ('all', *projection['runners']):
-            chosen = [entry for entry in evidence if runner in ('all', entry['runner'])]
-            grouped = defaultdict(list)
-            for entry in chosen:
-                grouped[entry['target']].append(entry)
-            covered = {index for index in selected if policy.qualifies(grouped[index])}
-            applicable = source['all_runners_available'] if runner == 'all' else runner in source['available_runners']
-            applicable = applicable or source.get('available') and not selected
-            status = 'measured' if source['available'] and applicable else 'unavailable'
-            measured = selected if status == 'measured' else set()
-            indices = [i for i, case in enumerate(cases) if runner in ('all', case['runner'])]
-            selection = (runner, 'all', source['id'])
-            projection['selections']['|'.join((kind, *selection))] = {
-                **_measurement(selected, measured, covered if measured else set(), status),
-                'key': _comparison_key(kind, selection, [source['id'], policy.credited, sorted(policy.blocked)]),
-                'scopes': [{'runner': runner, 'roots': [source['label']], 'status': status}],
-                'tests': [{'index': i, 'flag': 'failed' if cases[i]['status'] in ('fail', 'error') else 'ok'}
-                          for i in indices],
-                'totals': {'tests': len(indices), 'duration': round(sum(_duration(cases[i]) or 0 for i in indices), 4)},
-                'evidence': chosen,
-            }
 
 
 def projection_snapshot(projection: dict, cases: list[dict]) -> dict:
@@ -271,29 +221,26 @@ def projection_snapshot(projection: dict, cases: list[dict]) -> dict:
         row[0] != DEFAULT_SELECTION, not row[0].endswith('|captured'), row[0],
     ))
     for name, selection in ordered:
-        kind = name.split('|', 1)[0]
         snapshot = {key: selection[key] for key in ('key', 'availability', 'eligible', 'measured',
-                                                  'covered', 'percentage', 'totals', 'scopes')}
-        if kind == 'symbols':
-            snapshot['breadth'] = selection['breadth']
-            detail = {
-                'scatter': [[json.dumps([cases[r['index']]['runner'], cases[r['index']]['test_id']],
-                                         ensure_ascii=False, separators=(',', ':')),
-                             r['duration'], r['covered'], r['flag']] for r in selection['scatter']],
-                'files': {row['path']: row['dur'] for row in selection['files']},
-            }
-            if len(selection['targets']) <= 10_000:
-                targets = projection['targets'][kind]
-                detail['targets'] = [targets[i]['key'] for i in selection['measured_targets']]
-                detail['covered_targets'] = [targets[i]['key'] for i in selection['covered_targets']]
-            for fields in HISTORY_DETAIL_FIELDS:
-                group = {field: detail[field] for field in fields if field in detail}
-                if len(group) != len(fields):
-                    continue
-                size = len(json.dumps(group, separators=(',', ':')).encode('utf-8'))
-                if size <= remaining:
-                    snapshot.update(group)
-                    remaining -= size
+                                                  'covered', 'percentage', 'totals', 'scopes', 'breadth')}
+        detail = {
+            'scatter': [[json.dumps([cases[r['index']]['runner'], cases[r['index']]['test_id']],
+                                     ensure_ascii=False, separators=(',', ':')),
+                         r['duration'], r['covered'], r['flag']] for r in selection['scatter']],
+            'files': {row['path']: row['dur'] for row in selection['files']},
+        }
+        if len(selection['targets']) <= 10_000:
+            targets = projection['targets']['symbols']
+            detail['targets'] = [targets[i]['key'] for i in selection['measured_targets']]
+            detail['covered_targets'] = [targets[i]['key'] for i in selection['covered_targets']]
+        for fields in HISTORY_DETAIL_FIELDS:
+            group = {field: detail[field] for field in fields if field in detail}
+            if len(group) != len(fields):
+                continue
+            size = len(json.dumps(group, separators=(',', ':')).encode('utf-8'))
+            if size <= remaining:
+                snapshot.update(group)
+                remaining -= size
         measured[name] = snapshot
     return {'version': VERSION, 'selections': measured}
 

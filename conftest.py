@@ -51,8 +51,6 @@ def _patched_subprocess_run(cmd, *args, **kwargs):
 
 subprocess.run = _patched_subprocess_run
 
-pytest_plugins = ["via.pytest_plugin"]
-
 _BASE_COV_PROCESS_CONFIG: str | None = None
 
 

@@ -546,48 +546,6 @@ class PipelineExecutor:
         args.relationships = [rel]
         return PipelineStage(stage.stage_type, args)
 
-    @staticmethod
-    def _record_key(record: MatchRecord) -> tuple:
-        """Return a stable identity key for comparing relationship query results."""
-        return (
-            record.symbol_type,
-            record.qualified_name,
-            record.file_path,
-            record.line_number,
-        )
-
-    def _filter_results_by_relationship(
-        self,
-        stage: PipelineStage,
-        prev_results: Iterator[MatchRecord],
-        rel: RelationshipFilter,
-    ) -> Iterator[MatchRecord]:
-        """Apply an additional relationship filter to existing result records."""
-        prev_list = list(prev_results)
-        if not prev_list:
-            return iter([])
-
-        result_qualified = getattr(stage.args, 'match_qualified', False)
-        candidate_names = [
-            r.qualified_name if result_qualified else r.symbol_name 
-            for r in prev_list
-        ]
-
-        allowed = set()
-        for chunk in [candidate_names[i:i + 500] for i in range(0, len(candidate_names), 500)]:
-            rel_stage = self._stage_with_relationship(stage, rel)
-            rel_stage.args.limit = 1_000_000
-            if rel.is_negative:
-                matching = self._execute_negative_relationship_query(rel_stage, result_names=chunk)
-            else:
-                matching = self._execute_relationship_query(rel_stage, result_names=chunk)
-            for record in matching:
-                allowed.add(self._record_key(record))
-
-        for record in prev_list:
-            if self._record_key(record) in allowed:
-                yield record
-
     def _execute_negative_relationship_query(self, stage: PipelineStage, result_names: Optional[List[str]] = None) -> Iterator[MatchRecord]:
         """Execute NOT EXISTS relationship query (--sans) against database.
 

@@ -7,6 +7,7 @@ import sys
 
 import coverage
 
+from tests.junit_runs import write_junit
 from via.commands.coverage import import_contexts
 from via.db.store import DatabaseStore
 
@@ -58,9 +59,7 @@ def test_import_contexts_populates_test_runs_from_conftest_json(tmp_path):
     cov_data.add_lines({str(src): {1, 2}})
     cov_data.write()
 
-    via_dir = tmp_path / ".via"
-    via_dir.mkdir(exist_ok=True)
-    (via_dir / "test_runs.json").write_text(json.dumps({
+    write_junit(tmp_path / "junit.xml", {
         "tests/test_app.py::test_a": {
             "status": "pass",
             "duration_seconds": 0.03,
@@ -71,7 +70,7 @@ def test_import_contexts_populates_test_runs_from_conftest_json(tmp_path):
             "duration_seconds": 0.01,
             "last_run_at": "2026-07-01T00:00:00",
         },
-    }))
+    })
 
     imported = _run(tmp_path, "coverage", "import-contexts", str(data_file))
     assert imported.returncode == 0, imported.stderr
@@ -129,10 +128,7 @@ def test_import_contexts_clears_stale_test_runs_on_reimport(tmp_path):
     cov_data.add_lines({str(src): {1, 2}})
     cov_data.write()
 
-    via_dir = tmp_path / ".via"
-    via_dir.mkdir(exist_ok=True)
-    runs_file = via_dir / "test_runs.json"
-    runs_file.write_text(json.dumps({
+    write_junit(tmp_path / "junit.xml", {
         "tests/test_app.py::test_a": {
             "status": "pass",
             "duration_seconds": 0.03,
@@ -143,20 +139,20 @@ def test_import_contexts_clears_stale_test_runs_on_reimport(tmp_path):
             "duration_seconds": 0.5,
             "last_run_at": "2026-07-01T00:00:00",
         },
-    }))
+    })
     assert import_contexts(str(tmp_path), str(data_file)) == 0
 
     # Simulate deleting tests/test_deleted.py and re-importing a fresh run
-    runs_file.write_text(json.dumps({
+    write_junit(tmp_path / "junit.xml", {
         "tests/test_app.py::test_a": {
             "status": "pass",
             "duration_seconds": 0.02,
             "last_run_at": "2026-07-02T00:00:00",
         },
-    }))
+    })
     assert import_contexts(str(tmp_path), str(data_file)) == 0
 
-    with DatabaseStore(str(via_dir / "index.db"), str(tmp_path)) as store:
+    with DatabaseStore(str(tmp_path / ".via" / "index.db"), str(tmp_path)) as store:
         assert store.get_test_run("tests/test_deleted.py::test_old") is None
         eff_ids = [r["test_id"] for r in store.get_test_efficiency_data()]
         assert eff_ids == ["tests/test_app.py::test_a"]

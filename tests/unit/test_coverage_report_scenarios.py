@@ -1,33 +1,24 @@
-"""Characterization (golden) tests for the coverage report payload and HTML.
+"""One Python project with every kind of test, read through the report payload and HTML.
 
-Written BEFORE the Sprint 29 language-adapter refactor (ADR-29-4, Task 1.1).
-The golden JSON is generated from the pre-refactor behaviour; later payload
-changes must be additive only (new keys allowed, removed/changed keys fail).
-
-Update procedure (only when a behaviour change is intended and reviewed):
-    VIA_UPDATE_GOLDEN=1 make test FILE=tests/unit/test_coverage_report_golden.py
-then review the diff of tests/fixtures/golden/coverage_report_payload.json.
+The quality flags (slow, low coverage, overlap, mocks-only, smelly) belong to the selected view of
+`coverage_projection`; these tests read them from the all-runners, all-languages selection.
 """
 
 import json
-import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import coverage
 import pytest
 
+from tests.junit_runs import write_junit
 from via.commands.coverage import import_contexts
-from via.commands.coverage_report import (
-    build_test_quality_data,
-    render_test_quality_html,
-)
+from via.commands.coverage_report import render_test_quality_html
+from via.commands.coverage_unified import build_unified_quality_data
 from via.db.store import DatabaseStore
 from via.web.api.coverage import get_test_efficiency
 
-GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "coverage_report_payload.json"
 THRESHOLD = 0.5
 T = "tests/test_app.py::"
 
@@ -115,10 +106,10 @@ def project(tmp_path_factory):
         if arcs:
             cov.add_arcs({str(root / "app.py"): arcs["app"]})
     cov.write()
-    (root / ".via" / "test_runs.json").write_text(json.dumps({
+    write_junit(root / "junit.xml", {
         T + n: {"status": s, "duration_seconds": d, "last_run_at": "2026-11-25T00:00:00"}
         for n, (s, d, _) in SPEC.items()
-    }))
+    })
     assert import_contexts(str(root), str(data_file)) == 0
     return root, data_file
 
@@ -126,103 +117,50 @@ def project(tmp_path_factory):
 def _payload(project, threshold=THRESHOLD):
     root, data_file = project
     with DatabaseStore(str(root / ".via" / "index.db"), str(root)) as store:
-        return build_test_quality_data(
-            store, branch_data_file=str(data_file), slow_threshold=threshold,
-            update_history=False,
-        )
+        return build_unified_quality_data(store, str(data_file), slow_threshold=threshold)
 
 
-def normalise(obj, root):
-    """Strip volatile fields: timestamps, absolute paths, durations."""
-    root_s = str(root)
-    if isinstance(obj, dict):
-        out = {}
-        for k, v in obj.items():
-            if k == "generated_at":
-                out[k] = "<TS>"
-            elif k in ("dur", "total_dur", "slow_dur", "slow_low_dur", "slow_zero_dur",
-                       "slow_overlap_dur", "slow_0uniq_dur", "sps", "dur_delta_s"):
-                out[k] = "<NUM>" if v is not None else None
-            else:
-                out[k] = normalise(v, root)
-        return out
-    if isinstance(obj, list):
-        return [normalise(v, root) for v in obj]
-    if isinstance(obj, str):
-        return obj.replace(root_s, "<ROOT>")
-    return obj
+def _metrics(payload):
+    """Per-test metric rows of the all-runners selection, keyed by the test's short name."""
+    model = payload["coverage_projection"]
+    view = model["selections"]["symbols|all|all|captured"]
+    rows = (dict(zip(model["test_columns"], row)) for row in model["test_metrics"][view["test_metrics"]])
+    return {payload["tests"][row["index"]]["test_id"].split("::")[1]: row for row in rows}
 
 
-def additive_diff(golden, current, path=""):
-    """Return problems where `current` removed or changed anything in `golden`.
-
-    Added dict keys in `current` are tolerated; list lengths and scalar values
-    must match, and every golden key must still be present.
-    """
-    problems = []
-    if isinstance(golden, dict):
-        if not isinstance(current, dict):
-            return [f"{path}: type {type(golden).__name__} -> {type(current).__name__}"]
-        for k, v in golden.items():
-            if k not in current:
-                problems.append(f"{path}/{k}: removed")
-            else:
-                problems += additive_diff(v, current[k], f"{path}/{k}")
-    elif isinstance(golden, list):
-        if not isinstance(current, list) or len(golden) != len(current):
-            return [f"{path}: list shape changed"]
-        for i, (g, c) in enumerate(zip(golden, current)):
-            problems += additive_diff(g, c, f"{path}[{i}]")
-    elif golden != current:
-        problems.append(f"{path}: {golden!r} -> {current!r}")
-    return problems
-
-
-def test_additive_diff_detects_removed_changed_and_tolerates_added():
-    g = {"a": 1, "b": [{"x": 1}]}
-    assert additive_diff(g, {"a": 1, "b": [{"x": 1, "new": 2}], "extra": 3}) == []
-    assert additive_diff(g, {"b": [{"x": 1}]}) == ["/a: removed"]
-    assert additive_diff(g, {"a": 2, "b": [{"x": 1}]}) == ["/a: 1 -> 2"]
-    assert additive_diff(g, {"a": 1, "b": []}) == ["/b: list shape changed"]
-
-
-def test_payload_matches_golden_additively(project):
-    current = normalise(_payload(project), project[0])
-    if os.environ.get("VIA_UPDATE_GOLDEN") == "1":
-        GOLDEN.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n")
-    golden = json.loads(GOLDEN.read_text())
-    problems = additive_diff(golden, current)
-    assert problems == [], "payload regressed vs golden:\n" + "\n".join(problems[:20])
-
-
-def test_golden_exercises_all_scenarios(project):
+def test_every_scenario_is_in_the_payload(project):
     by = {t["test_id"].split("::")[1]: t for t in _payload(project)["tests"]}
+
     assert {n: by[n]["status"] for n in SPEC} == {n: s for n, (s, _, _) in SPEC.items()}
-    assert by["test_slow_zero"]["flag"] == "slow-zero"
-    assert by["test_slow_duplicate_alpha"]["flag"] == "slow-low"
-    assert by["test_mocks_only"]["flag"] == "mocks-only"
     assert by["test_mocks_only"]["mocks_only"] is True
-    assert by["test_no_asserts"]["smells"] and by["test_no_asserts"]["flag"] == "smelly-assert"
-    assert by["test_tautology"]["smells"]
+    assert by["test_no_asserts"]["smells"] and by["test_tautology"]["smells"]
     assert by["test_shared_user"]["shared_fixture"]
-    assert by["test_shared_user"]["flag"] == "ok"
 
 
-def test_overlap_uses_branch_arcs(project):
-    p = _payload(project)
-    by = {t["test_id"].split("::")[1]: t for t in p["tests"]}
-    assert p["overlap_mode"] == "branches"
-    dup = by["test_slow_duplicate_alpha"]
-    assert dup["subsumed"] is True
-    assert dup["peer"] == T + "test_fast_alpha"
-    assert dup["overlap_pct"] > 50.0
+def test_the_projection_classifies_each_scenario(project):
+    flags = {name: row["flag"] for name, row in _metrics(_payload(project)).items()}
+
+    assert flags["test_slow_zero"] == "slow-zero"
+    assert flags["test_fails_beta"] == "failed"
+    assert flags["test_skipped_gamma"] == "skipped"
+    assert flags["test_mocks_only"] == "mocks-only"
+    assert flags["test_no_asserts"] == "smelly-assert"
+    assert flags["test_shared_user"] == "ok"
+    assert flags["test_fast_alpha"] == "ok"
+
+
+def test_overlap_names_a_faster_test_over_the_same_symbols(project):
+    dup = _metrics(_payload(project))["test_slow_duplicate_alpha"]
+
+    assert dup["contained"] is True
+    assert dup["overlap"] > 50.0
+    assert dup["flag"] == "slow-low"  # few symbols outranks overlap in the one classification
 
 
 def test_slow_threshold_is_parameter(project):
     low = _payload(project, threshold=0.05)["kpis"]
     high = _payload(project, threshold=5.0)["kpis"]
     base = _payload(project)["kpis"]
-    assert base["slow_threshold"] == THRESHOLD
     assert high["slow_count"] == 0 and high["flagged_count"] < base["flagged_count"]
     assert low["slow_count"] > base["slow_count"] >= 3
 
@@ -243,7 +181,7 @@ def test_html_smoke(project):
     payload = _payload(project)
     html = render_test_quality_html(payload)
     for needle in ("kpi-grid", "tests-tbody", "files-tbody", "scatter-box",
-                   "search-input", "sym-search", "low-mods-tbody", "agent-instructions"):
+                   "search-input", "sym-search", "agent-instructions"):
         assert f'id="{needle}"' in html
     for chip in ("flagged", "smelly", "slow-low", "all"):
         assert f'data-filter="{chip}"' in html
@@ -252,7 +190,7 @@ def test_html_smoke(project):
     embedded = json.loads(m.group(1).replace("<\\/", "</"))
     assert embedded == json.loads(json.dumps(payload))
     assert len(embedded["tests"]) == len(SPEC)
-    assert {"total_tests", "slow_count", "flagged_count", "smell_counts"} <= set(embedded["kpis"])
+    assert {"total_tests", "slow_count", "flagged_count"} <= set(embedded["kpis"])
     assert embedded["kpis"]["total_tests"] == len(SPEC)
     body = html.replace(m.group(1), "")
     assert "NaN" not in body

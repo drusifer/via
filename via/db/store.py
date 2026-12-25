@@ -24,29 +24,28 @@ import sqlite3
 import time
 import contextlib
 import weakref
-from dataclasses import asdict
 from functools import wraps
-from typing import Any, Callable, Dict, Iterator, List, Optional, TypeVar, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, TypeVar, Tuple
 
 from ..core.match_record import MatchRecord, MatchRecordFactory
-from ..core.playwright_source import APP_PATH, PILOT_CASES, PILOT_SPEC, read_app_source, source_digest
 from ..core.types import MatchOp, SymbolType
-from .evidence import TestEvidence
-from .schema import (
-    ALL_TABLES,
-    CREATE_INDEXES,
-    CREATE_LINE_OFFSETS_TABLE,
-    CREATE_METADATA_TABLE,
-    CREATE_SCHEMA_MIGRATIONS_TABLE,
-    SCHEMA_VERSION,
-)
+from .schema import ALL_TABLES, CREATE_INDEXES, CREATE_METADATA_TABLE, SCHEMA_VERSION
 
 F = TypeVar('F', bound=Callable[..., Any])
+
+
+class IndexVersionError(ValueError):
+    """The index file was written by a different via version."""
 
 
 def test_runner_for_language(language: Optional[str]) -> str:
     """Return the legacy collector for an existing language-based test caller."""
     return 'vitest' if language in ('javascript', 'typescript') else 'pytest'
+
+
+def database_is_locked(exc: sqlite3.OperationalError) -> bool:
+    """True when *exc* is SQLite saying another connection holds the write lock."""
+    return "locked" in str(exc) or "busy" in str(exc)
 
 
 def require_connection(func: F) -> F:
@@ -83,7 +82,8 @@ class DatabaseStore:
 
     def connect(self) -> None:
         """Connect to database and enable foreign keys and WAL mode."""
-        self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        # timeout=0: a locked database fails at once. Nothing here ever waits for another writer.
+        self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=0)
         self._clear_conn_finalizer()
         self._conn_finalizer = weakref.finalize(
             self,
@@ -129,214 +129,21 @@ class DatabaseStore:
         """Context manager exit."""
         self.close()
 
-    @staticmethod
-    def _ensure_symbol_column(
-        cursor: sqlite3.Cursor,
-        column_name: str,
-        column_type: str,
-    ) -> bool:
-        """Add a column to symbols if missing; return True when ALTER ran."""
-        existing_cols = {
-            row[1] for row in cursor.execute("PRAGMA table_info(symbols)")
-        }
-        if column_name not in existing_cols:
-            cursor.execute(f"ALTER TABLE symbols ADD COLUMN {column_name} {column_type}")
-            return True
-        return False
-
-    @staticmethod
-    def _record_migration(cursor: sqlite3.Cursor, version: int, description: str) -> None:
-        """Record an applied schema migration idempotently."""
-        cursor.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version, applied_at, description)"
-            " VALUES (?, ?, ?)",
-            (version, time.time(), description),
-        )
-
-    def _migrate_v4(self, cursor: sqlite3.Cursor) -> None:
-        cursor.execute(CREATE_LINE_OFFSETS_TABLE)
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_line_offsets_file ON line_offsets(file_id)"
-        )
-        self._record_migration(
-            cursor, 4, "Add line_offsets table for -mL line slice queries"
-        )
-
-    def _migrate_v5(self, cursor: sqlite3.Cursor) -> None:
-        # Only ALTER if symbols.mtime column doesn't already exist.
-        # Fresh DBs have it from CREATE_SYMBOLS_TABLE; old DBs need ALTER.
-        self._ensure_symbol_column(cursor, 'mtime', 'REAL')
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_symbols_mtime ON symbols(mtime)"
-        )
-        self._record_migration(
-            cursor, 5, "Add symbols.mtime for temporal query operators"
-        )
-
-    def _migrate_v6(self, cursor: sqlite3.Cursor) -> None:
-        if self._ensure_symbol_column(cursor, 'language', 'TEXT'):
-            # Backfill language from files table for existing rows
-            cursor.execute(
-                "UPDATE symbols SET language = ("
-                "  SELECT f.language FROM files f WHERE f.path = symbols.file_path"
-                ") WHERE language IS NULL"
-            )
-        self._ensure_symbol_column(cursor, 'symbol_subtype', 'TEXT')
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_symbols_language ON symbols(language)"
-        )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_symbols_subtype ON symbols(symbol_subtype)"
-        )
-        self._record_migration(
-            cursor, 6, "Add symbols.language and symbols.symbol_subtype columns"
-        )
-
-    def _migrate_v7(self, cursor: sqlite3.Cursor) -> None:
-        # test_runs itself is already created unconditionally via ALL_TABLES
-        # (CREATE TABLE IF NOT EXISTS) — this just records the migration.
-        self._record_migration(
-            cursor, 7, "Add test_runs table for per-test coverage run metadata"
-        )
-
-    def _migrate_v8(self, cursor: sqlite3.Cursor) -> None:
-        self._ensure_symbol_column(cursor, 'line_end', 'INTEGER')
-        self._record_migration(
-            cursor, 8, "Add symbols.line_end for lines-of-code sizing (coverage heatmap)"
-        )
-
-    def _migrate_v9(self, cursor: sqlite3.Cursor) -> None:
-        # Per-language test data (ADR-29-5). Existing rows are Python by construction.
-        cols = {row[1] for row in cursor.execute("PRAGMA table_info(test_runs)")}
-        if 'language' not in cols:
-            cursor.execute(
-                "ALTER TABLE test_runs ADD COLUMN language TEXT NOT NULL DEFAULT 'python'"
-            )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_test_runs_language ON test_runs(language)"
-        )
-        # Test symbols imported before v9 carry no language; they are all Python.
-        cursor.execute(
-            "UPDATE symbols SET language = 'python'"
-            " WHERE symbol_type = 'test' AND language IS NULL"
-        )
-        self._record_migration(
-            cursor, 9, "Add test_runs.language and per-language test symbol ownership"
-        )
-
-    def _migrate_v10(self, cursor: sqlite3.Cursor) -> None:
-        cursor.execute("SAVEPOINT test_runner_ownership")
-        try:
-            # Take the write lock before inspecting columns so two upgraders serialize.
-            self._record_migration(cursor, 10, "Add runner ownership to test runs and symbols")
-            columns = {row[1] for row in cursor.execute("PRAGMA table_info(test_runs)")}
-            if 'runner' not in columns:
-                cursor.execute(
-                    "ALTER TABLE test_runs ADD COLUMN runner TEXT NOT NULL DEFAULT 'pytest'"
-                )
-                cursor.execute(
-                    "UPDATE test_runs SET runner = 'vitest'"
-                    " WHERE language IN ('javascript', 'typescript')"
-                )
-            self._ensure_symbol_column(cursor, 'runner', 'TEXT')
-            cursor.execute(
-                "UPDATE symbols SET runner = CASE WHEN language IN ('javascript', 'typescript')"
-                " THEN 'vitest' ELSE 'pytest' END WHERE symbol_type = 'test' AND runner IS NULL"
-            )
-            cursor.execute(
-                "CREATE INDEX IF NOT EXISTS idx_test_runs_runner ON test_runs(runner)"
-            )
-            cursor.execute(
-                "CREATE INDEX IF NOT EXISTS idx_symbols_test_runner ON symbols(runner)"
-                " WHERE symbol_type = 'test'"
-            )
-        except BaseException:
-            cursor.execute("ROLLBACK TO test_runner_ownership")
-            raise
-        finally:
-            cursor.execute("RELEASE test_runner_ownership")
-
-    def _migrate_v11(self, cursor: sqlite3.Cursor) -> None:
-        cursor.execute("SAVEPOINT test_run_details")
-        try:
-            self._record_migration(cursor, 11, "Add published result details and partial observations")
-            columns = {row[1] for row in cursor.execute("PRAGMA table_info(test_runs)")}
-            if 'details_json' not in columns:
-                cursor.execute("ALTER TABLE test_runs ADD COLUMN details_json TEXT")
-        except BaseException:
-            cursor.execute("ROLLBACK TO test_run_details")
-            raise
-        finally:
-            cursor.execute("RELEASE test_run_details")
-
-    def _migrate_v12(self, cursor: sqlite3.Cursor) -> None:
-        self._record_migration(cursor, 12, "Add durable typed test evidence")
-
-    def _migrate_v13(self, cursor: sqlite3.Cursor) -> None:
-        self._record_migration(cursor, 13, "Add document metadata and lookup tokens for element symbols")
-
-    def _migrate_v14(self, cursor: sqlite3.Cursor) -> None:
-        cursor.execute("SAVEPOINT indexed_file_revision")
-        try:
-            self._record_migration(cursor, 14, "Record the verified indexed revision of covered source files")
-            if 'indexed_sha256' not in {row[1] for row in cursor.execute("PRAGMA table_info(files)")}:
-                cursor.execute("ALTER TABLE files ADD COLUMN indexed_sha256 TEXT")
-        except BaseException:
-            cursor.execute("ROLLBACK TO indexed_file_revision")
-            raise
-        finally:
-            cursor.execute("RELEASE indexed_file_revision")
-
-    def _apply_schema_migrations(
-        self,
-        cursor: sqlite3.Cursor,
-        current_version: int,
-    ) -> None:
-        """Apply incremental schema migrations newer than current_version."""
-        migrations = (
-            (4, self._migrate_v4),
-            (5, self._migrate_v5),
-            (6, self._migrate_v6),
-            (7, self._migrate_v7),
-            (8, self._migrate_v8),
-            (9, self._migrate_v9),
-            (10, self._migrate_v10),
-            (11, self._migrate_v11),
-            (12, self._migrate_v12),
-            (13, self._migrate_v13),
-            (14, self._migrate_v14),
-        )
-        for target_version, migrate_fn in migrations:
-            if current_version < target_version:
-                migrate_fn(cursor)
-
     @require_connection
     def initialize_schema(self) -> None:
-        """Create all tables and indexes if they don't exist, applying migrations as needed."""
+        """Create the schema in a new index; refuse an index written by a different via version."""
         cursor = self.conn.cursor()
-
-        # Create core tables (metadata must exist first to read current version)
         cursor.execute(CREATE_METADATA_TABLE)
-        cursor.execute(CREATE_SCHEMA_MIGRATIONS_TABLE)
-        self._commit_if_needed()
+        stored = cursor.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
+        if stored is not None and stored[0] != str(SCHEMA_VERSION):
+            raise IndexVersionError(
+                "index was built by a different via version: delete .via/index.db and run `via index .`"
+            )
 
-        # Read current schema version (0 if fresh database)
-        cursor.execute("SELECT value FROM metadata WHERE key = 'schema_version'")
-        row = cursor.fetchone()
-        current_version = int(row[0]) if row else 0
-
-        # Create all tables (IF NOT EXISTS — safe for existing DBs)
         for table_sql in ALL_TABLES:
             cursor.execute(table_sql)
-
-        # Create all indexes
         for index_sql in CREATE_INDEXES:
             cursor.execute(index_sql)
-
-        # Apply incremental migrations for existing databases
-        self._apply_schema_migrations(cursor, current_version)
-
-        # Store metadata
         cursor.execute(
             "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
             ("index_root", self.index_root)
@@ -345,10 +152,6 @@ class DatabaseStore:
             "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
             ("schema_version", str(SCHEMA_VERSION))
         )
-
-        # Record initial schema migration
-        self._record_migration(cursor, SCHEMA_VERSION, "Initial schema")
-
         self._commit_if_needed()
 
     @require_connection
@@ -385,18 +188,6 @@ class DatabaseStore:
             Relative path from index root
         """
         return os.path.relpath(abs_path, self.index_root)
-
-    def _to_absolute_path(self, rel_path: str) -> str:
-        """
-        Convert relative path to absolute path.
-
-        Args:
-            rel_path: Relative path from index root
-
-        Returns:
-            Absolute file path
-        """
-        return os.path.join(self.index_root, rel_path)
 
     # File CRUD operations
 
@@ -500,34 +291,6 @@ class DatabaseStore:
         row = cursor.fetchone()
         return dict(row) if row else None
 
-    @require_connection
-    def set_indexed_source_digest(self, file_id: int, digest: str | None) -> None:
-        self.conn.execute("UPDATE files SET indexed_sha256 = ? WHERE id = ?", (digest, file_id))
-        self._commit_if_needed()
-
-    def get_current_playwright_source_digest(self) -> str | None:
-        """Return proof only when the current app bytes match the indexed source revision."""
-        indexed = self.get_file_by_path(os.path.join(self.index_root, APP_PATH)) or {}
-        if not indexed.get('parsed') or not indexed.get('indexed_sha256'):
-            return None
-        digest = source_digest(read_app_source(self.index_root))
-        return digest if digest == indexed['indexed_sha256'] else None
-
-    def get_file_by_id(self, file_id: int) -> Optional[Dict[str, Any]]:
-        """
-        Get file record by ID.
-
-        Args:
-            file_id: File ID
-
-        Returns:
-            File record as dict or None if not found
-        """
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT * FROM files WHERE id = ?", (file_id,))
-        row = cursor.fetchone()
-        return dict(row) if row else None
-
     def get_all_files(self, parsed_only: bool = False) -> List[Dict[str, Any]]:
         """
         Get all file records.
@@ -545,29 +308,6 @@ class DatabaseStore:
             cursor.execute("SELECT * FROM files")
         return [dict(row) for row in cursor.fetchall()]
 
-    def delete_file(self, file_id: int) -> None:
-        """
-        Delete file record (cascades to all entities).
-
-        Args:
-            file_id: File ID
-        """
-        cursor = self.conn.cursor()
-        cursor.execute("DELETE FROM files WHERE id = ?", (file_id,))
-        self._commit_if_needed()
-
-    def delete_file_by_path(self, path: str) -> None:
-        """
-        Delete file record by path.
-
-        Args:
-            path: Absolute file path
-        """
-        rel_path = self._to_relative_path(path)
-        cursor = self.conn.cursor()
-        cursor.execute("DELETE FROM files WHERE path = ?", (rel_path,))
-        self._commit_if_needed()
-
     def delete_file_completely(self, path: str) -> None:
         """Delete a file and all its symbols and relationships atomically.
 
@@ -584,14 +324,33 @@ class DatabaseStore:
         try:
             # Delete symbols — FK CASCADE removes dependent symbol_references rows
             cursor.execute("DELETE FROM symbols WHERE file_path = ?", (path,))
-            if rel_path.replace(os.sep, '/') == APP_PATH:
-                self._invalidate_playwright_app_measurements(cursor)
             # Delete file record (stored with relative path)
             cursor.execute("DELETE FROM files WHERE path = ?", (rel_path,))
             cursor.execute("COMMIT")
         except Exception:
             cursor.execute("ROLLBACK")
             raise
+
+    def delete_files_not_in(self, keep_paths: Iterable[str]) -> int:
+        """Delete every indexed file (and its symbols) whose path is not in *keep_paths*.
+
+        Runs inside the caller's transaction (it opens none of its own), so `via index` can prune
+        and re-index atomically. FK CASCADE clears relationships, line offsets and element tokens.
+
+        Args:
+            keep_paths: Absolute paths of the files that still exist and are indexable.
+
+        Returns:
+            Number of file records removed.
+        """
+        keep = {self._to_relative_path(p) for p in keep_paths}
+        cursor = self.conn.cursor()
+        gone = [row[0] for row in cursor.execute("SELECT path FROM files").fetchall() if row[0] not in keep]
+        for rel_path in gone:
+            cursor.execute("DELETE FROM symbols WHERE file_path = ?", (os.path.join(self.index_root, rel_path),))
+            cursor.execute("DELETE FROM files WHERE path = ?", (rel_path,))
+        self._commit_if_needed()
+        return len(gone)
 
     # Line offset methods (Sprint 8)
 
@@ -653,29 +412,6 @@ class DatabaseStore:
         if not row or row[0] is None:
             return (0, 0)
         return (row[0], row[1])
-
-    def get_line_count(self, file_path: str) -> int:
-        """Return total indexed line count for a file.
-
-        Used for resolving negative slice indices (last N lines).
-
-        Args:
-            file_path: Absolute file path
-
-        Returns:
-            Total line count, or 0 if file not indexed
-        """
-        rel_path = self._to_relative_path(file_path)
-        row = self.conn.execute(
-            """
-            SELECT MAX(lo.line_number)
-            FROM line_offsets lo
-            JOIN files f ON lo.file_id = f.id
-            WHERE f.path = ?
-            """,
-            (rel_path,),
-        ).fetchone()
-        return row[0] if row and row[0] else 0
 
     # Symbol CRUD operations
 
@@ -758,100 +494,30 @@ class DatabaseStore:
         Args:
             file_path: Relative file path
         """
-        rel_path = self._to_relative_path(file_path)
-        browser_app = rel_path.replace(os.sep, '/') == APP_PATH
-        transaction = self.index_document() if browser_app else contextlib.nullcontext()
-        with transaction:
-            cursor = self.conn.cursor()
-            cursor.execute("DELETE FROM symbols WHERE file_path = ?", (file_path,))
-            if browser_app:
-                self._invalidate_playwright_app_measurements(cursor)
-            cursor.execute(
-                "DELETE FROM dom_documents WHERE file_id = (SELECT id FROM files WHERE path = ?)", (rel_path,),
-            )
-            self._commit_if_needed()
-
-    @staticmethod
-    def _invalidate_playwright_app_measurements(cursor: sqlite3.Cursor) -> None:
-        """Keep the outcomes after replacing the symbol IDs that a pilot run measured."""
-        cursor.execute(
-            """UPDATE test_runs SET details_json = json_remove(
-                   json_set(details_json, '$.browser_js', 'unavailable'), '$.browser_js_sha256'
-               )
-               WHERE runner = 'playwright' AND language = 'javascript'
-                   AND CASE WHEN json_valid(details_json) THEN
-                       json_extract(details_json, '$.browser_js') = 'measured'
-                       AND json_extract(details_json, '$.spec_path') = ?
-                       AND json_extract(details_json, '$.project') = 'chromium'
-                       AND json_extract(details_json, '$.repeat_index') = 0
-                       AND json_array_length(details_json, '$.title_path') = 2
-                       AND EXISTS (
-                           SELECT 1 FROM json_each(?) pilot WHERE
-                               json_extract(pilot.value, '$[0]') = json_extract(details_json, '$.title_path[0]')
-                               AND json_extract(pilot.value, '$[1]') = json_extract(details_json, '$.title_path[1]')
-                       )
-                   ELSE 0 END""",
-            (PILOT_SPEC, json.dumps(list(PILOT_CASES))),
-        )
-
-    @require_connection
-    def delete_dom_document(self, file_path: str) -> None:
-        self.conn.execute("DELETE FROM symbols WHERE file_path = ? AND symbol_type = 'element'", (file_path,))
-        self.conn.execute(
-            "DELETE FROM dom_documents WHERE file_id = (SELECT id FROM files WHERE path = ?)",
-            (self._to_relative_path(file_path),),
-        )
+        self.conn.execute("DELETE FROM symbols WHERE file_path = ?", (file_path,))
         self._commit_if_needed()
 
     @require_connection
-    def insert_dom_document(self, document: str, file_id: int, revision: str) -> None:
-        self.conn.execute("INSERT INTO dom_documents VALUES (?, ?, ?)", (document, file_id, revision))
-        self._commit_if_needed()
-
-    @require_connection
-    def insert_element_metadata(self, symbol_id: int, document: str, control: bool, tokens: tuple) -> None:
-        self.conn.execute("INSERT INTO dom_elements VALUES (?, ?, ?)", (symbol_id, document, control))
+    def insert_element_tokens(self, symbol_id: int, tokens: tuple) -> None:
         self.conn.executemany(
             "INSERT INTO element_tokens VALUES (?, ?, ?)", ((symbol_id, kind, value) for kind, value in tokens),
         )
         self._commit_if_needed()
 
-    @require_connection
-    def get_dom_inventory(self, document: str) -> dict | None:
-        """Read the revision and its eligible occurrences from one SQLite snapshot."""
-        rows = self.conn.execute(
-            """SELECT d.revision, s.qualified_name AS target_key, s.symbol_name AS name, s.symbol_subtype AS tag,
-                      s.line_number AS line, e.control
-               FROM dom_documents d LEFT JOIN dom_elements e ON e.document = d.document
-               LEFT JOIN symbols s ON s.id = e.symbol_id WHERE d.document = ? ORDER BY s.byte_offset""",
-            (document,),
-        ).fetchall()
-        if not rows:
-            return None
-        return {'revision': rows[0]['revision'], 'elements': [
-            {key: row[key] for key in ('target_key', 'name', 'tag', 'line', 'control')}
-            for row in rows if row['target_key'] is not None
-        ]}
-
-    @require_connection
-    def get_dom_id_target(self, document: str, revision: str, ident: str) -> str | None:
-        key = f'{document}#{ident}'
-        row = self.conn.execute(
-            """SELECT s.qualified_name FROM dom_documents d
-               JOIN dom_elements e ON e.document = d.document JOIN symbols s ON s.id = e.symbol_id
-               WHERE d.document = ? AND d.revision = ? AND s.qualified_name = ?""",
-            (document, revision, key),
-        ).fetchone()
-        return row[0] if row else None
-
-    def count_symbols_by_file(self, file_path: str) -> int:
-        """Count symbol records for a file (e.g. synthetic '<test>' entries)."""
-        return self.conn.execute(
-            "SELECT COUNT(*) FROM symbols WHERE file_path = ?",
-            (file_path,)
-        ).fetchone()[0]
 
     # Batch operations for performance
+
+    @require_connection
+    def try_begin_exclusive(self) -> bool:
+        """Take the write lock if no other connection holds it: False means it is held elsewhere."""
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if not database_is_locked(exc):
+                raise
+            return False
+        self._in_transaction = True
+        return True
 
     @require_connection
     def begin_transaction(self, *, immediate: bool = False) -> None:
@@ -874,7 +540,7 @@ class DatabaseStore:
     @contextlib.contextmanager
     @require_connection
     def index_document(self) -> Iterator[None]:
-        """Keep the source symbols and HTML inventory together if a file fails to index."""
+        """Keep a file's symbols and element tokens together if the file fails to index."""
         self.conn.execute("SAVEPOINT index_document")
         outer_transaction = self._in_transaction
         self._in_transaction = True
@@ -987,11 +653,6 @@ class DatabaseStore:
             for result in db.match(SymbolType.METHOD, MatchOp.GLOB, '*save()'):
                 print(f"{result.qualified_name} at byte {result.byte_offset}")
         """
-        if symbol_type == SymbolType.ELEMENT and self.conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'element_tokens'"
-        ).fetchone() is None:
-            return  # Querying an older index remains supported before the next index refresh.
-
         # Handle REGEXP specially - use Python-side filtering
         # SQLite doesn't have native REGEXP support
         if match_op == MatchOp.REGEXP:
@@ -1713,34 +1374,6 @@ class DatabaseStore:
             record.anchor_mtime = row[9]
             yield record
 
-    def _playwright_edge_visibility(self, source_alias: str, edge_alias: str) -> tuple[str, list]:
-        """Admit app.js pilot edges only with matching live, index and published revisions."""
-        version = self.get_metadata('schema_version') or '0'
-        if version.isdigit() and int(version) < 10:
-            return '1=1', []  # These schemas predate Playwright ownership.
-
-        path = os.path.join(self.index_root, APP_PATH)
-        outside_pilot = f"""{source_alias}.file_path IS NOT ? OR NOT EXISTS (
-            SELECT 1 FROM symbols browser_test WHERE browser_test.id = {edge_alias}.to_symbol_id
-                AND browser_test.symbol_type = 'test' AND browser_test.runner = 'playwright'
-        )"""
-        digest = self.get_current_playwright_source_digest()
-        if digest is None:
-            return f'({outside_pilot})', [path]
-
-        fresh_pilot = f"""EXISTS (
-            SELECT 1 FROM files f
-            JOIN symbols browser_test ON browser_test.id = {edge_alias}.to_symbol_id
-            JOIN test_runs tr ON tr.runner = browser_test.runner AND tr.test_id = browser_test.qualified_name
-            WHERE f.path = ? AND f.parsed = 1 AND f.indexed_sha256 = ?
-                AND tr.runner = 'playwright' AND tr.language = 'javascript'
-                AND CASE WHEN json_valid(tr.details_json) THEN
-                    json_extract(tr.details_json, '$.browser_js') = 'measured'
-                    AND json_extract(tr.details_json, '$.browser_js_sha256') = ?
-                ELSE 0 END
-        )"""
-        return f'({outside_pilot} OR {fresh_pilot})', [path, APP_PATH, digest, digest]
-
     def _build_positive_relationship_parts(
         self,
         relationship_type: str,
@@ -1786,10 +1419,6 @@ class DatabaseStore:
 
         where_parts = ["r.reference_type = ?"]
         params: List[Any] = [relationship_type]
-        if relationship_type == 'covered-by':
-            visibility, visibility_params = self._playwright_edge_visibility('s', 'r')
-            where_parts.append(visibility)
-            params.extend(visibility_params)
 
         joins, select_from, subject_alias, object_alias, anchor_alias = (
             self._resolve_positive_joins(
@@ -1861,11 +1490,6 @@ class DatabaseStore:
 
         object_col = f"{object_alias}.qualified_name" if object_qualified else f"{object_alias}.symbol_name"
         self._add_pattern_clause(sub_where, sub_params, object_col, object_pattern, match_op, case_sensitive, object_negated)
-        if relationship_type == 'covered-by':
-            source_alias = 't' if invert_join else 's'
-            visibility, visibility_params = self._playwright_edge_visibility(source_alias, 'r')
-            sub_where.append(visibility)
-            sub_params.extend(visibility_params)
 
         not_exists_clause = (
             f"NOT EXISTS (SELECT 1 FROM {sub_table} "
@@ -2378,17 +2002,6 @@ class DatabaseStore:
         return "language = ?", (language,)
 
     @require_connection
-    def delete_test_symbols(
-        self, language: Optional[str] = None, *, runner: Optional[str] = None,
-    ) -> None:
-        """Delete synthetic test symbols and cascading edges in an explicit scope."""
-        scope, params = self._test_owner_scope(language, runner)
-        self.conn.execute(
-            f"DELETE FROM symbols WHERE symbol_type = 'test' AND {scope}", params,
-        )
-        self._commit_if_needed()
-
-    @require_connection
     def count_test_symbols(
         self, language: Optional[str] = None, *, runner: Optional[str] = None,
     ) -> int:
@@ -2442,12 +2055,11 @@ class DatabaseStore:
         return run
 
     @require_connection
-    def get_runner_test_runs(self, runner: str, *, partial: bool = False) -> List[Dict[str, Any]]:
-        """Read published outcomes or the latest partial observations for one runner."""
-        table = 'test_run_observations' if partial else 'test_runs'
+    def get_runner_test_runs(self, runner: str) -> List[Dict[str, Any]]:
+        """Read the published outcomes for one runner."""
         rows = self.conn.execute(
-            f"""SELECT test_id, status, duration_seconds, last_run_at, language, runner, details_json
-                FROM {table} WHERE runner = ? ORDER BY test_id""",
+            """SELECT test_id, status, duration_seconds, last_run_at, language, runner, details_json
+               FROM test_runs WHERE runner = ? ORDER BY test_id""",
             (runner,),
         )
         results = []
@@ -2459,7 +2071,7 @@ class DatabaseStore:
         return results
 
     def get_runner_capture(self, runner: str) -> Dict[str, Any]:
-        """Read the latest attempt and admitted complete/partial manifest for a runner."""
+        """Read the latest attempt and the published manifest for a runner."""
         return json.loads(self.get_metadata(f'test_runner_capture:{runner}') or '{}')
 
     def set_runner_capture(self, runner: str, manifest: Dict[str, Any]) -> None:
@@ -2483,26 +2095,6 @@ class DatabaseStore:
         return self.insert_symbol(test_id, 'test', '<test>', 0, test_id, language=language, runner=runner)
 
     @require_connection
-    def clear_test_run_observations(self, runner: str) -> None:
-        """Reset only one runner's sparse partial results."""
-        self.conn.execute("DELETE FROM test_run_observations WHERE runner = ?", (runner,))
-        self._commit_if_needed()
-
-    @require_connection
-    def insert_test_run_observation(
-        self, test_id: str, symbol_id: int, status: str, duration_seconds: float, last_run_at: str,
-        *, language: str, runner: str, details: Dict[str, Any],
-    ) -> None:
-        """Write a partial result attached to its existing shared test identity."""
-        self.conn.execute(
-            """INSERT INTO test_run_observations
-                  (test_id, symbol_id, status, duration_seconds, last_run_at, language, runner, details_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (test_id, symbol_id, status, duration_seconds, last_run_at, language, runner, json.dumps(details)),
-        )
-        self._commit_if_needed()
-
-    @require_connection
     def clear_runner_covered_by(self, runner: str) -> None:
         """Remove only measured edges pointing to test symbols owned by one runner."""
         self.conn.execute(
@@ -2516,70 +2108,18 @@ class DatabaseStore:
 
     @require_connection
     def prune_runner_test_symbols(self, runner: str) -> None:
-        """Remove obsolete synthetic test identities that have no retained result or evidence."""
+        """Remove obsolete synthetic test identities that have no retained result."""
         self.conn.execute(
             """DELETE FROM symbols AS test
                WHERE test.symbol_type = 'test' AND test.runner = ?
                  AND NOT EXISTS (
                      SELECT 1 FROM test_runs r WHERE r.test_id = test.symbol_name AND r.runner = test.runner
                  )
-                 AND NOT EXISTS (
-                     SELECT 1 FROM test_run_observations o WHERE o.test_id = test.symbol_name
-                         AND o.runner = test.runner
-                 )
                  AND NOT EXISTS (SELECT 1 FROM symbol_references r WHERE r.from_symbol_id = test.id)
-                 AND NOT EXISTS (SELECT 1 FROM symbol_references r WHERE r.to_symbol_id = test.id)
-                 AND NOT EXISTS (
-                     SELECT 1 FROM test_evidence e WHERE e.runner = test.runner AND e.test_id = test.symbol_name
-                 )""",
+                 AND NOT EXISTS (SELECT 1 FROM symbol_references r WHERE r.to_symbol_id = test.id)""",
             (runner,),
         )
         self._commit_if_needed()
-
-    @require_connection
-    def record_test_evidence(self, evidence: TestEvidence) -> None:
-        """Upsert one assertion site on an existing, stable runner/test identity."""
-        cursor = self.conn.execute(
-            """INSERT INTO test_evidence (
-                   runner, test_id, target_kind, target_key, target_revision, evidence_kind,
-                   source, source_path, source_line, source_revision, run_key, attempt,
-                   capture_scope, test_result, assertion_result, expected_failure, flaky
-               )
-               SELECT :runner, :test_id, :target_kind, :target_key, :target_revision, :evidence_kind,
-                      :source, :source_path, :source_line, :source_revision, :run_key, :attempt,
-                      :capture_scope, :test_result, :assertion_result, :expected_failure, :flaky
-               WHERE EXISTS (
-                   SELECT 1 FROM symbols
-                   WHERE symbol_type = 'test' AND runner = :runner AND symbol_name = :test_id
-               )
-               ON CONFLICT DO UPDATE SET source_revision = excluded.source_revision,
-                   run_key = excluded.run_key, attempt = excluded.attempt,
-                   capture_scope = excluded.capture_scope, test_result = excluded.test_result,
-                   assertion_result = excluded.assertion_result,
-                   expected_failure = excluded.expected_failure, flaky = excluded.flaky""",
-            asdict(evidence),
-        )
-        if not cursor.rowcount:
-            raise ValueError("test evidence requires an existing owned test identity")
-        self._commit_if_needed()
-
-    @require_connection
-    def get_test_evidence(self, target_kind: str, target_key: str) -> List[TestEvidence]:
-        """Read bounded evidence for one target, including older revisions."""
-        rows = self.conn.execute(
-            """SELECT * FROM test_evidence WHERE target_kind = ? AND target_key = ?
-               ORDER BY run_key DESC, runner, test_id LIMIT 2048""",
-            (target_kind, target_key),
-        )
-        evidence = []
-        for row in rows:
-            values = dict(row)
-            values.update(expected_failure=bool(row['expected_failure']), flaky=bool(row['flaky']))
-            try:
-                evidence.append(TestEvidence(**values))
-            except ValueError:
-                continue
-        return evidence
 
     # =========================================================================
     # Test Quality Visualization Methods (Sprint 27 Phase 2)
@@ -2615,7 +2155,6 @@ class DatabaseStore:
             where += " AND s.language IN ('javascript', 'typescript')"
         elif language is not None:
             where += " AND COALESCE(s.language, '') NOT IN ('javascript', 'typescript')"
-        visibility, params = self._playwright_edge_visibility('s', 'sr') if language != 'python' else ('1=1', [])
         rows = self.conn.execute(
             f"""
             SELECT s.id, s.symbol_name, s.symbol_type, s.file_path, s.parent_name,
@@ -2623,10 +2162,10 @@ class DatabaseStore:
                    COUNT(DISTINCT sr.to_symbol_id) AS covering_test_count
             FROM symbols s
             LEFT JOIN symbol_references sr
-                   ON sr.from_symbol_id = s.id AND sr.reference_type = 'covered-by' AND {visibility}
+                   ON sr.from_symbol_id = s.id AND sr.reference_type = 'covered-by'
             WHERE {where}
             GROUP BY s.id
-            """, params,
+            """,
         ).fetchall()
         return [
             {

@@ -4,6 +4,7 @@ import pytest
 
 from tests.via_runner import run_via
 from via.commands import coverage as cov
+from via.commands import coverage_js_import
 from via.commands.capture_install import SETUP_FILES_LINE
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 
@@ -13,8 +14,7 @@ def calls(monkeypatch):
     """Record what the single import hands to each language importer; none of them runs for real."""
     seen = {"python": [], "js": [], "playwright": []}
     monkeypatch.setattr(cov, "import_contexts", lambda root, path, **kw: seen["python"].append((path, kw)) or EXIT_SUCCESS)
-    monkeypatch.setattr(
-        cov, "import_js_contexts", lambda root, explicit_roots=None, **kw: seen["js"].append(explicit_roots) or EXIT_SUCCESS)
+    monkeypatch.setattr(coverage_js_import, "import_js_contexts", lambda root: seen["js"].append(root) or EXIT_SUCCESS)
     monkeypatch.setattr(cov, "_import_playwright", lambda root, path: seen["playwright"].append(path) or EXIT_SUCCESS)
     return seen
 
@@ -35,20 +35,15 @@ def with_js(project):
     (cov_dir / "100-aa.json").write_text("{}")
 
 
-def with_source(project, value='["pkg"]'):
-    (project / "pyproject.toml").write_text(f"[tool.via.coverage]\nsource = {value}\n")
-
-
 def test_everything_present_is_imported_in_one_call_and_nothing_is_reported_missing(project, calls, capsys):
     with_python(project)
     with_js(project)
-    with_source(project)
     (project / ".via" / "js" / "playwright.json").write_text("{}")
 
     assert cov.import_everything(str(project)) == EXIT_SUCCESS
 
     assert [path for path, _ in calls["python"]] == [str(project / ".coverage")]
-    assert calls["js"] == [None]
+    assert calls["js"] == [str(project)]
     assert calls["playwright"] == [project / ".via" / "js" / "playwright.json"]
     out = capsys.readouterr().out
     assert "Missing" not in out and "Note:" not in out
@@ -58,7 +53,7 @@ def test_a_pure_python_project_prints_nothing_about_javascript(project, calls, c
     assert cov.import_everything(str(project)) == EXIT_ERROR
 
     out = capsys.readouterr().out
-    assert "Missing: per-test coverage data" in out and "Missing: source packages" in out
+    assert "Missing: per-test coverage data" in out
     assert "Vitest" not in out and "Playwright" not in out and SETUP_FILES_LINE not in out
 
 
@@ -117,9 +112,8 @@ def test_nothing_present_prints_every_missing_item_in_one_go_and_fails(project, 
     assert calls == {"python": [], "js": [], "playwright": []}
     assert "Missing: per-test coverage data" in out                      # Python
     assert "via install" in out and SETUP_FILES_LINE in out               # JS setup (AC5)
-    assert "Missing: source packages" in out and "[tool.via.coverage]" in out  # AC2 unseeded
     assert "Note: Playwright results" in out                              # optional input
-    assert out.count("  Why:") == 4 and out.count("  Fix:") + out.count("  To add them:") == 4
+    assert out.count("  Why:") == 3 and out.count("  Fix:") + out.count("  To add them:") == 3
 
 
 def test_each_language_is_imported_alone_without_blocking_on_the_others(project, calls, capsys):
@@ -127,7 +121,7 @@ def test_each_language_is_imported_alone_without_blocking_on_the_others(project,
 
     assert cov.import_everything(str(project)) == EXIT_SUCCESS
 
-    assert calls["js"] == [None] and calls["python"] == []
+    assert calls["js"] == [str(project)] and calls["python"] == []
     assert "Missing: per-test coverage data" in capsys.readouterr().out
 
 
@@ -143,75 +137,14 @@ def test_a_failing_import_makes_the_whole_command_fail_but_the_others_still_run(
     monkeypatch.setattr(cov, "import_contexts", lambda *a, **k: EXIT_ERROR)
 
     assert cov.import_everything(str(project)) == EXIT_ERROR
-    assert calls["js"] == [None]
+    assert calls["js"] == [str(project)]
 
 
-def test_a_python_source_never_drops_the_javascript_data(project, calls):
-    with_js(project)
-    with_source(project)
-    (project / "other").mkdir()
-
-    cov.import_everything(str(project))
-    cov.import_everything(str(project), sources=["other"])
-
-    assert calls["js"] == [None, None]  # JavaScript keeps its own scope; `source` is the Python source
-
-
-def test_the_cli_flag_overrides_the_config_and_counts_as_set(project, calls, capsys):
-    (project / "other").mkdir()
-
-    cov.import_everything(str(project), sources=["other"])
-
-    assert "source packages" not in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("value", ['"../x"', '"/etc"', '5', '"missing"'])
-def test_an_untrusted_source_in_the_config_stops_the_import(project, calls, capsys, value):
-    with_python(project)
-    with_js(project)
-    with_source(project, value)
-
-    assert cov.import_everything(str(project)) == EXIT_ERROR
-
-    assert calls == {"python": [], "js": [], "playwright": []}
-    assert "Error:" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("flag", ["../x", "/etc", "missing"])
-def test_an_untrusted_source_flag_stops_the_import_before_any_language_runs(project, calls, capsys, flag):
-    with_python(project)
-    with_js(project)
-
-    assert cov.import_everything(str(project), sources=[flag]) == EXIT_ERROR
-
-    assert calls == {"python": [], "js": [], "playwright": []}
-    assert "Error:" in capsys.readouterr().err
-
-
-def test_the_run_reads_source_from_the_config_unless_the_flag_is_given(project):
-    with_source(project)
-    (project / "other").mkdir()
-
-    assert cov.run_sources(str(project), None) == ["pkg"]
-    assert cov.run_sources(str(project), ["other"]) == ["other"]
-    assert cov.run_sources(str(project / "nowhere"), None) is None
-
-
-def test_a_set_source_is_not_reported_missing_and_an_unset_one_is(project, calls, capsys):
-    with_python(project)
-    with_source(project)
-    cov.import_everything(str(project))
-    assert "source packages" not in capsys.readouterr().out
-
-    (project / "pyproject.toml").write_text("[project]\nname = 'x'\n")
-    cov.import_everything(str(project))
-    assert "Missing: source packages" in capsys.readouterr().out
-
-
-def test_the_cli_has_no_language_option_any_more_and_help_names_the_inputs(project):
+def test_the_cli_names_its_inputs_and_has_no_language_or_source_option(project):
     assert run_via(project, "coverage", "import-contexts", "--language", "javascript").returncode == 2
+    assert run_via(project, "coverage", "import-contexts", "--source", "pkg").returncode == 2
 
     help_text = " ".join(run_via(project, "coverage", "import-contexts", "--help").stdout.split())
 
-    assert "--language" not in help_text
-    assert "via:vitest" in help_text and "playwright.json" in help_text and "--source" in help_text
+    assert "--language" not in help_text and "--source" not in help_text
+    assert "via:vitest" in help_text and "playwright.json" in help_text

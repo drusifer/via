@@ -59,23 +59,6 @@ def test_python_fixtures_pass_under_plain_pytest(coverage_project, name):
     assert time.monotonic() - started < CEILING_SECONDS
 
 
-def test_py_only_passes_through_via_coverage_run(coverage_project):
-    project = coverage_project("py_only")
-    report = project / "report.html"
-    started = time.monotonic()
-
-    result = _real_subprocess_run(
-        [sys.executable, "-m", "via", "coverage", "run", "-o", str(report),
-         "--", "-q", "-p", "no:cacheprovider"],
-        capture_output=True, text=True, timeout=120, cwd=str(project),
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert report.exists()
-    assert (project / ".coverage").exists()
-    assert time.monotonic() - started < CEILING_SECONDS
-
-
 @needs_node
 def test_js_only_reports_designed_outcomes_and_disambiguatable_titles(coverage_project):
     project = coverage_project("js_only", link_node_modules=True)

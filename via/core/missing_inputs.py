@@ -57,7 +57,6 @@ class MissingInput:
 
 
 SETUP_FILES_LINE = "setupFiles: ['./.via/js/via_vitest_setup.mjs']"
-SOURCE_HINT = '[tool.via.coverage]\nsource = ["<your package>"]'
 
 
 def missing_js_setup(run_command: str) -> MissingInput:
@@ -69,16 +68,6 @@ def missing_js_setup(run_command: str) -> MissingInput:
         how=f"via install   (writes .via/js/via_vitest_setup.mjs)\nAdd this once to your Vitest config: {SETUP_FILES_LINE}\n"
             f"Then run: {run_command}",
         blocking=False,
-    )
-
-
-def missing_source() -> MissingInput:
-    """AC2: `[tool.via.coverage] source` is unseeded, so say how to set it."""
-    return MissingInput(
-        what="source packages ([tool.via.coverage] source is not set in pyproject.toml)",
-        why="VIA reports on the Python code under these packages; without them it cannot tell which code is yours.",
-        how=f"via install   (seeds it from your coverage or build config)\nor add it by hand:\n{SOURCE_HINT}\n"
-            "or pass --source for this run",
     )
 
 

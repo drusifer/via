@@ -1,94 +1,59 @@
 # Test Coverage & Quality Visualization
 
-TL;DR: Run `via coverage run` for pytest and Vitest analysis in one HTML report. Add `--playwright` for browser outcomes or `--playwright-js` for outcomes and the VIA Chromium JavaScript pilot. Use Coverage to inspect indexed symbols, asserted DOM elements, or verified requirements and their tests. Query execution links with `-Vcovered-by` or browse the web UI's Coverage view.
+TL;DR: Run your pytest and Vitest tests with per-test coverage, then `via coverage import-contexts` and `via coverage report` for one HTML report. Playwright results import from `.via/js/playwright.json`. Use Coverage to inspect indexed symbols and the tests that cover them. Query execution links with `-Vcovered-by` or browse the web UI's Coverage view.
 
 ## Table of Contents
 
-- [Running the Full Analysis](#running-the-full-analysis-via-coverage-run)
+- [Running the Analysis](#running-the-analysis)
 - [Adding Playwright to the report](#adding-playwright-to-the-report)
 - [Reading the Coverage section](#reading-the-coverage-section)
-- [Reading UI requirement and DOM evidence](#reading-ui-requirement-and-dom-evidence)
 - [Comparing runs over time](#comparing-runs-over-time)
 - [Coverage breadth histogram](#coverage-breadth-histogram)
 - [Reading the test quality audit](#reading-the-test-quality-audit)
+- [Assertion smells](#assertion-smells-smelly-assert)
 - [Capturing Coverage](#capturing-coverage)
 - [Querying Coverage](#querying-coverage)
 - [Web UI Coverage View](#web-ui-coverage-view)
 
 ---
 
-## Running the Full Analysis (`via coverage run`)
+## Running the Analysis
 
-`via coverage run` is the one-command pipeline: index, per-test coverage capture, import, and the HTML Test Quality Report, for Python, JavaScript/TypeScript, or both in one report.
+VIA never runs your tests. You run them the way your project needs, with per-test coverage, and VIA imports the output into the index and writes one HTML Test Quality Report for Python, JavaScript/TypeScript, or both.
 
 ```bash
-via coverage run                       # auto-detect languages and sources
-via coverage run -- -v tests/          # arguments after -- go to pytest only
-via coverage run --no-js               # Python only (also: --python-only)
-via coverage run --no-python           # JavaScript only (also: --js-only)
-via coverage run --js-arg tests/js/utils.test.js --js-timeout 300
+via install                                   # once: Python source root and the Vitest capture setup
+pytest --cov=<pkg> --cov-branch --cov-context=test --junitxml=junit.xml
+task via:vitest                               # JavaScript, when the project has Vitest
+via coverage import-contexts .coverage --junit junit.xml
+via coverage report -o coverage/via-test-quality-report.html
 ```
 
-**Trust model.** `via coverage run` executes project tests, runner configuration, plugins and setup code with your inherited environment. An explicit Playwright run also launches the configured web server. Run it only in projects whose code you trust. VIA treats runner output and `.via/` and `.coverage*` artifacts as untrusted input. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never launch the test runners. The generated HTML report is a data artifact.
+`via coverage report` first brings the index in line with the files on disk (the same pass as `via index .`), so deleted files and removed symbols never reach the report. Index runs never queue: a `via index` or report refresh that finds another run in progress, or one that finished less than 30 seconds ago, does nothing, prints `Index is already fresh` and exits 0. Delete `.via/index.db` (or run `via index --force`) to rebuild at once. `via index .` does the same on its own: it removes files that no longer exist or are newly excluded and re-parses any file whose size or modification time changed.
 
-**Vitest runs automatically.** `via coverage run` runs Vitest when it finds `vitest` in `package.json` or a `vitest.config.*` and the tools are present. Use `--no-js` to skip it. VIA uses `node` from `PATH` and the project's own `node_modules/.bin/vitest` (Vitest 4 or newer, with no coverage provider package needed). If either tool is missing, the run prints the cause and carries on with Python.
+**Trust model.** Only your own test runs execute project code. VIA treats runner output and `.via/` and `.coverage*` artifacts as untrusted input. `via index`, `query`, `serve`, `coverage import-contexts` and `coverage report` never launch the test runners. The generated HTML report is a data artifact.
+
+**What is imported.** `import-contexts` reads the Python `.coverage` file (or `coverage json --show-contexts` output) and an optional JUnit XML report, the Vitest data under `.via/js`, and Playwright results from `.via/js/playwright.json`, then prints what is missing. Set `COVERAGE_CORE=ctrace` when you run pytest yourself: the default `sysmon` core can silently record only some tests' contexts.
 
 ### Adding Playwright to the report
 
-Managed collection uses Linux with a readable `/proc/self/environ`, Node.js on `PATH`, and the project's local Playwright and installed Chromium. For this repository, follow the [developer setup](../SDLC.md#2-setup), including `npm ci` and `npx playwright install chromium`. Activate `.venv` and run from the repository root with port 18765 free. The configured test server and fixtures use the project Python. The managed run installs no tools or browsers.
-
-```bash
-via coverage run --playwright --source via
-via coverage run --playwright-js --source via
-```
-
-`--playwright` collects outcomes, durations and attempt details. `--playwright-js` implies `--playwright` and adds the Chromium pilot below. Arguments after `--` still apply only to pytest. Open `coverage/via-test-quality-report.html` or the `-o` path you selected. With all three runners captured, **All Runners** opens the same results table with pytest, Vitest and Playwright. Use **Runner** to find browser results or **Language** to find Python or JavaScript results. JavaScript can include both Vitest and Playwright. Result-only rows display **Not collected** for code coverage and stay out of code coverage classification. Completed runs retain failed outcomes in the report. If Playwright cannot publish a complete capture, the command writes the report with an availability notice and exits with an error. Partial or rejected captures preserve the last complete browser results.
-
-The JavaScript pilot measures the Chromium project's two cases below in `tests/e2e/app.spec.js`, each at repeat index zero with a single initial attempt. It records V8 execution from before navigation and credits indexed symbols only for `http://localhost:18765/static/app.js`, backed by `via/web/static/app.js`. The served, live and indexed source bytes must agree. The source and each case's capture artifact are capped at 256 KiB, and admission allows up to eight source snapshots per case. A valid capture can measure zero symbols. A missing or stale capture for a pilot case is unavailable.
-
-The pilot cases are **Query Flow › glob query returns matching result card** and **Status Bar › loads and shows indexed directory info**. The report's `runQuery` lookup and the normal `covered-by` relationship list the Query case and its Vitest peers under one production symbol. Status Bar is the control case and has no `runQuery` link. Everything outside the pilot remains result-only. [Chromium pilot and query evidence](../../agents/trin/PWC_CHROMIUM_INTEGRATED_QA.md)
-
-Existing indexes migrate in place to schema v14 when opened by VIA's index or coverage workflow. The migration adds the indexed source digest used to validate pilot credit while retaining existing test identities and outcomes. Refreshing the indexed app source on a change or a forced rebuild retires the old pilot measurements. Run `via coverage run --playwright-js --source via` again to collect against the refreshed index.
+Run Playwright in your project with its JSON reporter and write the report to `.via/js/playwright.json` (for example `PLAYWRIGHT_JSON_OUTPUT_FILE=.via/js/playwright.json npx playwright test --reporter=json`). `via coverage import-contexts` then imports outcomes, durations and attempt details into the same results table as pytest and Vitest. Use **Runner** to find browser results or **Language** to find Python or JavaScript results. Result-only rows display **Not collected** for code coverage and stay out of code coverage classification. An unusable report is printed as a Note and nothing is imported.
 
 ### Reading the Coverage section
 
-The report opens on **Coverage → Symbols**, with all runners and source languages selected. **Collector scopes** uses the eligible source inventories declared by the selected collectors. **Indexed production** shows the wider indexed inventory, and the `via/web/static/app.js` option narrows the report to the pilot file when available. Use **Runner** to choose whose results and execution links contribute, and **Source language** to limit the symbol inventory. With Playwright selected under **Collector scopes**, the symbol scope is the pilot asset.
+The report opens on **Coverage → Symbols**, with all runners and source languages selected. **Collector scopes** uses the eligible source inventories declared by the selected collectors. **Indexed production** shows the wider indexed inventory. Use **Runner** to choose whose results and execution links contribute, and **Source language** to limit the symbol inventory.
 
-The numerator counts distinct indexed production symbols with admitted execution links across the selected tests. A symbol that Vitest and Chromium both covered counts once. The denominator includes every eligible symbol inside the measured portion of the selected scope, including uncovered symbols. If the selection extends beyond measured coverage, the report shows how many eligible targets remain unavailable. Zero credit with a measured inventory is reported as zero. An empty inventory, unavailable coverage, and a stale capture have separate states.
+The numerator counts distinct indexed production symbols with admitted execution links across the selected tests. A symbol that several tests covered counts once. The denominator includes every eligible symbol inside the measured portion of the selected scope, including uncovered symbols. If the selection extends beyond measured coverage, the report shows how many eligible targets remain unavailable. Zero credit with a measured inventory is reported as zero. An empty inventory, unavailable coverage, and a stale capture have separate states.
 
-Use the target search and **Covered targets** or **Uncovered targets** to inspect the same inventory behind the coverage totals. Select a target and follow an evidence link to the corresponding row in the shared audit table. Use **Find targets** on a test row with linked evidence for the reverse drill-down. A point in the current **Duration vs. Symbols Covered** chart also opens its test row. Sorting, search, and audit chips narrow the displayed rows while the selected coverage inventory stays fixed.
+Use the target search and **Covered targets** or **Uncovered targets** to inspect the same inventory behind the coverage totals. Select a target and follow a test link to the corresponding row in the shared audit table. Use **Find targets** on a test row with covered symbols for the reverse drill-down. A point in the current **Duration vs. Symbols Covered** chart also opens its test row. Sorting, search, and audit chips narrow the displayed rows while the selected coverage inventory stays fixed.
 
-### Reading UI requirement and DOM evidence
+### Choosing what is measured
 
-In **Coverage**, switch **Target** to **Requirements** or **DOM elements** to see assertion evidence in the same section. These views retain the selected authored inventory when you change **Runner**, and credit current evidence from the selected runner. The outcome table and two-way evidence links stay available. Code-specific charts and metrics are shown under **Symbols**.
+Your own test run decides what is recorded: `--cov` and `[run] source` for coverage.py, `coverage.include` for Vitest. VIA then applies its standard exclusions when it imports and reports. The import never counts `tests`, `.venv`/`venv`, `node_modules`, `.git`, `.via`, `build`, `dist`, `*.egg-info`, `.tox` and hidden directories. The Coverage section shows the availability of the selected collectors.
 
-**Requirements** divides verified requirements by the reviewed requirements in the selection. Select a requirement to inspect the mapped tests and assertion sites. Current failure evidence takes precedence over passing evidence for the same requirement. A mapped pytest or Playwright assertion can verify a requirement even when its test supplies no production symbol coverage.
+There are no source-root options: the scope is the whole project minus those exclusions, so the only way to narrow it is to narrow what your test run records.
 
-**DOM elements** divides asserted occurrences by the eligible authored occurrences in the selected indexed template. Tags with an ID or class, controls, and landmarks are eligible. Choose the template's **Controls only** scope for the controls denominator. Each source occurrence counts once, even if it renders many times or several tests assert it. Credit requires a passing assertion mapped to that current source occurrence. A click alone is interaction evidence. A runtime-generated element without a source mapping appears as unmapped.
-
-### Choosing what is measured: `--source` and `--js-source`
-
-**`--source auto` is the default** (v0.2.0 measured the whole project; use `--source .` to get that back). With no flags, via picks the real source code for each language and prints what it chose:
-
-```text
-Auto-detected Python sources: via
-Auto-detected JS sources: src (from tsconfig include)
-```
-
-| Flag | Effect |
-|---|---|
-| `--source PKG` (repeatable) | Python roots only; replaces auto-detection for Python, JavaScript stays on auto |
-| `--js-source DIR` (repeatable) | JS/TS roots only; replaces auto-detection for JavaScript, Python stays on auto |
-| `--source auto` | the default; resolves both languages |
-| `--source .` / `--js-source .` | measure the whole project for that language (restores the v0.2.0 behavior) |
-
-Explicit roots must be inside the project (symlinks are resolved and checked); an invalid root exits with code 2. JavaScript precedence, highest first: `--js-source`, Vitest `coverage.include`, tsconfig `include`, directories derived from the via index, then the whole project.
-
-When nothing narrower is found for a language, via measures the whole project for that language and prints `Note: no <Python|JS> sources auto-detected; measuring the whole project (use --source/--js-source to choose)`. The whole-project fallback (and `--source .`) always omits: `tests`, `.venv`/`venv`, `node_modules`, `.git`, `.via`, `build`, `dist`, `*.egg-info`, `.tox` and hidden directories (JavaScript also `*.d.ts` and `*.min.js`). A project-local vendor directory is excluded only when auto narrows to real source roots and stays measured in the whole-project fallback and under `--source .`. The Coverage section shows the roots and availability of the selected collectors.
-
-**JS auto exclusions.** Auto scope also omits a top-level `agents/`, hidden agent/skill directories, via's own harness files (`via_vitest_setup.mjs`, `via_v8_ranges.mjs`, by basename), and output directories including `htmlcov`, `playwright-report`, `test-results` and `storybook-static`. Ordinary `scripts/` source and a nested `src/agents/` stay eligible. When discovery skips agent files it prints `Note: skipped N JS file(s) in agent folders`. The report's JavaScript symbol coverage and module counts use the run's JS roots, so choosing `--js-source` also changes what the report counts.
-
-An explicit `--js-source DIR` bypasses these auto exclusions within the roots you name, allowing real code in `agents/` or an output-named directory to be measured. `.git`, `.via`, `node_modules` and test-named files remain excluded. Roots taken from Vitest `coverage.include` or tsconfig do **not** receive this explicit override: the report still applies auto exclusions even if the importer recorded such files. Use `--js-source agents` when you intend to include a top-level `agents/` source directory. Python exclusion behavior is unchanged. The implementation decision and this known narrowing are [ADR-30-2](../DECISIONS.md#adr-30-2-shared-js-auto-exclusions-and-report-source-scope).
+**JS exclusions.** The JavaScript scope also omits test-named files (`*.test.*`, `*.spec.*`), a top-level `agents/`, hidden agent/skill directories, via's own harness files (`via_vitest_setup.mjs`, `via_v8_ranges.mjs`, by basename), and output directories including `htmlcov`, `playwright-report`, `test-results` and `storybook-static`. Ordinary `scripts/` source and a nested `src/agents/` stay eligible. The decision is [ADR-30-2](../DECISIONS.md#adr-30-2-shared-js-auto-exclusions-and-report-source-scope).
 
 ### Which JavaScript symbols count
 
@@ -98,7 +63,7 @@ Coverage attribution uses the same shared walker as indexing, matching executed 
 
 Callbacks, deeper nested functions, class-field arrows, generators, prototype assignments (`X.prototype.m = function`) and AMD `define()` remain outside this symbol model. Module-level constant values are not executable coverage symbols. Call edges, HTTP calls and string constants retain their existing top-level extraction behavior.
 
-After an extraction upgrade, the index compares stored per-language parser versions and re-parses changed languages even when source mtimes are unchanged. Legacy JS indexes are refreshed once; Python is unchanged by this upgrade. If an individual file fails during that refresh, it can retain old symbols until it changes or you run `via index --force`. See [ADR-30-1](../DECISIONS.md#adr-30-1-shared-bounded-extraction-of-js-module-pattern-symbols) for bounds, identity rules and migration details.
+After an extraction upgrade, the index compares stored per-language parser versions and re-parses changed languages even when source mtimes are unchanged. If an individual file fails during that refresh, it can retain old symbols until it changes or you run `via index --force`. See [ADR-30-1](../DECISIONS.md#adr-30-1-shared-bounded-extraction-of-js-module-pattern-symbols) for bounds and identity rules.
 
 ### Comparing runs over time
 
@@ -108,11 +73,11 @@ Report generation reads the checked-in baseline and writes a separate candidate 
 
 VIA keeps up to 20 run summaries in `.via/coverage_history.json`. Comparisons use the same target kind, runner and source selection, coverage unit, and measurement policy. Ordinary file revisions can be compared within a compatible scope. The duration trend includes compatible captures. The audit and lookup describe the latest capture. Coverage regression alerts and per-file deltas use the immediate previous capture when compatible detail is available.
 
-Legacy reports remain readable and legacy pins remain selectable. The current report shows legacy values under their recorded units, separately from the modern deltas. It shows **Before** as unavailable for incompatible scopes or policies while still showing **After**. Missing graph points or per-file detail affect those views even when a compatible summary is present. A standalone HTML file includes the history available when it was generated.
+The report shows **Before** as unavailable for incompatible scopes or policies while still showing **After**. Missing graph points or per-file detail affect those views even when a compatible summary is present. History and baseline files that are not in the current format are ignored. A standalone HTML file includes the history available when it was generated.
 
 ### Coverage breadth histogram
 
-The **Test Pyramid** includes passing measured tests with at least one covered symbol in the selected inventory. The breadth score is `100 × √(symbol share × file share)`. Divide each test's distinct covered symbols by all measured eligible symbols in the selection, including uncovered ones. Divide its distinct covered source files by all files represented in that same symbol inventory. With all languages selected, both denominators use the combined inventory. VIA's own pytest bookkeeping is excluded.
+The **Test Pyramid** includes passing measured tests with at least one covered symbol in the selected inventory. The breadth score is `100 × √(symbol share × file share)`. Divide each test's distinct covered symbols by all measured eligible symbols in the selection, including uncovered ones. Divide its distinct covered source files by all files represented in that same symbol inventory. With all languages selected, both denominators use the combined inventory.
 
 The **Tests** view sizes each five-point band by test count. **Time** sums recorded durations in the same bands and reports missing durations. Both views honor the same runner, source language, source scope, and compatible historical selection. **Duration vs. Symbols Covered** uses measured tests with a recorded duration, including measured-zero cases.
 
@@ -120,22 +85,35 @@ The **Tests** view sizes each five-point band by test count. **Time** sums recor
 
 The audit uses the same distinct covered-symbol sets as the coverage tally and charts. Efficiency is covered symbols per recorded second and requires a positive duration. Unique counts show symbols attributed only to that test among measured cases with the same eligible symbol inventory. Cases with outcomes only contribute results and durations, with coverage-dependent fields unavailable.
 
-Overlap for a slow passing test is the share of its covered symbols also covered by its closest faster passing peer. Peers are ranked by shared symbols, then by the share of the combined set they share. The peer must have measured coverage over the same eligible symbol inventory. Different runners can qualify when the selected source slice gives both the same inventory. For example, select the pilot asset to compare eligible Vitest and Chromium tests there. The app-only Chromium capture and full Vitest scope have different inventories. The audit marks full containment when the faster peer covers every symbol the test covered. Compare the assertions, setup, and inputs before merging tests, since matching symbols can include different paths through those symbols.
+Overlap for a slow passing test is the share of its covered symbols also covered by its closest faster passing peer. Peers are ranked by shared symbols, then by the share of the combined set they share. The peer must have measured coverage over the same eligible symbol inventory. Different runners can qualify when the selected source slice gives both the same inventory. The audit marks full containment when the faster peer covers every symbol the test covered. Compare the assertions, setup, and inputs before merging tests, since matching symbols can include different paths through those symbols.
 
-Python statement and branch statistics remain visible as labeled native diagnostics for applicable collector scopes. Older reports can show their original branch-arc overlap values. Current audit flags and coverage comparisons use the selected indexed symbol sets.
+Python statement and branch statistics remain visible as labeled native diagnostics for applicable collector scopes. Audit flags and coverage comparisons use the selected indexed symbol sets.
 
 ### Parse warnings and `.tsx`
 
-`.tsx` files with JSX are parsed with the TSX grammar (`.ts` keeps the plain TypeScript grammar), so React components index with their functions and classes. A file that still fails to parse is indexed with whatever symbols were recovered and listed once at the end of `via index` (and in step 1 of `via coverage run`) as `Parse warnings: <N> file(s)` followed by `  <path>: syntax error near line <L>`, at most 20 lines; the report header shows the same count. It does not change the exit code.
+`.tsx` files with JSX are parsed with the TSX grammar (`.ts` keeps the plain TypeScript grammar), so React components index with their functions and classes. A file that still fails to parse is indexed with whatever symbols were recovered and listed once at the end of `via index` as `Parse warnings: <N> file(s)` followed by `  <path>: syntax error near line <L>`, at most 20 lines; the report header shows the same count. It does not change the exit code.
 
-### JavaScript assertion smells
+### Assertion smells (`smelly-assert`)
 
-The report flags Vitest tests that can pass without checking anything, using the same badges as Python: `TAUTOLOGY`, `SWALLOWED`, `BROAD RAISES`, `NO ASSERTS`, `LOOP/IF ONLY` and `MOCK ASSERTS`, plus two JavaScript-only smells:
+A test is classed `smelly-assert` when it has at least one smell: a pattern that lets it pass without checking anything. The report finds them with static AST analysis, per language: Python tests (pytest/unittest) and JavaScript tests (Vitest). The smells are language-neutral ideas, and each runner is matched by its own idiom:
+
+| Badge | Meaning | Python | JavaScript |
+| :--- | :--- | :--- | :--- |
+| `TAUTOLOGY` | An assertion that is always true. | `assert True`, `x == x` | `expect(x).toBe(x)` |
+| `BROAD RAISES` | A catch-all error check with no specific type or message. | `pytest.raises(Exception)` without `match=` | `toThrow(Error)` with no message |
+| `SWALLOWED` | An assertion whose failure is caught and hidden. | assert inside a broad `try/except` | assert inside a `catch` that never rethrows |
+| `NO ASSERTS` | The test makes no assertions. | no `assert` statements or helpers | no `expect` calls or assert helpers |
+| `LOOP/IF ONLY` | Every assertion sits where it may never run. | inside `for`/`if`/`except` | inside `for`/`if`/`catch` or a callback that never runs |
+| `MOCK ASSERTS` | The only assertions check mock calls, with no value checks. | `mock.assert_called*` | `toHaveBeenCalled*` |
+
+Two smells exist only for JavaScript, because Python has no equivalent syntax:
 
 - `NO MATCHER`: an `expect(...)` that never reaches a matcher call, so it asserts nothing (for example `expect(add(1, 2))` instead of `expect(add(1, 2)).toBe(3)`).
 - `NOT-THROW ONLY`: every assertion in the test is `.not.toThrow()` (or `.not.toThrowError()`), which checks only that nothing was thrown.
 
-Assertions in `beforeEach`/`beforeAll` hooks and in local helper functions are credited to the tests they apply to, so helper-based tests are not false positives.
+Assertions in `beforeEach`/`beforeAll` hooks (JavaScript) and in local helper functions (both languages) are credited to the tests they apply to, so helper-based tests are not false positives.
+
+Smelly-assert has the lowest precedence of the quality flags. A test that is also slow with zero or low coverage, slow with overlap, slow with no unique symbols, or mocks-only gets that flag instead, and its smells still show on the row. A slow zero-coverage test whose coverage comes from a shared fixture is classed `smelly-assert` if it has smells and `ok` otherwise. Use the `Smelly Asserts` filter chip to list every test with a smell regardless of its flag.
 
 ## Capturing Coverage
 
@@ -157,7 +135,7 @@ via coverage report -o coverage/via-test-quality-report.html
 ```
 
 - `import-contexts` reads `.coverage` (including per-test subprocess coverage via `coverage.py`'s `patch = ["subprocess"]` and `conftest.py` context propagation), replaces stale `covered-by` edges and `test_runs` rows cleanly, and matches only executable body lines (skipping import-time `def`/`class` headers).
-- Set `COVERAGE_CORE=ctrace` (or `[run] core = ctrace`) when you run pytest yourself. The default `sysmon` core can silently record only some tests' contexts. `via coverage run` sets it for you (a `COVERAGE_CORE` you already set is kept). `import-contexts` validates its inputs: if the results list tests that ran but the coverage file has no context for them, it names how many and how to record them. It never judges how much code is covered.
+- Set `COVERAGE_CORE=ctrace` (or `[run] core = ctrace`) when you run pytest yourself. The default `sysmon` core can silently record only some tests' contexts. `import-contexts` validates its inputs: if the results list tests that ran but the coverage file has no context for them, it names how many and how to record them. It never judges how much code is covered.
 - Re-running `import-contexts` without a JUnit report replaces the earlier status and duration rows and prints a Note with how many were removed; add `--junit PATH` to restore them.
 - `via coverage report` writes a self-contained HTML **Test Quality Report** (`coverage/via-test-quality-report.html` by default, configurable via `-o`, `--slow-threshold`, and `--coverage-file`). When supplying Python coverage data, use branch collection (`--cov-branch` or `branch = true`) for Python's native diagnostics. Current code coverage, audit flags, and comparisons use the shared symbol measurement described above.
 
@@ -169,8 +147,7 @@ and:
 - Upserts per-test run metadata (status, duration, last-run timestamp) into
   a `test_runs` table from a JUnit XML report: `--junit PATH`, else the first of `junit.xml`, `report.xml`,
   `junitxml.xml`, `test-results/junit.xml`, `reports/junit.xml`, `build/test-results/junit.xml`, `.via/junit.xml`
-  (regular, non-symlink files only). Only if none exists does it fall back to the legacy
-  `.via/test_runs.json`. With neither, it prints a `Note:` (imported without pass/fail or duration) and
+  (regular, non-symlink files only). With none, it prints a `Note:` (imported without pass/fail or duration) and
   continues. A `--junit` path that does not exist stops the import with `Missing:`.
 - Prints a `Missing:` block (with `Why:` and `Fix:`) when an input is absent or unusable: no coverage file,
   or a coverage file with no per-test contexts. A test with no context of its own (a subprocess or end-to-end
@@ -200,13 +177,12 @@ validates its inputs; it does not judge how much is covered.
   `--cov-context=test`, or record setup in its own context). Not grouped in v1: module-level data tests (a
   registry read), per-test `setUp`, `tearDownClass`, a `setUpClass` inherited from another file, pytest scoped
   fixtures and JS `beforeAll`.
-- **JavaScript (Vitest) and Playwright:** `via coverage run` produces them (`.via/js/cov/*.json`,
-  `.via/js/results.json`, and `.via/js/playwright.json` with `--playwright`), or run the generated tasks yourself.
-  Run `via install` once (coverage is the default target). It writes `[tool.via.coverage] source` in
-  `pyproject.toml` (only if absent), regenerates `.via/js/via_vitest_setup.mjs`, `via_v8_ranges.mjs` and
-  `Taskfile.via.yml` (tasks `via:pytest`, `via:vitest`, `via:playwright`), and adds one `includes:` entry to an
-  existing `Taskfile.yml`. Add `setupFiles: ['./.via/js/via_vitest_setup.mjs']` to your Vitest config once.
-  `import-contexts` then imports Python, Vitest and Playwright in one run; `--source PKG` overrides `source`.
+- **JavaScript (Vitest) and Playwright:** the generated tasks produce them (`.via/js/cov/*.json`,
+  `.via/js/results.json`, and `.via/js/playwright.json`); run them yourself.
+  Run `via install` once (coverage is the default target). It regenerates `.via/js/via_vitest_setup.mjs`,
+  `via_v8_ranges.mjs` and `Taskfile.via.yml` (tasks `via:pytest`, `via:vitest`, `via:playwright`), and adds one
+  `includes:` entry to an existing `Taskfile.yml`. Add `setupFiles: ['./.via/js/via_vitest_setup.mjs']` to your
+  Vitest config once. `import-contexts` then imports Python, Vitest and Playwright in one run.
 
 ## Querying Coverage
 

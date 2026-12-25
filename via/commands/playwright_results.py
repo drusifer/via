@@ -10,8 +10,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .playwright_browser_coverage import BrowserSourceCapture, load_browser_lines
-
 from via.core.untrusted_json import (
     UntrustedJsonError,
     is_clean_string,
@@ -19,9 +17,8 @@ from via.core.untrusted_json import (
     load_untrusted_json,
 )
 from via.db.store import DatabaseStore
-from via.core.playwright_source import APP_PATH
 
-from .source_roots import JS_SOURCE_SUFFIXES
+from .exclusions import JS_SOURCE_SUFFIXES
 
 RUNNER = 'playwright'
 LANGUAGE = 'javascript'
@@ -35,7 +32,6 @@ MAX_TITLE_LENGTH = 512
 MAX_TITLE_DEPTH = 16
 MAX_TITLE_PATH_BYTES = 4096
 MAX_PATH_LENGTH = 1024
-MAX_SELECTION_LENGTH = 300
 NATIVE_STATUSES = frozenset({'passed', 'failed', 'skipped', 'timedOut', 'interrupted'})
 OUTCOMES = frozenset({'expected', 'unexpected', 'skipped', 'flaky'})
 OUTCOME_STATUS = {'expected': 'pass', 'flaky': 'pass', 'unexpected': 'fail', 'skipped': 'skip'}
@@ -172,19 +168,16 @@ def _reported_outcome(expected: str, attempts: list[tuple[str, float]]) -> str:
 
 def _case(
     test: dict, project: str, project_name: str, path: str, titles: tuple[str, ...],
-    repeat: int, complete: bool,
-) -> _Case | None:
+    repeat: int,
+) -> _Case:
     expected = _enum(test.get('expectedStatus'), NATIVE_STATUSES)
     outcome = _enum(test.get('status'), OUTCOMES)
     attempts = [_attempt(item, retry) for retry, item in enumerate(_items(test.get('results'), MAX_ATTEMPTS))]
     if outcome != _reported_outcome(expected, attempts):
         raise _Rejected('inconsistent-outcome')
-    if complete and (any(status == 'interrupted' for status, _ in attempts)
-                     or (not attempts and expected != 'skipped')):
+    if any(status == 'interrupted' for status, _ in attempts) or (not attempts and expected != 'skipped'):
         raise _Rejected('incomplete-run')
-    if not complete and not attempts:
-        return None
-    final = attempts[-1][0] if attempts else 'skipped'
+    final =attempts[-1][0] if attempts else 'skipped'
     status = 'error' if final == 'interrupted' else OUTCOME_STATUS[outcome]
     details = {
         'project': project, 'spec_path': path, 'title_path': list(titles), 'repeat_index': repeat,
@@ -201,7 +194,7 @@ def _case(
     return _Case(test_id, status, sum(millis for _, millis in attempts) / 1000, details)
 
 
-def _parse_report(document: object, root: Path, complete: bool) -> tuple[str, list[_Case]]:
+def _parse_report(document: object, root: Path) -> tuple[str, list[_Case]]:
     report = _object(document)
     errors = _items(report.get('errors'))
     for error in errors:
@@ -217,7 +210,7 @@ def _parse_report(document: object, root: Path, complete: bool) -> tuple[str, li
     reporter_root = _under_root(reporter_path, root)
     if not reporter_root.is_dir():
         raise _Rejected('unsafe-spec-path')
-    if complete and config.get('shard') is not None:
+    if config.get('shard') is not None:
         raise _Rejected('incomplete-run')
     projects = _projects(config)
     stats = _object(report.get('stats'))
@@ -253,13 +246,11 @@ def _parse_report(document: object, root: Path, complete: bool) -> tuple[str, li
                 if repeat in indices:
                     raise _Rejected('duplicate-test')
                 indices.add(repeat)
-                case = _case(test, project, name, paths[file], titles, repeat, complete)
+                cases.append(_case(test, project, name, paths[file], titles, repeat))
                 outcomes[test['status']] += 1
-                if case is not None:
-                    cases.append(case)
     if not count:
         raise _Rejected('empty-results')
-    if complete and any(len(indices) != projects[key[0]][1] for key, indices in groups.items()):
+    if any(len(indices) != projects[key[0]][1] for key, indices in groups.items()):
         raise _Rejected('incomplete-repeats')
     if any(not is_int_in(stats.get(outcome), outcomes[outcome], outcomes[outcome]) for outcome in OUTCOMES):
         raise _Rejected('inconsistent-stats')
@@ -276,77 +267,23 @@ def _digest(cases: list[_Case]) -> str:
     return digest.hexdigest()
 
 
-def _link_browser_coverage(store: DatabaseStore, cases: list[_Case], capture: BrowserSourceCapture) -> dict:
-    from .coverage import CoverageSourceChangedError, build_registry, link_covered_symbols
-
-    root = Path(store.index_root)
-    asset_path = str(root / APP_PATH)
-    indexed_digest = store.get_current_playwright_source_digest()
-    capture_digest = capture.source_digest
-    statuses = {}
-    covered = {}
-    for case in cases:
-        status, lines = load_browser_lines(root, case.details, capture)
-        if status == 'not-collected':
-            continue
-        if status == 'measured' and capture.source is not None and indexed_digest == capture_digest:
-            statuses[case.test_id] = {'browser_js': status, 'browser_js_sha256': capture_digest}
-            covered[case.test_id] = {asset_path: lines}
-        else:
-            statuses[case.test_id] = {'browser_js': 'unavailable'}
-    if covered:
-        try:
-            link_covered_symbols(
-                store, build_registry(), covered, LANGUAGE, root=store.index_root, runner=RUNNER,
-                expected_sources={asset_path: capture.source},
-            )
-        except CoverageSourceChangedError:
-            # A changed source invalidates the one eligible asset before any link is written.
-            statuses.update({test_id: {'browser_js': 'unavailable'} for test_id in covered})
-    return statuses
-
-
-def _publish(
-    store: DatabaseStore, cases: list[_Case], event: dict, evidence_revisions: dict[str, str] | None = None,
-    browser_source: BrowserSourceCapture | None = None,
-) -> None:
+def _publish(store: DatabaseStore, cases: list[_Case], event: dict) -> None:
     store.begin_transaction(immediate=True)
     try:
         capture = store.get_runner_capture(RUNNER)
-        if event['status'] != 'rejected':
-            complete = event['status'] == 'complete'
-            identities = [
-                (case, store.get_or_create_test_symbol(case.test_id, LANGUAGE, RUNNER))
-                for case in cases
-            ]
-            store.clear_test_run_observations(RUNNER)
-            if complete:
-                store.clear_runner_covered_by(RUNNER)
-                store.clear_test_runs(runner=RUNNER)
-            measured = _link_browser_coverage(store, cases, browser_source) if complete and browser_source else {}
-            for case, symbol in identities:
-                if complete:
-                    written = store.upsert_test_run(
-                        case.test_id, case.status, case.duration_seconds, event['started_at'],
-                        language=LANGUAGE, runner=RUNNER, details={**case.details, **measured.get(case.test_id, {})},
-                    )
-                    if not written:
-                        raise sqlite3.IntegrityError("test run ID is already owned by another runner")
-                else:
-                    store.insert_test_run_observation(
-                        case.test_id, symbol, case.status, case.duration_seconds, event['started_at'],
-                        language=LANGUAGE, runner=RUNNER, details=case.details,
-                    )
-            if complete:
-                if evidence_revisions:
-                    from .requirement_evidence import record_playwright_requirements
-                    record_playwright_requirements(
-                        store, store.get_runner_test_runs(RUNNER), event, evidence_revisions,
-                    )
-                capture.pop('partial', None)
-                capture['published'] = event
-            else:
-                capture['partial'] = event
+        if event['status'] == 'complete':
+            for case in cases:
+                store.get_or_create_test_symbol(case.test_id, LANGUAGE, RUNNER)
+            store.clear_runner_covered_by(RUNNER)
+            store.clear_test_runs(runner=RUNNER)
+            for case in cases:
+                written = store.upsert_test_run(
+                    case.test_id, case.status, case.duration_seconds, event['started_at'],
+                    language=LANGUAGE, runner=RUNNER, details=case.details,
+                )
+                if not written:
+                    raise sqlite3.IntegrityError("test run ID is already owned by another runner")
+            capture['published'] = event
             store.prune_runner_test_symbols(RUNNER)
         capture['latest'] = event
         store.set_runner_capture(RUNNER, capture)
@@ -356,47 +293,27 @@ def _publish(
         raise
 
 
-def import_playwright_results(
-    store: DatabaseStore, report_path: str | Path, *, scope: str, selection: str | None = None,
-    evidence_revisions: dict[str, str] | None = None,
-    browser_source: BrowserSourceCapture | None = None,
-) -> dict:
-    """Import JSON using an initialized store whose index root is the captured project.
+def import_playwright_results(store: DatabaseStore, report_path: str | Path) -> dict:
+    """Import a complete Playwright JSON report using an initialized store whose index root is the project.
 
-    The caller supplies capture scope from the actual runner invocation.
-    Only managed collection supplies pre-execution requirement revisions.
-    Rejected reports update freshness only. Valid partial runs publish separate
-    observations, and valid complete runs replace the current published outcomes.
+    A rejected report updates freshness only; a valid one replaces the published outcomes.
     """
-    if scope not in ('complete', 'partial') or (scope == 'complete' and selection is not None):
-        raise ValueError("choose complete scope or partial scope with a selection")
-    if scope == 'partial':
-        selection = _text(selection, MAX_SELECTION_LENGTH)
     cases = []
-    event: dict[str, Any] = {'scope': scope, 'selection': selection}
+    event: dict[str, Any] = {}
     try:
         document = load_untrusted_json(report_path, MAX_REPORT_BYTES)
-        started, cases = _parse_report(document, Path(store.index_root).resolve(), scope == 'complete')
-        event.update(status=scope, started_at=started, tests=len(cases), digest=_digest(cases))
-        if scope == 'complete' and evidence_revisions:
-            event['evidence_attested'] = True
+        started, cases = _parse_report(document, Path(store.index_root).resolve())
+        event.update(status='complete', started_at=started, tests=len(cases), digest=_digest(cases))
     except UntrustedJsonError:
         event.update(status='rejected', reason='invalid-artifact')
     except _Rejected as exc:
         event.update(status='rejected', reason=str(exc))
     try:
-        _publish(store, cases, event, evidence_revisions, browser_source)
+        _publish(store, cases, event)
     except sqlite3.IntegrityError:
         # The attempted publication rolled back. A failed claim must not look current.
-        event = {'scope': scope, 'selection': selection, 'status': 'rejected', 'reason': 'identity-conflict'}
+        event = {'status': 'rejected', 'reason': 'identity-conflict'}
         _publish(store, [], event)
     return event
 
 
-def record_playwright_unavailable(store: DatabaseStore, reason: str) -> dict:
-    """Record a bounded launch failure without replacing any admitted data."""
-    if reason not in ('tool-unavailable', 'unsupported-platform', 'run-timeout', 'launch-failed'):
-        raise ValueError("unknown Playwright launch failure")
-    event = {'scope': 'complete', 'selection': None, 'status': 'rejected', 'reason': reason}
-    _publish(store, [], event)
-    return event

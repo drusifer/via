@@ -22,7 +22,7 @@ import time
 from array import array
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, List, Optional, Set
 
 from via.core.constants import EXIT_ERROR, EXIT_SUCCESS
 from via.core.safe_display import safe_display
@@ -35,18 +35,11 @@ from via.core.untrusted_json import (
     load_untrusted_json,
 )
 from via.db.store import DatabaseStore
+from via.parsers.default_registry import build_default_registry
 
 from . import coverage as _coverage
-from .js_runner import COV_DIR_NAME, RESULTS_NAME
-from .source_roots import (
-    ALWAYS_EXCLUDED_SEGMENTS,
-    JS_SOURCE_SUFFIXES,
-    MAX_ROOTS,
-    WHOLE_PROJECT,
-    InvalidSourceRoot,
-    is_js_auto_excluded,
-    validate_source_root,
-)
+from .js_detect import COV_DIR_NAME, RESULTS_NAME
+from .exclusions import JS_SOURCE_SUFFIXES, is_js_production_path
 
 LANGUAGE = 'javascript'
 RUNNER = 'vitest'
@@ -65,12 +58,9 @@ MAX_TOTAL_LINES = 20_000_000  # line numbers across all worker files (held as 4-
 MAX_LINE_NUMBER = 10_000_000
 MAX_PATH_LENGTH = 4096
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
-MAX_ROOT_STRING = 1024
 MAX_JSON_DEPTH = 8
 
 WORKER_NAME = re.compile(r'[0-9]+-[0-9a-f]+\.json')
-TEST_FILE = re.compile(r'\.(test|spec)\.[cm]?[jt]sx?$')
-ALWAYS_EXCLUDED = ALWAYS_EXCLUDED_SEGMENTS
 SOURCE_SUFFIXES = JS_SOURCE_SUFFIXES
 WORKER_STATUSES = frozenset({'pass', 'fail', 'skip', 'todo'})
 _DRIVE_LETTER = re.compile(r'^[A-Za-z]:')
@@ -97,15 +87,6 @@ class TestRecord:
     status: str
     duration: float
     lines: Dict[str, 'array[int]'] = field(default_factory=dict)  # sorted unique line numbers, 4 bytes each
-
-
-@dataclass
-class ImportRoots:
-    """Validated source roots (relative POSIX); `roots is None` means no restriction beyond the exclusions."""
-
-    roots: Optional[List[str]] = None
-    dropped: int = 0
-    notes: List[str] = field(default_factory=list)
 
 
 # --- C9a: coverage-path validation ---------------------------------------------------------------
@@ -143,20 +124,6 @@ def check_coverage_path(value: object) -> Optional[str]:
     return None
 
 
-def _under_roots(rel: str, roots: Optional[List[str]]) -> bool:
-    return roots is None or any(rel == r or rel.startswith(r + '/') for r in roots)
-
-
-def _excluded_by_location(parts: List[str], rel: str, roots: Optional[List[str]]) -> Optional[str]:
-    if any(p in ALWAYS_EXCLUDED for p in parts) or TEST_FILE.search(rel):
-        return 'excluded file'
-    if roots is None and is_js_auto_excluded(rel):
-        return 'excluded directory'
-    if not _under_roots(rel, roots):
-        return 'outside the source roots'
-    return None
-
-
 def _regular_source_file(candidate: str) -> Optional[str]:
     try:
         info = os.lstat(candidate)
@@ -167,16 +134,13 @@ def _regular_source_file(candidate: str) -> Optional[str]:
     return 'file too large' if info.st_size > MAX_SOURCE_BYTES else None
 
 
-def resolve_covered_file(root_real: str, value: str, roots: Optional[List[str]]) -> tuple[Optional[str], Optional[str]]:
+def resolve_covered_file(root_real: str, value: str) -> tuple[Optional[str], Optional[str]]:
     """Resolve one validated-looking coverage path to `(absolute path, POSIX relative key)`.
 
     Returns `(None, reason)` for anything outside the project, not a regular
-    file, over the size cap, of an unsupported extension, inside an excluded
-    directory or outside the validated roots. Nothing outside *root_real* is
-    ever opened.
+    file, over the size cap, of an unsupported extension or not production
+    source. Nothing outside *root_real* is ever opened.
     """
-    if any(s in ALWAYS_EXCLUDED for s in value.split('/')):
-        return None, 'excluded directory'
     if Path(value).suffix.lower() not in SOURCE_SUFFIXES:
         return None, 'unsupported extension'
     candidate = os.path.realpath(os.path.join(root_real, value))
@@ -186,53 +150,9 @@ def resolve_covered_file(root_real: str, value: str, roots: Optional[List[str]])
     except ValueError:
         return None, 'resolves outside the project'
     rel = os.path.relpath(candidate, root_real).replace(os.sep, '/')
-    reason = _excluded_by_location(rel.split('/'), rel, roots) or _regular_source_file(candidate)
+    reason = None if is_js_production_path(rel) else 'not production source'
+    reason = reason or _regular_source_file(candidate)
     return (None, reason) if reason else (candidate, rel)
-
-
-# --- C21: roots ----------------------------------------------------------------------------------
-
-def _validate_roots(values: Iterable[object], root: str, whole_ok: bool) -> tuple[list[str], int]:
-    kept: list[str] = []
-    dropped = 0
-    for value in values:
-        try:
-            if not is_clean_string(value, MAX_ROOT_STRING):
-                raise InvalidSourceRoot('bad root')
-            kept.append(validate_source_root(value, root, allow_whole_project=whole_ok, language=LANGUAGE))
-        except InvalidSourceRoot:
-            dropped += 1
-    return kept, dropped
-
-
-ROOTS_FIX = 'give existing project directories with --js-source, or run `via coverage run` to capture again'
-
-
-def resolve_import_roots(
-    root: str,
-    explicit_roots: Optional[List[str]] = None,
-    whole_project: bool = False,
-) -> ImportRoots:
-    """Roots the importer applies, taken from the run context and re-validated here (C21).
-
-    *explicit_roots* are the run's own roots; without them (or with *whole_project*, or a lone `.`)
-    nothing is restricted beyond the standard exclusions. Invalid roots among valid ones are dropped
-    and counted; roots that were GIVEN but of which none is usable fail closed (BundleRejected,
-    nothing is replaced).
-    """
-    result = ImportRoots()
-    if whole_project or not explicit_roots:
-        return result
-    values = list(explicit_roots)[:MAX_ROOTS]
-    result.dropped += max(0, len(explicit_roots) - MAX_ROOTS)
-    if values == [WHOLE_PROJECT]:
-        return result
-    roots, dropped = _validate_roots(values, root, whole_ok=False)
-    result.dropped += dropped
-    if not roots:
-        raise BundleRejected(f'no usable source root in the run context ({len(values)} given)', ROOTS_FIX)
-    result.roots = roots
-    return result
 
 
 def is_javascript_test_id(test_id: str) -> bool:
@@ -398,18 +318,15 @@ def merge_results(capture: Capture, results: List[TestRecord]) -> None:
 
 # --- the import ----------------------------------------------------------------------------------
 
-def _footer(capture: Capture, roots: ImportRoots, paths_ignored: int, results_reason: Optional[str]) -> List[str]:
+def _footer(capture: Capture, paths_ignored: int, results_reason: Optional[str]) -> List[str]:
     lines: List[str] = []
     if capture.ignored:
         reasons = '; '.join(sorted(set(capture.ignored)))
         lines.append(f'{len(capture.ignored)} worker files ignored: {safe_display(reasons, limit=300)}')
     if results_reason:
         lines.append(f'{safe_display(results_reason, limit=200)} (ignored)')
-    if roots.dropped:
-        lines.append(f'{roots.dropped} source root(s) ignored: invalid')
-    lines.extend(safe_display(note, limit=300) for note in roots.notes)
     if paths_ignored:
-        lines.append(f'{paths_ignored} coverage path(s) ignored: invalid, unsafe or outside the source roots')
+        lines.append(f'{paths_ignored} coverage path(s) ignored: invalid, unsafe or not production source')
     return lines
 
 
@@ -417,9 +334,7 @@ def _merge_lines(first: 'array[int]', second: 'array[int]') -> 'array[int]':
     return array('I', sorted(set(first) | set(second)))
 
 
-def _resolve_paths(
-    capture: Capture, root_real: str, roots: Optional[List[str]]
-) -> tuple[Dict[str, Dict[str, 'array[int]']], int]:
+def _resolve_paths(capture: Capture, root_real: str) -> tuple[Dict[str, Dict[str, 'array[int]']], int]:
     """Validate every coverage path once; return `{test_id: {absolute path: lines}}` and the ignored count."""
     resolved: Dict[str, Optional[str]] = {}
     ignored: Set[str] = set()
@@ -430,7 +345,7 @@ def _resolve_paths(
             if raw not in resolved:
                 resolved[raw] = None
                 if check_coverage_path(raw) is None:
-                    absolute, _ = resolve_covered_file(root_real, raw, roots)
+                    absolute, _ = resolve_covered_file(root_real, raw)
                     resolved[raw] = absolute
                 if resolved[raw] is None:
                     ignored.add(raw)
@@ -450,23 +365,17 @@ def _check_via_dirs(root: Path) -> Path:
         try:
             info = os.lstat(current)
         except OSError:
-            raise BundleRejected('no JavaScript capture found (run `via coverage run` first)') from None
+            raise BundleRejected('no JavaScript capture found (run Vitest with `task via:vitest` first)') from None
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
             raise BundleRejected(f'refusing {name}: not a plain directory')
     return current
 
 
-def import_js_contexts(
-    project_root: str,
-    explicit_roots: Optional[List[str]] = None,
-    whole_project: bool = False,
-) -> int:
+def import_js_contexts(project_root: str) -> int:
     """Import `.via/js/cov/*.json` as JavaScript `covered-by` edges and `test_runs` rows.
 
-    *explicit_roots* / *whole_project* are the run's final roots from the
-    pipeline context (capture is unpruned, so the importer applies them). Only
-    Vitest data is replaced. A bundle with no valid test, or one over the
-    size/count caps, is rejected with the database unchanged.
+    Only Vitest data is replaced. A bundle with no valid test, or one over the size/count caps,
+    is rejected with the database unchanged.
     """
     root = Path(project_root).resolve()
     root_real = str(root)
@@ -480,8 +389,7 @@ def import_js_contexts(
         worker_test_ids = set(capture.records)
         results, results_reason = load_results(cov_dir.parent, root_real)
         merge_results(capture, results)
-        roots = resolve_import_roots(root_real, explicit_roots, whole_project)
-        covered_by_test, paths_ignored = _resolve_paths(capture, root_real, roots.roots)
+        covered_by_test, paths_ignored = _resolve_paths(capture, root_real)
         if not capture.records:
             reason = (
                 f"no valid worker file ({'; '.join(sorted(set(capture.ignored)))})"
@@ -493,9 +401,9 @@ def import_js_contexts(
         if exc.fix:
             print(f'Fix: {safe_display(exc.fix, limit=300)}')
         return EXIT_ERROR
-    footer = _footer(capture, roots, paths_ignored, results_reason)
+    footer = _footer(capture, paths_ignored, results_reason)
 
-    registry = _coverage.build_registry()
+    registry = build_default_registry()
     stamp = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
     try:
         with DatabaseStore(str(db_path), root_real) as store:
@@ -539,6 +447,6 @@ def import_js_contexts(
 
 
 __all__ = [
-    'BundleRejected', 'Capture', 'ImportRoots', 'TestRecord', 'check_coverage_path', 'import_js_contexts',
-    'load_results', 'load_worker_files', 'merge_results', 'resolve_covered_file', 'resolve_import_roots',
+    'BundleRejected', 'Capture', 'TestRecord', 'check_coverage_path', 'import_js_contexts',
+    'load_results', 'load_worker_files', 'merge_results', 'resolve_covered_file',
 ]

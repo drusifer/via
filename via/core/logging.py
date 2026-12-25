@@ -91,14 +91,3 @@ def setup_logging(verbosity: int = 0, log_file: Optional[str] = None) -> None:
         handlers=handlers,
         force=True  # Override any existing configuration
     )
-def get_logger(name: str) -> logging.Logger:
-    """
-    Get a logger instance.
-
-    Args:
-        name: Logger name (typically __name__)
-
-    Returns:
-        Logger instance
-    """
-    return logging.getLogger(name)

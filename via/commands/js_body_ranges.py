@@ -39,7 +39,7 @@ from typing import Dict
 from via.parsers._js_scopes import Descriptor, iter_scope_symbols
 from via.parsers.javascript_parser import JavaScriptParser
 
-from .source_roots import JS_SOURCE_SUFFIXES
+from .exclusions import JS_SOURCE_SUFFIXES
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
 RangeKey = tuple[str, str, str | None]
