@@ -109,3 +109,24 @@ test.describe('hostile payload in a real browser', () => {
     await expect(button(page, /^All \(/)).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+test.describe('page margins', () => {
+  for (const width of [420, 900, 1400]) {
+    test(`keeps a gutter between the content and the window edge at ${width}px wide`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(page_for(`margins-${width}`, projectedPayload()));
+      const edges = await page.locator('.wrap').evaluate(el => {
+        const rects = [...el.children].filter(child => child.offsetParent !== null).map(child => child.getBoundingClientRect());
+        return { left: Math.min(...rects.map(r => r.left)),
+          right: document.documentElement.clientWidth - Math.max(...rects.map(r => r.right)),
+          top: Math.min(...rects.map(r => r.top)),
+          scrollsSideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+      });
+
+      expect(edges.left).toBeGreaterThanOrEqual(16);
+      expect(edges.right).toBeGreaterThanOrEqual(16);
+      expect(edges.top).toBeGreaterThanOrEqual(8);
+      expect(edges.scrollsSideways).toBe(false);
+    });
+  }
+});

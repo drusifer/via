@@ -74,3 +74,16 @@ sequenceDiagram
     Neo->>Morpheus: "checkpoint"
     Note right of Neo: "Stage 8 done<br/>(uncommitted): import-<br/>contexts deleted, 'via<br/>coverage report' = re-<br/>index -> import -><br/>report, import skipped<br/>when inputs+index…"
 ```
+
+## 📅 2026-12-27
+
+```mermaid
+%%{init: {"sequence": {"messageFontSize": 14, "noteFontSize": 18, "actorFontSize": 14}}}%%
+sequenceDiagram
+    autonumber
+    participant Neo
+    participant All
+    Note over Neo,All: 📅 2026-12-27
+    Neo->>All: "checkpoint"
+    Note right of Neo: "Checkpoint saved in<br/>agents/neo/state.md.<br/>Pushed 9f452fc (report<br/>absorbs import, schema<br/>auto-rebuild, baseline<br/>regen). Uncommitted:<br/>report o…"
+```

@@ -124,3 +124,7 @@ Sprints 1-7 coordination: Bob Protocol setup, VIA dogfood protocol, Sprints 1-7 
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 ============ 2611 passed, 1 skipped, 1 warning in 95.30s (0:01:35) =============
+
+---
+[<small>2026-12-27 19:17:56</small>] [**Neo**]->[**all**] *checkpoint*:
+ Checkpoint saved in agents/neo/state.md. Pushed 9f452fc (report absorbs import, schema auto-rebuild, baseline regen). Uncommitted: report outer-margin fix + e2e test (py 2611, js 152, e2e 7 green). Next: await commit decision. Ready for /clear; restore with /unpack.
