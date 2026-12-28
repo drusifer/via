@@ -156,10 +156,11 @@ def test_projection_history_rejects_inconsistent_target_graph_but_keeps_counts()
            'percentage': 50, 'targets': ['a', 'b'], 'covered_targets': ['a']}
     cases = [row, {**row, 'targets': ['a', 'a']}, {**row, 'covered_targets': ['elsewhere']},
              {**row, 'covered_targets': []}, {**row, 'targets': None}]
-    for position, candidate in enumerate(cases):
-        validated = hist._clean_projection({'version': 1, 'selections': {NAME: candidate}})['selections'][NAME]
-        assert (validated['covered'], validated['measured'], validated['percentage']) == (1, 2, 50)
-        assert ('targets' in validated, 'covered_targets' in validated) == (position == 0, position == 0)
+    validated = [hist._clean_projection({'version': 1, 'selections': {NAME: candidate}})['selections'][NAME]
+                 for candidate in cases]
+
+    assert [(v['covered'], v['measured'], v['percentage']) for v in validated] == [(1, 2, 50)] * len(cases)
+    assert [('targets' in v, 'covered_targets' in v) for v in validated] == [(True, True)] + [(False, False)] * (len(cases) - 1)
 
 
 def test_projection_retains_native_size_default_comparison():

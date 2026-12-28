@@ -133,11 +133,14 @@ def test_the_child_iterator_yields_named_children_in_order_up_to_the_cap():
 
 def test_the_child_iterator_matches_named_children_for_every_node_of_a_sample():
     root = _root("(function (a, b) { var x = {p: 1, q() {}}; /* c */ return [1, 2]; })(1, 2);")
-    stack = [root]
+    nodes, stack = [], [root]
     while stack:
-        node = stack.pop()
-        assert [c.id for c in _js_scopes._named_children(node, 1_000)] == [c.id for c in node.named_children]
-        stack.extend(node.children)
+        nodes.append(stack.pop())
+        stack.extend(nodes[-1].children)
+
+    assert len(nodes) > 10  # the sample really has nested nodes
+    assert [[c.id for c in _js_scopes._named_children(n, 1_000)] for n in nodes] == [
+        [c.id for c in n.named_children] for n in nodes]
 
 
 def test_the_child_iterator_stops_at_the_cap():

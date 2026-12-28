@@ -149,11 +149,9 @@ def _lookup_cases():
 @pytest.mark.parametrize('runtime_id,target', _lookup_cases(), ids=[c[0] for c in _lookup_cases()])
 def test_runtime_id_lookup_table(runtime_id, target):
     entries = analyze_test_file(variant_path(MANIFEST['lookups']['file'], 'js'))
-    found = resolve_runtime_id(entries, runtime_id)
-    if target in (None, 'ambiguous'):
-        assert found is None
-    else:
-        assert found is entries[_key_for(entries, target)]
+    expected = None if target in (None, 'ambiguous') else entries[_key_for(entries, target)]
+
+    assert resolve_runtime_id(entries, runtime_id) is expected
 
 
 def _key_for(entries, row_id):
@@ -163,8 +161,10 @@ def _key_for(entries, row_id):
 def test_resolver_object_and_function_agree():
     entries = analyze_test_file(variant_path('good_titles', 'js'))
     resolver = RuntimeIdResolver(entries)
-    for runtime_id in MANIFEST['lookups']['resolve']:
-        assert resolver.lookup(runtime_id) is resolve_runtime_id(entries, runtime_id)
+    runtime_ids = list(MANIFEST['lookups']['resolve'])
+
+    assert runtime_ids  # the corpus has lookup rows to compare
+    assert [id(resolver.lookup(i)) for i in runtime_ids] == [id(resolve_runtime_id(entries, i)) for i in runtime_ids]
 
 
 def test_exact_title_beats_a_template_that_also_matches():
@@ -220,10 +220,11 @@ def test_hostile_detail_is_passed_through_safe_display_and_titles_stay_raw():
 
 
 def test_detail_is_at_most_80_characters_for_every_smelly_corpus_row():
-    for _, _, path, _ in CASES:
-        for info in analyze_test_file(path).values():
-            assert len(info.detail) <= 80
-            assert (info.detail == '') == (not info.smells)
+    infos = [info for _, _, path, _ in CASES for info in analyze_test_file(path).values()]
+
+    assert infos  # the corpus has rows to check
+    assert max(len(info.detail) for info in infos) <= 80
+    assert [info.detail == '' for info in infos] == [not info.smells for info in infos]
 
 
 # ---------------------------------------------------------------- C26: deep nesting, no recursion
