@@ -1,12 +1,13 @@
 """Run history for the test-quality report.
 
 TLDR:
-    Keeps `.via/coverage_history.json`: the fingerprint of the latest capture and up to `MAX_RETAINED_RUNS`
-    runs, each a recorded date plus the report's projection snapshot. A new capture appends a run; rendering the
-    same capture again leaves history as it is. The checked-in `coverage-baseline.json` is read, never
-    written, and a refresh candidate is published under `.via/` after a report succeeds.
+    Keeps `coverage-history.json` at the project root, checked in so every clone compares the same runs: the
+    fingerprint of the latest capture and up to `MAX_RETAINED_RUNS` runs, each a recorded date plus the report's
+    projection snapshot. A new capture appends a run; rendering the same capture again leaves history as it is.
+    The checked-in `coverage-baseline.json` is read, never written, and a refresh candidate is published under
+    `.via/` after a report succeeds.
     The fingerprint covers `.coverage`, the JavaScript capture files and the Playwright result digest.
-    Everything read from `.via/` or the baseline is untrusted, so each field is validated before it is embedded.
+    Everything read from the history or the baseline is untrusted, so each field is validated before it is embedded.
 """
 
 import hashlib
@@ -20,10 +21,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from via.commands.coverage_breadth import clean_breadth_bands
-from via.core.safe_write import UnsafePathError, write_via_file
+from via.core.safe_write import UnsafePathError, write_root_file, write_via_file
 from via.core.untrusted_json import UntrustedJsonError, is_clean_string, load_untrusted_json
 
-HISTORY_FILE = 'coverage_history.json'
+HISTORY_FILE = 'coverage-history.json'  # checked in next to coverage-baseline.json, so every clone compares the same runs
 BASELINE_FILE = 'coverage-baseline.json'
 BASELINE_CANDIDATE_FILE = 'coverage_baseline_candidate.json'
 MAX_HISTORY_BYTES = 16 * 1024 * 1024
@@ -128,11 +129,11 @@ def _clean_run(raw: Any) -> Optional[Dict[str, Any]]:
 def read_state(root: Path) -> Dict[str, Any]:
     """The history file as `{current_hash, runs}`; anything unreadable or malformed is "no history".
 
-    The file is untrusted (a repository can ship `.via/`): no symlink is followed, the size is capped and every
+    The file is untrusted (a repository ships it): no symlink is followed, the size is capped and every
     field is validated.
     """
     try:
-        raw = load_untrusted_json(root / '.via' / HISTORY_FILE, MAX_HISTORY_BYTES)
+        raw = load_untrusted_json(root / HISTORY_FILE, MAX_HISTORY_BYTES)
     except (UntrustedJsonError, OSError, ValueError, RecursionError):
         return {'current_hash': None, 'runs': []}
     if not isinstance(raw, dict) or not isinstance(raw.get('runs'), list):
@@ -161,7 +162,9 @@ def is_baseline_output(root: Path, output: Path) -> bool:
 
 
 def is_reserved_output(root: Path, output: Path) -> bool:
-    return is_baseline_output(root, output) or _paths_alias(output, root / '.via' / BASELINE_CANDIDATE_FILE)
+    """True for the files the report keeps for itself: the baseline, the history and the refresh candidate."""
+    return (is_baseline_output(root, output) or _paths_alias(output, root / HISTORY_FILE)
+            or _paths_alias(output, root / '.via' / BASELINE_CANDIDATE_FILE))
 
 
 def read_baseline(root: Path) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -206,12 +209,10 @@ def write_baseline_candidate(root: Path, run: Dict[str, Any]) -> bool:
 def _write_state(root: Path, state: Dict[str, Any]) -> None:
     """Write the history without following links; a refusal only means no history is kept this run."""
     try:
-        if is_baseline_output(root, root / '.via' / HISTORY_FILE):
-            return
         encoded = json.dumps(state, separators=(',', ':'))
         if len(encoded.encode('utf-8')) > MAX_HISTORY_BYTES:
             return  # Keep any existing readable history rather than writing a file the next run refuses.
-        write_via_file(root, (HISTORY_FILE,), encoded)
+        write_root_file(root, HISTORY_FILE, encoded)
     except (UnsafePathError, OSError):
         pass
 

@@ -5,7 +5,7 @@ import stat
 
 import pytest
 
-from via.core.safe_write import UnsafePathError, write_via_file
+from via.core.safe_write import UnsafePathError, write_root_file, write_via_file
 
 
 def test_writes_file_with_mode_0600(tmp_path):
@@ -95,3 +95,41 @@ def test_ensure_via_dir_refuses_symlink_and_creates_real_dir(tmp_path):
     (tmp_path / "bad" / ".via").symlink_to(victim)
     with pytest.raises(UnsafePathError):
         ensure_via_dir(tmp_path / "bad")
+
+
+# --- write_root_file: a checked-in file at the project root ----------------------------------------------
+
+def test_a_root_file_is_written_at_mode_0644_without_creating_dot_via(tmp_path):
+    path = write_root_file(tmp_path, "coverage-history.json", "data")
+
+    assert path == tmp_path / "coverage-history.json" and path.read_text() == "data"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    assert not (tmp_path / ".via").exists()
+
+
+def test_a_root_file_replaces_an_existing_file_with_a_new_inode_and_leaves_hardlinks_alone(tmp_path):
+    old = tmp_path / "coverage-history.json"
+    old.write_text("stale")
+    hardlink = tmp_path / "hardlink"
+    os.link(old, hardlink)
+
+    write_root_file(tmp_path, "coverage-history.json", "fresh")
+
+    assert old.read_text() == "fresh" and hardlink.read_text() == "stale"
+
+
+def test_a_root_file_refuses_a_symlink_and_never_writes_through_it(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    (tmp_path / "coverage-history.json").symlink_to(victim)
+
+    with pytest.raises(UnsafePathError):
+        write_root_file(tmp_path, "coverage-history.json", "x")
+
+    assert victim.read_text() == "keep"
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "a/b", "..\\x", "x\x00y"])
+def test_a_root_file_needs_one_plain_file_name(tmp_path, name):
+    with pytest.raises(UnsafePathError):
+        write_root_file(tmp_path, name, "x")

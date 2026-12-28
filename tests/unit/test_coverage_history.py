@@ -28,7 +28,7 @@ def _projection(key='a' * 64, covered=1, **over):
 
 
 def _history_file(root):
-    return root / '.via' / hist.HISTORY_FILE
+    return root / hist.HISTORY_FILE
 
 
 def _pin(path, run=None, version=1):
@@ -61,7 +61,6 @@ def test_history_keeps_only_the_latest_twenty_runs(tmp_path):
 
 
 def test_a_run_without_a_valid_projection_is_dropped_not_converted(tmp_path):
-    (tmp_path / '.via').mkdir()
     _history_file(tmp_path).write_text(json.dumps({'current_hash': 'x', 'runs': [
         {'recorded_at': '2026-01-01T00:00:00Z', 'total_dur': 4.0},
         {'recorded_at': '2026-01-02T00:00:00Z', 'projection': _projection()},
@@ -75,7 +74,6 @@ def test_a_run_without_a_valid_projection_is_dropped_not_converted(tmp_path):
 
 @pytest.mark.parametrize('text', ['{not json', '[1,2]', 'NaN', '{"runs": "x"}', '{"runs": [{"projection": NaN}]}', '[' * 5000, ''])
 def test_unparseable_history_is_no_history_and_a_fresh_one_is_written(tmp_path, text):
-    (tmp_path / '.via').mkdir()
     _history_file(tmp_path).write_text(text)
 
     runs = hist.update_history(tmp_path, 'new', _projection())['history']['runs']
@@ -85,7 +83,6 @@ def test_unparseable_history_is_no_history_and_a_fresh_one_is_written(tmp_path, 
 
 
 def test_a_symlinked_history_file_is_neither_read_nor_overwritten(tmp_path):
-    (tmp_path / '.via').mkdir()
     victim = tmp_path / 'victim.json'
     victim.write_text(json.dumps({'current_hash': 'x', 'runs': [{'recorded_at': None, 'projection': _projection()}]}))
     _history_file(tmp_path).symlink_to(victim)
@@ -99,17 +96,37 @@ def test_a_symlinked_history_file_is_neither_read_nor_overwritten(tmp_path):
 
 
 def test_an_oversized_history_file_is_not_read(tmp_path):
-    (tmp_path / '.via').mkdir()
     with open(_history_file(tmp_path), 'wb') as handle:
         handle.write(b'{"current_hash": "x", "pad": "' + b'a' * (hist.MAX_HISTORY_BYTES + 10) + b'"}')
 
     assert hist.read_state(tmp_path) == {'current_hash': None, 'runs': []}
 
 
-def test_the_history_file_is_written_privately(tmp_path):
+def test_the_history_is_a_checked_in_file_at_the_project_root_and_never_touches_dot_via(tmp_path):
     hist.update_history(tmp_path, 'h1', _projection())
 
-    assert oct(_history_file(tmp_path).stat().st_mode & 0o777) == '0o600'
+    assert _history_file(tmp_path) == tmp_path / 'coverage-history.json'
+    assert oct(_history_file(tmp_path).stat().st_mode & 0o777) == '0o644'  # an ordinary tracked file, not 0600
+    assert len(hist.read_state(tmp_path)['runs']) == 1
+    assert not (tmp_path / '.via').exists()  # nothing was written under .via/
+
+
+def test_reading_never_looks_in_dot_via(tmp_path):
+    (tmp_path / '.via').mkdir()
+    (tmp_path / '.via' / 'coverage_history.json').write_text(json.dumps(
+        {'current_hash': 'old', 'runs': [{'recorded_at': None, 'projection': _projection()}]}))
+
+    assert hist.read_state(tmp_path) == {'current_hash': None, 'runs': []}
+
+
+def test_the_history_file_is_reserved_so_a_report_cannot_overwrite_it(tmp_path, capsys):
+    hist.update_history(tmp_path, 'h1', _projection())
+    before = _history_file(tmp_path).read_bytes()
+
+    assert hist.is_reserved_output(tmp_path, tmp_path / 'coverage-history.json')
+    assert generate_coverage_report(str(tmp_path), str(tmp_path / 'coverage-history.json')) != 0
+    assert 'reserved' in capsys.readouterr().err
+    assert _history_file(tmp_path).read_bytes() == before
 
 
 def test_a_write_never_replaces_readable_history_with_an_oversized_file(tmp_path, monkeypatch):

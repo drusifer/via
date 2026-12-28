@@ -350,7 +350,7 @@ def test_python_flagged_count_agrees_across_kpis_and_retained_history(root):
     payload = _build(root, data)
     total = payload["kpis"]["flagged_total"]
 
-    state = json.loads((root / ".via" / "coverage_history.json").read_text())
+    state = json.loads((root / "coverage-history.json").read_text())
     assert state["runs"][-1]["projection"]["selections"]["symbols|all|all|captured"]["totals"]["flagged"] == total
 
     _write_python(root, {**PY_TESTS, "test_boom": ("fail", 0.01, {(1, 2)}), "test_boom2": ("fail", 0.01, {(1, 2)})})
