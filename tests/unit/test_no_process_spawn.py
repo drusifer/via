@@ -33,11 +33,26 @@ def _spawn_mentions(path):
     return found
 
 
-def test_no_module_can_spawn_processes():
-    spawners = {
-        str(p.relative_to(VIA_DIR.parent)) for p in VIA_DIR.rglob("*.py") if _spawn_mentions(p)
+def test_the_spawn_detector_flags_each_way_to_start_a_process(tmp_path):
+    sources = {
+        "sub.py": "import subprocess\n",
+        "pool.py": "from multiprocessing import Pool\n",
+        "shell.py": "import os\nos.system('true')\n",
+        "clean.py": "import json\nimport os\nos.getcwd()\n",
+    }
+    for name, text in sources.items():
+        (tmp_path / name).write_text(text)
+
+    assert {name: _spawn_mentions(tmp_path / name) for name in sources} == {
+        "sub.py": ["subprocess"], "pool.py": ["multiprocessing"], "shell.py": ["os.system"], "clean.py": [],
     }
 
+
+def test_no_module_can_spawn_processes():
+    modules = sorted(VIA_DIR.rglob("*.py"))
+    spawners = {str(p.relative_to(VIA_DIR.parent)) for p in modules if _spawn_mentions(p)}
+
+    assert len(modules) > 50  # the scan really covers the package, so an empty result means something
     assert spawners == set()
 
 
