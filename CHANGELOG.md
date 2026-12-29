@@ -12,6 +12,7 @@ One way to index and one way to report. You run your own tests with per-test cov
 
 ### Changed (BREAKING)
 
+- **via now requires Python 3.15 or newer** (it was 3.10). The project toolchain, the publish workflow and `requires-python` all use the latest Python.
 - **`via coverage run` is removed.** Run pytest yourself (`COVERAGE_CORE=ctrace pytest --cov=<pkg> --cov-branch --cov-context=test --junitxml=junit.xml`) and Vitest through the `via:vitest` task, then run `via coverage report`. via no longer starts any process.
 - **`via coverage import-contexts` is removed; `via coverage report` does it all.** It re-indexes (creating the index if needed), imports whatever your runs wrote (Python `.coverage` or `coverage.json` plus JUnit, Vitest data under `.via/js`, `.via/js/playwright.json`), prints the same `Missing:` / `Note:` guidance when something is absent, and writes the report. It takes `--coverage-file` and `--junit`. A repeat run skips the import when the inputs and indexed code are unchanged, so it costs only report generation.
 - **JUnit XML is the only source of test status and duration.** The `via.pytest_plugin` and the `.via/test_runs.json` fallback are removed.
