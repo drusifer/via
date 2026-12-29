@@ -6,22 +6,35 @@ All notable changes to **via** are documented here.
 
 ---
 
-## [Unreleased]
+## [0.4.0] — 2026-12-29
+
+One way to index and one way to report. You run your own tests with per-test coverage, then run `via coverage report`; via never runs your tests. This release removes `via coverage run`, `via coverage import-contexts` and every legacy report path, with no compatibility layer.
+
+### Changed (BREAKING)
+
+- **`via coverage run` is removed.** Run pytest yourself (`COVERAGE_CORE=ctrace pytest --cov=<pkg> --cov-branch --cov-context=test --junitxml=junit.xml`) and Vitest through the `via:vitest` task, then run `via coverage report`. via no longer starts any process.
+- **`via coverage import-contexts` is removed; `via coverage report` does it all.** It re-indexes (creating the index if needed), imports whatever your runs wrote (Python `.coverage` or `coverage.json` plus JUnit, Vitest data under `.via/js`, `.via/js/playwright.json`), prints the same `Missing:` / `Note:` guidance when something is absent, and writes the report. It takes `--coverage-file` and `--junit`. A repeat run skips the import when the inputs and indexed code are unchanged, so it costs only report generation.
+- **JUnit XML is the only source of test status and duration.** The `via.pytest_plugin` and the `.via/test_runs.json` fallback are removed.
+- **Source-scope options are removed:** `--source`, `--js-source` and `[tool.via.coverage] source`. The standard exclusions and the JavaScript auto-exclusions always apply. `via install` now writes only the capture files and the Taskfile include; it no longer edits `pyproject.toml`.
+- **Playwright results are imported, not captured.** The managed `--playwright` run and the `--playwright-js` Chromium pilot are removed, with the requirements and DOM-element evidence views that only they could fill. Write a JSON report to `.via/js/playwright.json` and `report` imports the outcomes.
+- **The index schema is one version.** An index written by a different via version is dropped and rebuilt automatically by the next run; there are no migrations.
 
 ### Added
 
-- **`via coverage import-contexts` validates its inputs and says how to fix them.** When something is absent or unusable it prints `Missing: <what>` with `Why:` and `Fix:` lines naming the command that produces it, for example no coverage file or a coverage file with no per-test contexts. A missing JUnit report is a `Note:` (status and duration stay empty); a `--junit` path that does not exist stops the import. VIA reports what is missing; it does not judge how much code is covered, and prints no coverage percentage here.
-- **unittest support.** `import-contexts` reads `coverage run -m unittest discover` data (`dynamic_context = "test_function"`) and optional `unittest-xml-reporting` JUnit, mapping dotted names to file-based test ids (unmatched or ambiguous names are reported, never guessed). A class with `setUpClass`/`setUpModule` is reported as one `[shared run]` row when run under pytest with `--cov-context=test`; its members are labelled `asserts on a shared run` and never credited with lines they did not run. Native unittest gets `no measurable run` with the fix. See "Files the project must produce" for the limits.
-- **`via install` (coverage is the default target) sets up capture once.** It writes `[tool.via.coverage] source` in `pyproject.toml` only when absent, generates `.via/js/via_vitest_setup.mjs`, `.via/js/via_v8_ranges.mjs` and `.via/js/Taskfile.via.yml` (tasks `via:pytest`, `via:vitest`, `via:playwright`), and adds one `includes:` line to an existing `Taskfile.yml`. It prints the one `setupFiles` line to add to your Vitest config. `via uninstall coverage` removes nothing and tells you what to delete.
-- **Report and web guidance.** `via coverage report` and the web Coverage view show the same guidance when the index has no per-test coverage or no test results; it is absent when both are present.
+- **`via index` mirrors the file system.** Files that were deleted, moved or newly excluded are removed with their symbols, and a file is re-parsed when its modification time or size differs (so `git checkout` and restores are picked up).
+- **Index runs never queue.** A run that finds another one in progress (the database is locked), or one that finished under 30 seconds ago, prints `Index is already fresh` and exits 0. `--force`, or deleting `.via/index.db`, rebuilds at once. Connections never wait for a locked database.
+- **Report.** The slow + low coverage zone is back on the Duration vs. Symbols Covered chart, drawn from the same thresholds `classify_test` uses, with a labelled duration axis; smell badges (`TAUTOLOGY`, `NO ASSERTS`, …) show in the audit rows; the page has outer margins. unittest data and `[shared run]` rows are read as before.
+- **Checked-in reference data.** `coverage-baseline.json` (the pinned comparison) and `coverage-history.json` (the rolling run history, moved out of `.via/`) live at the project root so every clone compares against the same runs; the generated report `coverage/via-test-quality-report.html` is checked in too.
 
-### Changed
+### Fixed
 
-- **BREAKING: `via coverage run` no longer wraps your Vitest config.** JavaScript users must run `via install` once and add `setupFiles: ['./.via/js/via_vitest_setup.mjs']` to their Vitest config. Removed: the wrapper config (`vitest.via.config.mjs`), the `via/data/js/SHA256SUMS` pins and `make js-pins`, `.via/js/config.json`, the `roots.json` hint, `VIA_JS_ROOTS`, and the `--language` option of `import-contexts`. One `import-contexts` now imports Python, JavaScript and Playwright; use `--source PKG` or `[tool.via.coverage] source` for JavaScript roots.
-- **Assertion counting recognizes `self.assertEqual`-style calls** (any call starting with `assert`), so unittest tests are no longer all flagged no-asserts; on a real unittest project the flagged count fell from 619 to 30.
-- **`via coverage run` always uses `COVERAGE_CORE=ctrace` for pytest** (the default core can silently drop some tests' contexts) and prints a Note saying so. A `COVERAGE_CORE` you already set is kept. When you run pytest yourself, set it too.
-- Re-running `import-contexts` without a JUnit report prints a Note with how many earlier status/duration rows it removed; pass `--junit PATH` to restore them.
-- Documented the files a project must produce for VIA (`docs/specs/test_coverage.md`, "Files the project must produce").
+- A deleted file's symbols stayed in the index forever, so reports ran on a stale index.
+- `--slow-threshold-js` had no effect on test flags: every language used the Python threshold.
+- The report content touched the window edge below 1120 px wide.
+
+### Removed
+
+- The legacy report renderer and `legacy_metrics` path (`report.js` went from 2,390 to about 700 lines), the Python-only report wrapper, source-scope code, JS runner and process-sweeping code, schema migrations v4–v14, and the unreachable store, parser and pipeline code behind them.
 
 ---
 
