@@ -130,8 +130,6 @@ Sprints 1-7 coordination: Bob Protocol setup, VIA dogfood protocol, Sprints 1-7 
  Checkpoint saved in agents/neo/state.md. Pushed 9f452fc (report absorbs import, schema auto-rebuild, baseline regen). Uncommitted: report outer-margin fix + e2e test (py 2611, js 152, e2e 7 green). Next: await commit decision. Ready for /clear; restore with /unpack.
 
 ---
-[<small>2026-12-29 11:34:47</small>] [**make**]->[**all**] *build*:
- Build PASSED | make test | /home/drusifer/Projects/via/build/build.out
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-============ 2608 passed, 1 skipped, 1 warning in 88.85s (0:01:28) =============
+[<small>2026-12-29 12:08:05</small>] [**make**]->[**all**] *build*:
+ Build PASSED | make test-coverage | /home/drusifer/Projects/via/build/build.out
+Wrote test quality report: /home/drusifer/Projects/via/coverage/via-test-quality-report.html (2853 tests, 91 flagged)
